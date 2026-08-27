@@ -23,7 +23,7 @@ Boltr implements the Boltz2 predict path in Rust (`load_input` → collate → `
 - `**boltr eval`** is a **stub**; structural scores (lDDT, DockQ, interface RMSD, and so on) are computed with an **agreed external tool** (see [boltz-reference/docs/evaluation.md](boltz-reference/docs/evaluation.md) and [docs/PROJECT_README.md](docs/PROJECT_README.md)).
 - **AlphaFold** is **not** implemented inside Boltr. Any AlphaFold arm uses a separate pipeline (e.g. ColabFold AF2 / AF2-Multimer, or AF3 if licensed). It is a strong comparator for **protein / assembly backbone** quality; it is **not** a drop-in replacement for Boltz2 **small-molecule affinity** prediction. The affinity comparison arm stays **Boltz-family (Boltr vs upstream Boltz2)** plus **experimental** affinities where available.
 
-**Known Rust-bridge limitations** (from [docs/PREDICTION_PARITY_BASELINE.md](docs/PREDICTION_PARITY_BASELINE.md)): template tensors and potentials/steering are not fully wired through the current Rust predict bridge; paired/ensemble affinity parity is an open decision. **Primary endpoints** for Aim 1 should use **Panel A** and **Panel B** below; **Panel C** is exploratory only.
+**Known Rust-bridge limitations** (see [docs/PREDICTION_PARITY_BASELINE.md](docs/PREDICTION_PARITY_BASELINE.md)): several potential **gradients** are still stubs; paired/ensemble affinity parity is an open decision. **Primary endpoints** for Aim 1 should use **Panel A** and **Panel B** below; **Panel C** (`template_complex`, `constrained_complex`) now has checked-in fixtures and is in-scope for preprocess/`predict_step` wiring, not architecture experiments.
 
 ---
 
@@ -69,9 +69,9 @@ Align case IDs with the parity fixture names in [docs/PREDICTION_PARITY_BASELINE
 - **Required outputs**: structure, **affinity JSON** (`affinity_pred_value`, `affinity_probability_binary`, selected-sample metadata when present), MW correction flag if used (`--affinity-mw-correction` / hparams).
 - **Ground truth**: experimental pKd / pKi / IC50 (with citation) when available; otherwise record predictions only and use **binary** concordance vs `affinity_probability_binary` as a secondary descriptor.
 
-### Panel C — exploratory only (`template_complex`, `constrained_complex`)
+### Panel C — `template_complex`, `constrained_complex`
 
-- Use only if explicitly in scope. Document **unsupported** or partial behavior per [docs/PREDICTION_PARITY_BASELINE.md](docs/PREDICTION_PARITY_BASELINE.md) (templates/steering in Rust bridge).
+Checked-in YAML (and `template_complex.cif`) under [`boltr-io/tests/fixtures/parity/`](boltr-io/tests/fixtures/parity/). Prefer **`boltz` preprocess**. Use `--use-potentials` for `constrained_complex`. Record structure plus template/constraint status; potential gradients may still be incomplete.
 
 ### Reference structures for scoring
 
@@ -121,7 +121,8 @@ State explicitly whether **the same** `.a3m` (or server) seeds both Boltr and AF
 From [docs/PREDICTION_PARITY_BASELINE.md](docs/PREDICTION_PARITY_BASELINE.md):
 
 ```bash
-BOLTR_RUN_PREDICT_PARITY=1 scripts/cargo-tch test -p boltr-cli --features tch predict_parity_fixture_matrix_is_documented
+BOLTR_RUN_PREDICT_PARITY=1 scripts/cargo-tch test -p boltr-cli --features tch --test predict_parity
+# Full GPU runs: scripts/run_predict_parity.sh
 ```
 
 Full numerical parity remains **environment- and GPU-dependent**.

@@ -1,0 +1,8 @@
+# Parity fixture: protein_minimal
+# Native-eligible (msa: empty). Preferred preprocess: native and boltz.
+version: 1
+sequences:
+  - protein:
+      id: A
+      sequence: "ACDEFGHIKLMNPQRSTVWY"
+      msa: empty

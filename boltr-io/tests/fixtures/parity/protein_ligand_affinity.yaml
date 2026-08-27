@@ -1,0 +1,15 @@
+# Parity fixture: protein_ligand_affinity
+# Native preprocess is ineligible (ligand). Preferred preprocess: boltz.
+# Run with: boltr predict … --preprocess boltz --affinity
+version: 1
+sequences:
+  - protein:
+      id: A
+      sequence: "ACDEFGHIKLMNPQRSTVWY"
+      msa: empty
+  - ligand:
+      id: B
+      ccd: HEM
+properties:
+  - affinity:
+      binder: B

@@ -9,6 +9,7 @@ Layout of **`tests/fixtures/`** for parsing, featurizer, and collate tests. Path
 | Path | Purpose |
 |------|---------|
 | [`yaml/`](yaml/) | YAML inputs for [`yaml_parse.rs`](../yaml_parse.rs) and related parser tests — entities, constraints, templates, affinity `properties`, etc. |
+| [`parity/`](parity/) | Opt-in prediction matrix (`protein_minimal`, ligand affinity, templates, constraints). See [`parity/README.md`](parity/README.md) and [`docs/PREDICTION_PARITY_BASELINE.md`](../../../docs/PREDICTION_PARITY_BASELINE.md). |
 | [`minimal_protein.yaml`](minimal_protein.yaml) | Minimal single-protein example (legacy / shared references). |
 | [`load_input_smoke/`](load_input_smoke/) | **Manifest + on-disk inputs** for [`load_input`](../integration_smoke.rs) and trunk smoke pipelines. See [`load_input_smoke/README.md`](load_input_smoke/README.md). |
 | [`collate_golden/`](collate_golden/) | **Safetensors / npz goldens** for token, atom, MSA, and trunk collate contract. See [`collate_golden/README.md`](collate_golden/README.md). |

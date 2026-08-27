@@ -1,0 +1,12 @@
+# Parity fixture: template_complex
+# Native preprocess is ineligible (templates:). Preferred preprocess: boltz.
+# Sidecar: template_complex.cif (chain A, matching 5-residue query).
+version: 1
+sequences:
+  - protein:
+      id: A
+      sequence: "ACDEF"
+      msa: empty
+templates:
+  - cif: template_complex.cif
+    chain_id: A

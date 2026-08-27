@@ -1,0 +1,19 @@
+# Parity fixture: constrained_complex
+# Native preprocess is ineligible (constraints:). Preferred preprocess: boltz.
+# Run with: boltr predict … --preprocess boltz --use-potentials
+version: 1
+sequences:
+  - protein:
+      id: A
+      sequence: "ACDEFGHIKLMNPQRSTVWY"
+      msa: empty
+  - protein:
+      id: B
+      sequence: "YWVTSRQPNMLKIHGFEDCA"
+      msa: empty
+constraints:
+  - contact:
+      token1: [A, 5]
+      token2: [B, 10]
+      max_distance: 10.0
+      force: true

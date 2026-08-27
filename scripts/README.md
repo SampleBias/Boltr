@@ -38,6 +38,7 @@ LibTorch tests: use [`cargo-tch`](cargo-tch) so `torch-sys` finds Python’s tor
 | [`verify_constraints_npz_layout.py`](verify_constraints_npz_layout.py) | Validate residue-constraints npz layout |
 | [`verify_msa_npz_golden.py`](verify_msa_npz_golden.py) | MSA npz golden check (CI: [`msa-npz-golden.yml`](../.github/workflows/msa-npz-golden.yml)) |
 | [`regression_compare_predict.sh`](regression_compare_predict.sh) | Optional `boltz` vs `boltr` predict regression (`BOLTR_REGRESSION=1`) |
+| [`run_predict_parity.sh`](run_predict_parity.sh) | Full GPU/Boltz runs of the four parity fixtures ([`docs/PREDICTION_PARITY_BASELINE.md`](../docs/PREDICTION_PARITY_BASELINE.md)) |
 | [`regression_compare_outputs.py`](regression_compare_outputs.py) | Comparator used by the shell script above |
 | [`regression_tol.env.example`](regression_tol.env.example) | Example tolerance env vars |
 | [`cargo-tch`](cargo-tch) | Run `cargo` with dev venv (LibTorch / torch-sys) |

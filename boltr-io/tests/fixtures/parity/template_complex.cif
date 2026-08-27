@@ -1,0 +1,48 @@
+data_template_complex
+#
+_entry.id   template_complex
+#
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_entity_id
+_atom_site.label_seq_id
+_atom_site.auth_seq_id
+_atom_site.auth_asym_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+_atom_site.pdbx_PDB_model_num
+ATOM 1  N N . ALA A 1 1 1 A 0.000 0.000 0.000 1.00 20.00 1
+ATOM 2  C CA . ALA A 1 1 1 A 1.458 0.000 0.000 1.00 20.00 1
+ATOM 3  C C . ALA A 1 1 1 A 2.009 1.420 0.000 1.00 20.00 1
+ATOM 4  O O . ALA A 1 1 1 A 1.251 2.389 0.000 1.00 20.00 1
+ATOM 5  C CB . ALA A 1 1 1 A 1.988 -0.770 -1.199 1.00 20.00 1
+ATOM 6  N N . CYS A 1 2 2 A 3.380 1.510 0.000 1.00 20.00 1
+ATOM 7  C CA . CYS A 1 2 2 A 4.838 1.510 0.000 1.00 20.00 1
+ATOM 8  C C . CYS A 1 2 2 A 5.389 2.930 0.000 1.00 20.00 1
+ATOM 9  O O . CYS A 1 2 2 A 4.631 3.899 0.000 1.00 20.00 1
+ATOM 10 C CB . CYS A 1 2 2 A 5.368 0.740 -1.199 1.00 20.00 1
+ATOM 11 N N . ASP A 1 3 3 A 6.760 3.020 0.000 1.00 20.00 1
+ATOM 12 C CA . ASP A 1 3 3 A 8.218 3.020 0.000 1.00 20.00 1
+ATOM 13 C C . ASP A 1 3 3 A 8.769 4.440 0.000 1.00 20.00 1
+ATOM 14 O O . ASP A 1 3 3 A 8.011 5.409 0.000 1.00 20.00 1
+ATOM 15 C CB . ASP A 1 3 3 A 8.748 2.250 -1.199 1.00 20.00 1
+ATOM 16 N N . GLU A 1 4 4 A 10.140 4.530 0.000 1.00 20.00 1
+ATOM 17 C CA . GLU A 1 4 4 A 11.598 4.530 0.000 1.00 20.00 1
+ATOM 18 C C . GLU A 1 4 4 A 12.149 5.950 0.000 1.00 20.00 1
+ATOM 19 O O . GLU A 1 4 4 A 11.391 6.919 0.000 1.00 20.00 1
+ATOM 20 C CB . GLU A 1 4 4 A 12.128 3.760 -1.199 1.00 20.00 1
+ATOM 21 N N . PHE A 1 5 5 A 13.520 6.040 0.000 1.00 20.00 1
+ATOM 22 C CA . PHE A 1 5 5 A 14.978 6.040 0.000 1.00 20.00 1
+ATOM 23 C C . PHE A 1 5 5 A 15.529 7.460 0.000 1.00 20.00 1
+ATOM 24 O O . PHE A 1 5 5 A 14.771 8.429 0.000 1.00 20.00 1
+ATOM 25 C CB . PHE A 1 5 5 A 15.508 5.270 -1.199 1.00 20.00 1
+#

@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "fixtures": [
+    {
+      "id": "protein_minimal",
+      "yaml": "protein_minimal.yaml",
+      "sidecars": [],
+      "purpose": "Protein-only structure smoke and confidence ranking",
+      "preferred_preprocess": ["native", "boltz"],
+      "cli_flags": [],
+      "native_eligible": true,
+      "has_templates": false,
+      "has_constraints": false,
+      "has_affinity": false,
+      "use_potentials": false,
+      "required_outputs": [
+        "structure",
+        "boltr_predict_complete.txt",
+        "boltr_predict_args.json"
+      ]
+    },
+    {
+      "id": "protein_ligand_affinity",
+      "yaml": "protein_ligand_affinity.yaml",
+      "sidecars": [],
+      "purpose": "Boltz2 affinity path, ligand mask, MW correction",
+      "preferred_preprocess": ["boltz"],
+      "cli_flags": ["--affinity"],
+      "native_eligible": false,
+      "has_templates": false,
+      "has_constraints": false,
+      "has_affinity": true,
+      "use_potentials": false,
+      "required_outputs": [
+        "structure",
+        "affinity JSON",
+        "selected sample metadata"
+      ]
+    },
+    {
+      "id": "template_complex",
+      "yaml": "template_complex.yaml",
+      "sidecars": ["template_complex.cif"],
+      "purpose": "Template feature parity (TemplateV2 pair bias)",
+      "preferred_preprocess": ["boltz"],
+      "cli_flags": [],
+      "native_eligible": false,
+      "has_templates": true,
+      "has_constraints": false,
+      "has_affinity": false,
+      "use_potentials": false,
+      "required_outputs": [
+        "structure",
+        "template usage status",
+        "confidence metrics"
+      ]
+    },
+    {
+      "id": "constrained_complex",
+      "yaml": "constrained_complex.yaml",
+      "sidecars": [],
+      "purpose": "Inference-time potentials / steering from YAML constraints",
+      "preferred_preprocess": ["boltz"],
+      "cli_flags": ["--use-potentials"],
+      "native_eligible": false,
+      "has_templates": false,
+      "has_constraints": true,
+      "has_affinity": false,
+      "use_potentials": true,
+      "required_outputs": [
+        "structure"
+      ]
+    }
+  ]
+}
