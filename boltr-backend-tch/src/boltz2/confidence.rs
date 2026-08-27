@@ -82,7 +82,10 @@ impl ConfidenceModuleConfig {
             if let Some(n) = c.get("num_pae_bins").and_then(serde_json::Value::as_i64) {
                 cfg.num_pae_bins = n;
             }
-            if let Some(b) = c.get("use_separate_heads").and_then(serde_json::Value::as_bool) {
+            if let Some(b) = c
+                .get("use_separate_heads")
+                .and_then(serde_json::Value::as_bool)
+            {
                 cfg.use_separate_heads = b;
             }
         }
