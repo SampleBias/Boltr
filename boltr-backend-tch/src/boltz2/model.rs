@@ -933,7 +933,7 @@ impl Boltz2Model {
     ///
     /// When `steering` is `None`, or [`SteeringParams::uses_extended_sampler`] is false, uses the
     /// fast sampler. Otherwise uses [`AtomDiffusion::sample_with_steering`] (random aug, potentials
-    /// guidance, weighted rigid alignment; FK resampling is partial).
+    /// guidance, weighted rigid alignment, FK particle resampling when `fk_steering` is set).
     #[allow(clippy::too_many_arguments)]
     pub fn forward_diffusion_sample(
         &self,

@@ -5,7 +5,8 @@
 use anyhow::{bail, Context, Result};
 use boltr_backend_tch::{
     AtomEncoderBatchFeats, Boltz2Model, ContactFeatures, InputEmbedderFeats, MsaFeatures,
-    PredictStepFeats, PredictStepOutput, RelPosFeatures, SteeringParams, TemplateFeatures,
+    PotentialBatchFeats, PredictStepFeats, PredictStepOutput, RelPosFeatures, SteeringParams,
+    TemplateFeatures,
 };
 use boltr_io::{FeatureBatch, FeatureTensor, InferenceCollateResult};
 use ndarray::{stack, ArrayD, Axis};
@@ -42,6 +43,26 @@ fn take_i64(batch: &FeatureBatch, key: &str, device: Device) -> Result<Tensor> {
     match ft {
         FeatureTensor::I64(a) => Ok(i64_to_tensor(a, device)),
         _ => bail!("key {key}: expected i64"),
+    }
+}
+
+fn try_take_f32(batch: &FeatureBatch, key: &str, device: Device) -> Result<Option<Tensor>> {
+    match batch.tensors.get(key) {
+        None => Ok(None),
+        Some(FeatureTensor::F32(a)) => Ok(Some(f32_to_tensor(a, device))),
+        Some(_) => bail!("key {key}: expected f32"),
+    }
+}
+
+fn try_take_i64(batch: &FeatureBatch, key: &str, device: Device) -> Result<Option<Tensor>> {
+    match batch.tensors.get(key) {
+        None => Ok(None),
+        Some(FeatureTensor::I64(a)) => Ok(Some(i64_to_tensor(a, device))),
+        Some(FeatureTensor::F32(a)) => {
+            let i: ArrayD<i64> = a.mapv(|v| v as i64);
+            Ok(Some(i64_to_tensor(&i, device)))
+        }
+        Some(_) => bail!("key {key}: expected i64"),
     }
 }
 
@@ -209,6 +230,9 @@ struct OwnedTemplateTensors {
     template_mask_cb: Tensor,
     visibility_ids: Tensor,
     template_mask: Tensor,
+    /// Per-template distance-restraint flag (`template_force`); used by inference potentials.
+    template_force: Option<Tensor>,
+    template_force_threshold: Option<Tensor>,
 }
 
 impl OwnedTemplateTensors {
@@ -305,6 +329,8 @@ impl OwnedTemplateTensors {
             template_mask_cb: mask_cb,
             visibility_ids,
             template_mask,
+            template_force: try_take_f32(batch, "template_force", device)?,
+            template_force_threshold: try_take_f32(batch, "template_force_threshold", device)?,
         }))
     }
 
@@ -320,6 +346,51 @@ impl OwnedTemplateTensors {
             visibility_ids: &self.visibility_ids,
             template_mask: &self.template_mask,
         }
+    }
+}
+
+/// Residue-constraint / contact tensors for [`PotentialBatchFeats`].
+struct OwnedPotentialTensors {
+    rdkit_bounds_index: Option<Tensor>,
+    rdkit_lower_bounds: Option<Tensor>,
+    rdkit_upper_bounds: Option<Tensor>,
+    rdkit_bounds_bond_mask: Option<Tensor>,
+    rdkit_bounds_angle_mask: Option<Tensor>,
+    stereo_bond_index: Option<Tensor>,
+    stereo_bond_orientations: Option<Tensor>,
+    chiral_atom_index: Option<Tensor>,
+    chiral_atom_orientations: Option<Tensor>,
+    planar_bond_index: Option<Tensor>,
+    symmetric_chain_index: Option<Tensor>,
+    connected_chain_index: Option<Tensor>,
+    connected_atom_index: Option<Tensor>,
+    contact_pair_index: Option<Tensor>,
+    contact_union_index: Option<Tensor>,
+    contact_negation_mask: Option<Tensor>,
+    contact_thresholds: Option<Tensor>,
+}
+
+impl OwnedPotentialTensors {
+    fn from_collate(batch: &FeatureBatch, device: Device) -> Result<Self> {
+        Ok(Self {
+            rdkit_bounds_index: try_take_i64(batch, "rdkit_bounds_index", device)?,
+            rdkit_lower_bounds: try_take_f32(batch, "rdkit_lower_bounds", device)?,
+            rdkit_upper_bounds: try_take_f32(batch, "rdkit_upper_bounds", device)?,
+            rdkit_bounds_bond_mask: try_take_i64(batch, "rdkit_bounds_bond_mask", device)?,
+            rdkit_bounds_angle_mask: try_take_i64(batch, "rdkit_bounds_angle_mask", device)?,
+            stereo_bond_index: try_take_i64(batch, "stereo_bond_index", device)?,
+            stereo_bond_orientations: try_take_i64(batch, "stereo_bond_orientations", device)?,
+            chiral_atom_index: try_take_i64(batch, "chiral_atom_index", device)?,
+            chiral_atom_orientations: try_take_i64(batch, "chiral_atom_orientations", device)?,
+            planar_bond_index: try_take_i64(batch, "planar_bond_index", device)?,
+            symmetric_chain_index: try_take_i64(batch, "symmetric_chain_index", device)?,
+            connected_chain_index: try_take_i64(batch, "connected_chain_index", device)?,
+            connected_atom_index: try_take_i64(batch, "connected_atom_index", device)?,
+            contact_pair_index: try_take_i64(batch, "contact_pair_index", device)?,
+            contact_union_index: try_take_i64(batch, "contact_union_index", device)?,
+            contact_negation_mask: try_take_i64(batch, "contact_negation_mask", device)?,
+            contact_thresholds: try_take_f32(batch, "contact_thresholds", device)?,
+        })
     }
 }
 
@@ -367,6 +438,8 @@ pub struct OwnedPredictTensors {
     affinity_mw: Option<Tensor>,
     /// Dummy or real template block from the featurizer (`template_restype`, frames, masks).
     templates: Option<OwnedTemplateTensors>,
+    /// Residue constraints / optional contact indices for inference potentials.
+    potentials: OwnedPotentialTensors,
 }
 
 impl OwnedPredictTensors {
@@ -437,6 +510,7 @@ impl OwnedPredictTensors {
                 .map(|a| f32_to_tensor(a, device))
         });
         let templates = OwnedTemplateTensors::from_collate(batch, n_tok, device)?;
+        let potentials = OwnedPotentialTensors::from_collate(batch, device)?;
 
         Ok(Self {
             ref_pos,
@@ -475,6 +549,7 @@ impl OwnedPredictTensors {
             affinity_token_mask,
             affinity_mw,
             templates,
+            potentials,
         })
     }
 
@@ -553,6 +628,40 @@ impl OwnedPredictTensors {
         self.templates.as_ref().map(OwnedTemplateTensors::as_feats)
     }
 
+    pub fn potential_batch_feats(&self) -> PotentialBatchFeats<'_> {
+        let p = &self.potentials;
+        let t = self.templates.as_ref();
+        PotentialBatchFeats {
+            atom_to_token: Some(&self.atom_to_token),
+            asym_id: Some(&self.asym_id),
+            atom_pad_mask: Some(&self.atom_pad_mask),
+            ref_element: Some(&self.ref_element),
+            token_index: Some(&self.token_index),
+            token_to_rep_atom: Some(&self.token_to_rep_atom),
+            symmetric_chain_index: p.symmetric_chain_index.as_ref(),
+            connected_chain_index: p.connected_chain_index.as_ref(),
+            connected_atom_index: p.connected_atom_index.as_ref(),
+            rdkit_bounds_index: p.rdkit_bounds_index.as_ref(),
+            rdkit_lower_bounds: p.rdkit_lower_bounds.as_ref(),
+            rdkit_upper_bounds: p.rdkit_upper_bounds.as_ref(),
+            rdkit_bounds_bond_mask: p.rdkit_bounds_bond_mask.as_ref(),
+            rdkit_bounds_angle_mask: p.rdkit_bounds_angle_mask.as_ref(),
+            stereo_bond_index: p.stereo_bond_index.as_ref(),
+            stereo_bond_orientations: p.stereo_bond_orientations.as_ref(),
+            chiral_atom_index: p.chiral_atom_index.as_ref(),
+            chiral_atom_orientations: p.chiral_atom_orientations.as_ref(),
+            planar_bond_index: p.planar_bond_index.as_ref(),
+            template_mask_cb: t.map(|x| &x.template_mask_cb),
+            template_force: t.and_then(|x| x.template_force.as_ref()),
+            template_cb: t.map(|x| &x.template_cb),
+            template_force_threshold: t.and_then(|x| x.template_force_threshold.as_ref()),
+            contact_pair_index: p.contact_pair_index.as_ref(),
+            contact_union_index: p.contact_union_index.as_ref(),
+            contact_negation_mask: p.contact_negation_mask.as_ref(),
+            contact_thresholds: p.contact_thresholds.as_ref(),
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn token_to_rep_atom(&self) -> &Tensor {
         &self.token_to_rep_atom
@@ -566,6 +675,11 @@ impl OwnedPredictTensors {
     #[cfg(test)]
     pub(crate) fn template_restype(&self) -> Option<&Tensor> {
         self.templates.as_ref().map(|t| &t.template_restype)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rdkit_bounds_index(&self) -> Option<&Tensor> {
+        self.potentials.rdkit_bounds_index.as_ref()
     }
 }
 
@@ -611,15 +725,15 @@ pub fn predict_step_from_collate(
             None
         };
         if use_potentials {
-            bail!(
-                "preprocess predict bridge: --use-potentials is not wired to PotentialBatchFeats; refusing to run an unsteered diffusion sample"
+            tracing::info!(
+                "preprocess predict bridge: --use-potentials enables FK steering and physical guidance"
             );
         }
         // Upstream Boltz2 uses the full sampler loop even when user potentials are not requested:
         // random augmentation runs every step and `alignment_reverse_diff` is honored from hparams.
-        // Keep `--use-potentials` disabled until PotentialBatchFeats are fully wired, but do not
-        // fall back to the Rust fast sampler for normal prediction.
-        let steering = Some(SteeringParams::default());
+        // `--use-potentials` turns on FK particle resampling + physical guidance (PoseBusters / chiral / …).
+        let steering = Some(SteeringParams::from_use_potentials(use_potentials));
+        let potential_feats = owned.potential_batch_feats();
         let tmpl = owned.template_feats();
         if model.use_templates() && tmpl.is_none() {
             bail!(
@@ -645,7 +759,7 @@ pub fn predict_step_from_collate(
             sampling_steps,
             diffusion_samples,
             steering,
-            None,
+            Some(&potential_feats),
             max_parallel_samples,
             Some(&emb),
             false,
@@ -724,5 +838,25 @@ mod tests {
         assert!(dims[1] >= 1, "at least one template slot");
         assert_eq!(dims[3], 33, "BOLTZ_NUM_TOKENS");
         assert!(owned.template_feats().is_some());
+    }
+
+    #[test]
+    fn from_collate_loads_residue_constraint_keys_for_potentials() {
+        tch::maybe_init_cuda();
+        let coll = load_input_smoke_collate();
+        let owned = OwnedPredictTensors::from_collate(&coll, Device::Cpu).expect("from_collate");
+        let idx = owned
+            .rdkit_bounds_index()
+            .expect("smoke collate includes rdkit_bounds_index (empty when no constraints)");
+        assert!(
+            idx.dim() >= 2,
+            "expected batched [B, 2, N_bounds], got {:?}",
+            idx.size()
+        );
+        let feats = owned.potential_batch_feats();
+        assert!(feats.atom_to_token.is_some());
+        assert!(feats.token_to_rep_atom.is_some());
+        assert!(feats.rdkit_bounds_index.is_some());
+        assert!(feats.chiral_atom_index.is_some());
     }
 }

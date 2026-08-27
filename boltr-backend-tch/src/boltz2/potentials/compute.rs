@@ -7,6 +7,10 @@ use super::feats::PotentialBatchFeats;
 use super::registry::Potential;
 use super::schedules::Schedule;
 
+fn last_dim_empty(t: &Tensor) -> bool {
+    t.size().last().copied().unwrap_or(0) == 0
+}
+
 fn zeros_batch(coords: &Tensor) -> Tensor {
     let b = coords.size()[0];
     Tensor::zeros(&[b], (coords.kind(), coords.device()))
@@ -247,7 +251,7 @@ fn symmetric_chain_com_energy(
 
     let com = scatter_mean_chain(coords, &chain_src, atom_pad_mask);
     let pair = sym_idx.select(0, 0);
-    if pair.size()[1] == 0 {
+    if last_dim_empty(&pair) {
         return zeros_batch(coords);
     }
 
@@ -287,7 +291,7 @@ fn connections_energy(coords: &Tensor, feats: &PotentialBatchFeats<'_>, buffer: 
     let Some(conn) = feats.connected_atom_index else {
         return zeros_batch(coords);
     };
-    if conn.size()[1] == 0 {
+    if last_dim_empty(conn) {
         return zeros_batch(coords);
     }
     let pair_index = conn.select(0, 0);
@@ -303,7 +307,7 @@ fn connections_grad(coords: &Tensor, feats: &PotentialBatchFeats<'_>, buffer: f6
     let Some(conn) = feats.connected_atom_index else {
         return Tensor::zeros_like(coords);
     };
-    if conn.size()[1] == 0 {
+    if last_dim_empty(conn) {
         return Tensor::zeros_like(coords);
     }
     let pair_index = conn.select(0, 0);
@@ -335,6 +339,9 @@ fn pose_busters_energy(
     let Some(pair_index) = feats.rdkit_bounds_index else {
         return zeros_batch(coords);
     };
+    if last_dim_empty(pair_index) {
+        return zeros_batch(coords);
+    }
     let Some(lower) = feats.rdkit_lower_bounds else {
         return zeros_batch(coords);
     };
@@ -450,7 +457,7 @@ fn chiral_energy(coords: &Tensor, feats: &PotentialBatchFeats<'_>, buffer: f64) 
     let Some(ori) = feats.chiral_atom_orientations else {
         return zeros_batch(coords);
     };
-    if idx.size()[1] == 0 {
+    if last_dim_empty(idx) {
         return zeros_batch(coords);
     }
     let index = idx.select(0, 0);
@@ -477,7 +484,7 @@ fn stereo_energy(coords: &Tensor, feats: &PotentialBatchFeats<'_>, buffer: f64) 
     let Some(ori) = feats.stereo_bond_orientations else {
         return zeros_batch(coords);
     };
-    if idx.size()[1] == 0 {
+    if last_dim_empty(idx) {
         return zeros_batch(coords);
     }
     let index = idx.select(0, 0);
@@ -507,7 +514,7 @@ fn planar_energy(coords: &Tensor, feats: &PotentialBatchFeats<'_>, buffer: f64) 
     let Some(pb) = feats.planar_bond_index else {
         return zeros_batch(coords);
     };
-    if pb.size()[1] == 0 {
+    if last_dim_empty(pb) {
         return zeros_batch(coords);
     }
     let double_bond = pb.select(0, 0);
@@ -547,7 +554,7 @@ fn contact_energy(
     let Some(thresholds) = feats.contact_thresholds else {
         return zeros_batch(coords);
     };
-    if pair_index.size()[1] == 0 {
+    if last_dim_empty(pair_index) {
         return zeros_batch(coords);
     }
     let pi = pair_index.select(0, 0);

@@ -602,8 +602,8 @@ impl AtomDiffusion {
     }
 
     /// Boltz `diffusionv2.py` sampling with random augmentation, optional potentials guidance, and
-    /// weighted rigid alignment. FK particle resampling is not yet wired (same energy landscape,
-    /// no per-step particle re-indexing).
+    /// weighted rigid alignment. When `fk_steering` is set, particles are resampled from softmax
+    /// weights of potential energy + guidance likelihood (Python FK filter).
     #[allow(clippy::too_many_arguments)]
     fn sample_extended(
         &self,
@@ -632,7 +632,7 @@ impl AtomDiffusion {
 
         let potentials = get_potentials_boltz2(steering);
 
-        let atom_mask = atom_pad_mask.repeat_interleave_self_int(mult_eff, Some(0), None);
+        let mut atom_mask = atom_pad_mask.repeat_interleave_self_int(mult_eff, Some(0), None);
         let shape = [atom_mask.size()[0], atom_mask.size()[1], 3i64];
 
         let sigmas = self.sample_schedule(num_steps, device);
@@ -642,6 +642,15 @@ impl AtomDiffusion {
         let mut atom_coords = Tensor::randn(&shape, (Kind::Float, device)) * init_sigma;
         let mut atom_coords_denoised: Option<Tensor> = None;
         let mut scaled_guidance_update: Option<Tensor> = None;
+        let mut energy_traj: Option<Tensor> = None;
+        let mut resample_weights: Option<Tensor> = None;
+        if steering.fk_steering {
+            energy_traj = Some(Tensor::zeros(&[mult_eff, 0], (Kind::Float, device)));
+            resample_weights = Some(
+                Tensor::ones(&[mult_eff], (Kind::Float, device))
+                    .reshape(&[-1, steering.num_particles]),
+            );
+        }
 
         if steering.physical_guidance_update || steering.contact_guidance_update {
             scaled_guidance_update = Some(Tensor::zeros(
@@ -687,8 +696,9 @@ impl AtomDiffusion {
             let steering_t = 1.0 - (step_idx as f64 / num_steps as f64);
             let noise_var =
                 self.noise_scale * self.noise_scale * (t_hat * t_hat - sigma_tm * sigma_tm);
-            let eps = Tensor::randn(&shape, (Kind::Float, device)) * noise_var.sqrt();
-            let atom_coords_noisy = &atom_coords + &eps;
+            let step_shape = [atom_coords.size()[0], atom_coords.size()[1], 3i64];
+            let eps = Tensor::randn(&step_shape, (Kind::Float, device)) * noise_var.sqrt();
+            let mut atom_coords_noisy = &atom_coords + &eps;
 
             let t_hat_tensor =
                 Tensor::full(&[atom_coords_noisy.size()[0]], t_hat, (Kind::Float, device));
@@ -703,8 +713,49 @@ impl AtomDiffusion {
                 token_pad_mask,
                 atom_pad_mask,
                 atom_to_token,
-                mult_eff,
+                atom_coords.size()[0],
             );
+
+            let fk_resample_now = steering.fk_steering
+                && ((step_idx as i64 % steering.fk_resampling_interval == 0 && noise_var > 0.0)
+                    || step_idx + 1 == num_steps as usize);
+
+            if fk_resample_now {
+                let mut energy = Tensor::zeros(&[acd.size()[0]], (Kind::Float, device));
+                for p in &potentials {
+                    let rw = p.resampling_weight(steering_t);
+                    if rw > 0.0 {
+                        energy = energy + rw * p.compute_energy(&acd, feats, steering_t);
+                    }
+                }
+                if let Some(ref mut traj) = energy_traj {
+                    let next = Tensor::cat(&[&*traj, &energy.unsqueeze(1)], 1);
+                    *traj = next;
+                    let log_g = if traj.size()[1] <= 1 {
+                        energy.shallow_clone() * -1.0
+                    } else {
+                        traj.select(1, traj.size()[1] - 2) - traj.select(1, traj.size()[1] - 1)
+                    };
+                    let ll_difference = if (steering.physical_guidance_update
+                        || steering.contact_guidance_update)
+                        && noise_var > 0.0
+                    {
+                        if let Some(ref sgu) = scaled_guidance_update {
+                            let guided = &eps + sgu;
+                            (eps.pow_tensor_scalar(2.0) - guided.pow_tensor_scalar(2.0))
+                                .sum_dim_intlist(&[-1i64, -2i64][..], false, Kind::Float)
+                                / (2.0 * noise_var)
+                        } else {
+                            Tensor::zeros_like(&energy)
+                        }
+                    } else {
+                        Tensor::zeros_like(&energy)
+                    };
+                    let logits = (ll_difference + steering.fk_lambda * log_g)
+                        .reshape(&[-1, steering.num_particles]);
+                    resample_weights = Some(logits.softmax(-1, Kind::Float));
+                }
+            }
 
             if steering.physical_guidance_update || steering.contact_guidance_update {
                 if step_idx + 1 < num_steps as usize {
@@ -735,6 +786,29 @@ impl AtomDiffusion {
 
             atom_coords_denoised = Some(acd);
 
+            if fk_resample_now {
+                if let Some(ref weights) = resample_weights {
+                    let n_draw = if step_idx + 1 < num_steps as usize {
+                        weights.size()[1]
+                    } else {
+                        1
+                    };
+                    let idx = fk_resample_indices(weights, n_draw, device);
+                    atom_coords = atom_coords.index_select(0, &idx);
+                    atom_coords_noisy = atom_coords_noisy.index_select(0, &idx);
+                    atom_mask = atom_mask.index_select(0, &idx);
+                    if let Some(ref ad) = atom_coords_denoised {
+                        atom_coords_denoised = Some(ad.index_select(0, &idx));
+                    }
+                    if let Some(ref mut traj) = energy_traj {
+                        *traj = traj.index_select(0, &idx);
+                    }
+                    if let Some(ref sgu) = scaled_guidance_update {
+                        scaled_guidance_update = Some(sgu.index_select(0, &idx));
+                    }
+                }
+            }
+
             let mut coords_noisy = atom_coords_noisy.shallow_clone();
             if self.alignment_reverse_diff {
                 coords_noisy = weighted_rigid_align(
@@ -754,6 +828,15 @@ impl AtomDiffusion {
             sample_atom_coords: atom_coords,
         }
     }
+}
+
+/// Python FK: `multinomial(weights, K) + P * arange(B).unsqueeze(-1)`, then flatten.
+fn fk_resample_indices(resample_weights: &Tensor, num_draw: i64, device: Device) -> Tensor {
+    let drawn = resample_weights.multinomial(num_draw, true);
+    let b = resample_weights.size()[0];
+    let p = resample_weights.size()[1];
+    let offset = Tensor::arange(b, (Kind::Int64, device)).unsqueeze(-1) * p;
+    (drawn.to_kind(Kind::Int64) + offset).flatten(0, -1)
 }
 
 #[cfg(test)]
@@ -790,5 +873,21 @@ mod tests {
         let last = f64::try_from(sigmas.select(0, 5)).unwrap();
         assert!(first > 0.0, "first sigma should be positive");
         assert!((last).abs() < 1e-10, "last sigma should be ~0");
+    }
+
+    #[test]
+    fn fk_resample_indices_last_step_keeps_one_particle_per_sample() {
+        tch::maybe_init_cuda();
+        let device = Device::Cpu;
+        // Two samples × three particles; last-step draw is 1 index per sample.
+        let w = Tensor::from_slice(&[0.1f32, 0.8, 0.1, 0.5, 0.3, 0.2])
+            .view([2, 3])
+            .to_device(device);
+        let idx = fk_resample_indices(&w, 1, device);
+        assert_eq!(idx.size(), vec![2]);
+        let v0 = idx.int64_value(&[0]);
+        let v1 = idx.int64_value(&[1]);
+        assert!((0..3).contains(&v0), "sample 0 index in 0..3, got {v0}");
+        assert!((3..6).contains(&v1), "sample 1 index in 3..6, got {v1}");
     }
 }
