@@ -264,7 +264,10 @@
     "template_restype",
     "template_mask",
     "template_force",
-    "template_force_threshold"
+    "template_force_threshold",
+    "token_to_rep_atom",
+    "frames_idx",
+    "frame_resolved_mask"
   ],
   "residue_constraints_keys": [
     "rdkit_bounds_index",

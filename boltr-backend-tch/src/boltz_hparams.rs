@@ -79,6 +79,20 @@ pub struct PairformerArgs {
     pub num_blocks: Option<i64>,
 }
 
+fn json_as_i64(v: &serde_json::Value) -> Option<i64> {
+    v.as_i64()
+        .or_else(|| v.as_u64().and_then(|u| i64::try_from(u).ok()))
+        .or_else(|| {
+            v.as_f64().and_then(|f| {
+                if f.fract() == 0.0 && (i64::MIN as f64..=i64::MAX as f64).contains(&f) {
+                    Some(f as i64)
+                } else {
+                    None
+                }
+            })
+        })
+}
+
 /// Lightning checkpoints sometimes store nested dicts as Python `repr()` strings; `json.dump(..., default=str)`
 /// then embeds those as JSON strings. Coerce dict/array-looking strings back to objects before serde runs.
 fn parse_json_or_python_literal(s: &str) -> Result<serde_json::Value> {
@@ -200,6 +214,53 @@ impl Boltz2Hparams {
             .unwrap_or(128)
     }
 
+    /// Lightning `use_templates` (flattened into [`Self::other`]).
+    #[must_use]
+    pub fn use_templates_flag(&self) -> bool {
+        self.other
+            .get("use_templates")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+    }
+
+    /// Lightning `use_templates_v2`. Missing with `use_templates=true` is treated as v2
+    /// (Boltr only implements `TemplateV2Module`; Boltz-2 checkpoints use v2).
+    #[must_use]
+    pub fn use_templates_v2_flag(&self) -> bool {
+        match self.other.get("use_templates_v2").and_then(|v| v.as_bool()) {
+            Some(v) => v,
+            None => self.use_templates_flag(),
+        }
+    }
+
+    /// Boltz-2 published defaults when `template_args` omits sizes (template pairwise dim 64, 2 blocks).
+    pub const DEFAULT_TEMPLATE_DIM: i64 = 64;
+    pub const DEFAULT_TEMPLATE_BLOCKS: i64 = 2;
+
+    /// `(template_dim, template_blocks)` from `template_args`, or Boltz-2 published defaults.
+    #[must_use]
+    pub fn resolved_template_dim_blocks(&self) -> (i64, i64) {
+        let obj = self.template_args.as_ref().and_then(|v| v.as_object());
+        let dim = obj
+            .and_then(|o| o.get("template_dim"))
+            .and_then(json_as_i64)
+            .unwrap_or(Self::DEFAULT_TEMPLATE_DIM);
+        let blocks = obj
+            .and_then(|o| o.get("template_blocks"))
+            .and_then(json_as_i64)
+            .unwrap_or(Self::DEFAULT_TEMPLATE_BLOCKS);
+        (dim, blocks)
+    }
+
+    /// `Some((template_dim, template_blocks))` when the checkpoint constructs `template_module`.
+    #[must_use]
+    pub fn resolved_template_module_sizes(&self) -> Option<(i64, i64)> {
+        if !self.use_templates_flag() {
+            return None;
+        }
+        Some(self.resolved_template_dim_blocks())
+    }
+
     /// `training_args["recycling_steps"]` when present (Boltz2 training / finetune scripts).
     #[must_use]
     pub fn recycling_steps_from_training_args(&self) -> Option<i64> {
@@ -295,6 +356,30 @@ mod tests {
         assert_eq!(h.resolved_token_s(), 384);
         assert!(h.embedder_args.is_some());
         assert!(h.other.contains_key("use_templates"));
+        assert!(!h.use_templates_flag());
+        assert_eq!(h.resolved_template_module_sizes(), None);
+    }
+
+    #[test]
+    fn resolved_template_module_sizes_from_args() {
+        let j = br#"{"token_s": 384, "use_templates": true, "use_templates_v2": true, "template_args": {"template_dim": 64, "template_blocks": 2}}"#;
+        let h = Boltz2Hparams::from_json_slice(j).unwrap();
+        assert!(h.use_templates_flag());
+        assert!(h.use_templates_v2_flag());
+        assert_eq!(h.resolved_template_module_sizes(), Some((64, 2)));
+    }
+
+    #[test]
+    fn resolved_template_module_sizes_defaults_when_args_missing() {
+        let j = br#"{"token_s": 384, "use_templates": true}"#;
+        let h = Boltz2Hparams::from_json_slice(j).unwrap();
+        assert_eq!(
+            h.resolved_template_module_sizes(),
+            Some((
+                Boltz2Hparams::DEFAULT_TEMPLATE_DIM,
+                Boltz2Hparams::DEFAULT_TEMPLATE_BLOCKS
+            ))
+        );
     }
 
     #[test]

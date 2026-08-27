@@ -169,7 +169,10 @@ fn confidence_pae_matrix_for_sample(
     };
     let shape = matrix.size();
     if shape.len() != 2 {
-        bail!("PAE matrix must be rank 2 after sample selection, got {:?}", shape);
+        bail!(
+            "PAE matrix must be rank 2 after sample selection, got {:?}",
+            shape
+        );
     }
     let n0 = shape[0] as usize;
     let n1 = shape[1] as usize;
@@ -196,8 +199,8 @@ fn maybe_write_full_pae_npz(
     })?;
     let pae = confidence_pae_matrix_for_sample(conf, ranking.selected_sample)
         .context("extract PAE matrix from confidence head")?;
-    let path = boltr_io::write_pae_npz_path(out_dir, record_id, 0, pae.view())
-        .context("write PAE npz")?;
+    let path =
+        boltr_io::write_pae_npz_path(out_dir, record_id, 0, pae.view()).context("write PAE npz")?;
     tracing::info!(
         path = %path.display(),
         tokens = pae.nrows(),
@@ -518,15 +521,20 @@ fn try_predict_from_preprocess(
         .records
         .first()
         .context("manifest.json has no records")?;
-    if record
+    let has_yaml_templates = record
         .templates
         .as_ref()
         .map(|templates| !templates.is_empty())
-        .unwrap_or(false)
-    {
-        bail!(
-            "preprocess bridge: manifest contains templates for record {}, but template bias is not wired into the current Rust predict_step path",
-            record.id
+        .unwrap_or(false);
+    if has_yaml_templates && !model.use_templates() {
+        tracing::warn!(
+            record_id = %record.id,
+            "manifest has templates but checkpoint use_templates=false; template pair bias will not be applied"
+        );
+    } else if has_yaml_templates {
+        tracing::info!(
+            record_id = %record.id,
+            "applying template pair bias from preprocess features"
         );
     }
 
@@ -1685,9 +1693,8 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
     let conf_path = resolve_conf_checkpoint(checkpoint.as_deref(), &cache)?;
     tracing::info!(path = %conf_path.display(), "using confidence checkpoint");
 
-    let native_confidence_enabled = env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE")
-        || write_full_pae
-        || write_full_pde;
+    let native_confidence_enabled =
+        env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE") || write_full_pae || write_full_pde;
     if (write_full_pae || write_full_pde) && !env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE") {
         tracing::info!(
             write_full_pae,
@@ -1732,6 +1739,9 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         token_transformer_heads = diff_args.token_transformer_heads,
         atoms_per_window_queries = diff_args.atoms_per_window_queries,
         atoms_per_window_keys = diff_args.atoms_per_window_keys,
+        use_templates = diff_args.use_templates.is_some(),
+        template_dim = diff_args.use_templates.map(|t| t.0),
+        template_blocks = diff_args.use_templates.map(|t| t.1),
         ?device,
         "building Boltz2Model from hparams"
     );

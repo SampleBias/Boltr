@@ -204,7 +204,9 @@ pub struct PredictStepFeats<'a> {
     pub token_pad_mask: &'a Tensor,
     pub asym_id: &'a Tensor,
     pub mol_type: &'a Tensor,
+    /// Float one-hot `[B, N_tokens, N_atoms]` (Boltz `token_to_rep_atom`) for representative-atom gather.
     pub token_to_rep_atom: &'a Tensor,
+    /// Int64 `[B, N_tokens, 3]` cropped atom indices defining local frames.
     pub frames_idx: &'a Tensor,
     pub ref_pos: &'a Tensor,
     pub ref_charge: &'a Tensor,
@@ -325,6 +327,12 @@ impl Boltz2DiffusionArgs {
         d.atoms_per_window_queries = h.resolved_atoms_per_window_queries();
         d.atoms_per_window_keys = h.resolved_atoms_per_window_keys();
         d.atom_feature_dim = d.atom_encoder_flags.expected_atom_feature_dim();
+        if h.use_templates_flag() && !h.use_templates_v2_flag() {
+            tracing::warn!(
+                "checkpoint has use_templates=true but use_templates_v2=false; Boltr only implements TemplateV2Module"
+            );
+        }
+        d.use_templates = h.resolved_template_module_sizes();
         d
     }
 }
@@ -361,8 +369,8 @@ impl Boltz2Model {
             h.resolved_token_z(),
             h.resolved_num_pairformer_blocks(),
             h.resolved_bond_type_feature(),
-            Boltz2DiffusionArgs::default(),
-            AtomDiffusionConfig::default(),
+            Boltz2DiffusionArgs::from_boltz2_hparams(&h),
+            AtomDiffusionConfig::from_boltz2_hparams(&h),
             confidence,
             affinity,
             affinity_mw_correction,
@@ -1596,5 +1604,42 @@ mod tests {
         let d = Boltz2DiffusionArgs::from_boltz2_hparams(&h);
         assert_eq!(d.atoms_per_window_queries, 16);
         assert_eq!(d.atoms_per_window_keys, 64);
+    }
+
+    #[test]
+    fn from_boltz2_hparams_enables_template_module() {
+        let j = br#"{"token_s": 384, "use_templates": true, "use_templates_v2": true, "template_args": {"template_dim": 64, "template_blocks": 2}}"#;
+        let h = crate::boltz_hparams::Boltz2Hparams::from_json_slice(j).unwrap();
+        let d = Boltz2DiffusionArgs::from_boltz2_hparams(&h);
+        assert_eq!(d.use_templates, Some((64, 2)));
+    }
+
+    #[test]
+    fn from_boltz2_hparams_templates_off_when_flag_false() {
+        let j = br#"{"token_s": 384, "use_templates": false}"#;
+        let h = crate::boltz_hparams::Boltz2Hparams::from_json_slice(j).unwrap();
+        let d = Boltz2DiffusionArgs::from_boltz2_hparams(&h);
+        assert_eq!(d.use_templates, None);
+    }
+
+    #[test]
+    fn with_all_options_builds_template_module_when_enabled() {
+        tch::maybe_init_cuda();
+        let mut d = Boltz2DiffusionArgs::default();
+        d.use_templates = Some((32, 1));
+        let m = Boltz2Model::with_all_options(
+            Device::Cpu,
+            64,
+            32,
+            Some(1),
+            false,
+            d,
+            AtomDiffusionConfig::default(),
+            None,
+            None,
+            false,
+        )
+        .expect("build model with TemplateV2Module");
+        assert!(m.use_templates());
     }
 }

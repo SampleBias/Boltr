@@ -33,7 +33,7 @@ use crate::ccd::{CcdMolData, CcdMolProvider};
 use crate::feature_batch::FeatureBatch;
 use crate::ref_atoms::{
     nucleic_backbone_atom_index, protein_backbone_atom_index, ref_atom_names,
-    NUCLEIC_BACKBONE_ATOM_NAMES, PROTEIN_BACKBONE_ATOM_NAMES,
+    ref_atoms_key_from_token, NUCLEIC_BACKBONE_ATOM_NAMES, PROTEIN_BACKBONE_ATOM_NAMES,
 };
 use crate::structure_v2::StructureV2Tables;
 use crate::tokenize::boltz2::TokenData;
@@ -403,8 +403,13 @@ pub struct AtomFeatureTensors {
     pub ref_space_uid: Array1<i64>,
     /// One-hot token-to-center-atom `[1, max_atoms]`.
     pub token_to_center_atom: Array2<f32>,
-    /// One-hot token-to-rep-atom `[1, max_atoms]`.
+    /// One-hot token-to-rep-atom `[num_tokens, max_atoms]`.
     pub token_to_rep_atom: Array2<f32>,
+    /// Frame atom indices `[num_tokens, 3]` (N/CA/C or C1'/C3'/C4' in cropped atom numbering).
+    /// `None` when [`AtomFeatureConfig::compute_frames`] is false (Python default; inference sets true).
+    pub frames_idx: Option<Array2<i64>>,
+    /// Valid-frame mask `[num_tokens]` (1 = all three frame atoms present).
+    pub frame_resolved_mask: Option<Array1<f32>>,
 }
 
 impl AtomFeatureTensors {
@@ -459,6 +464,12 @@ impl AtomFeatureTensors {
             "token_to_rep_atom",
             self.token_to_rep_atom.clone().into_dyn(),
         );
+        if let Some(frames) = &self.frames_idx {
+            b.insert_i64("frames_idx", frames.clone().into_dyn());
+        }
+        if let Some(mask) = &self.frame_resolved_mask {
+            b.insert_f32("frame_resolved_mask", mask.clone().into_dyn());
+        }
         b
     }
 }
@@ -623,6 +634,72 @@ fn pad_2d_f32_dim0_i64(arr: &Array2<i64>, target_tokens: usize) -> Array2<i64> {
     out
 }
 
+/// Local frame atom offsets within a token (Python `process_atom_features` when `compute_frames`).
+///
+/// Standard protein: N, CA, C in `ref_atoms` order. Standard nucleic: C1', C3', C4'.
+/// Modified residues search by atom name (Python CA/N/C and C1'/C3'/C4' branches).
+/// Ligand / non-polymer frames stay dummy here; Python overwrites them in `compute_frames_nonpolymer`.
+fn frame_atom_offsets(
+    token: &TokenData,
+    token_atoms: &[crate::structure_v2::AtomV2Row],
+    protein_chain: i8,
+    dna_chain: i8,
+    rna_chain: i8,
+) -> ([i64; 3], bool) {
+    let n = token.atom_num as usize;
+    if n < 3 || matches!(token.res_name.as_str(), "PAD" | "UNK" | "-" | "<pad>") {
+        return ([0, 0, 0], false);
+    }
+    let mol = token.mol_type as i8;
+    let present = |i: usize| token_atoms.get(i).is_some_and(|a| a.is_present);
+    let find = |name: &str| token_atoms.iter().position(|a| a.name == name);
+
+    if mol == protein_chain {
+        if let Some(names) = ref_atom_names(ref_atoms_key_from_token(&token.res_name)) {
+            if let (Some(i_n), Some(i_ca), Some(i_c)) = (
+                names.iter().position(|&nm| nm == "N"),
+                names.iter().position(|&nm| nm == "CA"),
+                names.iter().position(|&nm| nm == "C"),
+            ) {
+                if i_n < n && i_ca < n && i_c < n {
+                    return (
+                        [i_n as i64, i_ca as i64, i_c as i64],
+                        present(i_n) && present(i_ca) && present(i_c),
+                    );
+                }
+            }
+        }
+        if let (Some(i_ca), Some(i_n), Some(i_c)) = (find("CA"), find("N"), find("C")) {
+            return (
+                [i_ca as i64, i_n as i64, i_c as i64],
+                present(i_ca) && present(i_n) && present(i_c),
+            );
+        }
+    } else if mol == dna_chain || mol == rna_chain {
+        if let Some(names) = ref_atom_names(ref_atoms_key_from_token(&token.res_name)) {
+            if let (Some(i_c1), Some(i_c3), Some(i_c4)) = (
+                names.iter().position(|&nm| nm == "C1'"),
+                names.iter().position(|&nm| nm == "C3'"),
+                names.iter().position(|&nm| nm == "C4'"),
+            ) {
+                if i_c1 < n && i_c3 < n && i_c4 < n {
+                    return (
+                        [i_c1 as i64, i_c3 as i64, i_c4 as i64],
+                        present(i_c1) && present(i_c3) && present(i_c4),
+                    );
+                }
+            }
+        }
+        if let (Some(i_c1), Some(i_c3), Some(i_c4)) = (find("C1'"), find("C3'"), find("C4'")) {
+            return (
+                [i_c1 as i64, i_c3 as i64, i_c4 as i64],
+                present(i_c1) && present(i_c3) && present(i_c4),
+            );
+        }
+    }
+    ([0, 0, 0], false)
+}
+
 // ─── Main process_atom_features ───────────────────────────────────────────────
 
 /// Parameters for `process_atom_features`.
@@ -636,6 +713,7 @@ pub struct AtomFeatureConfig {
     pub max_tokens: Option<usize>,
     pub disto_use_ensemble: bool,
     pub override_bfactor: bool,
+    /// Match Python `compute_frames`. Inference sets this true (`inferencev2.py`).
     pub compute_frames: bool,
 }
 
@@ -702,6 +780,8 @@ pub fn process_atom_features(
     let mut token_to_rep_atom_raw: Vec<i64> = Vec::new();
     let mut token_to_center_atom_raw: Vec<i64> = Vec::new();
     let mut r_set_to_rep_atom_raw: Vec<i64> = Vec::new();
+    let mut frames_idx_raw: Vec<[i64; 3]> = Vec::new();
+    let mut frame_resolved_raw: Vec<f32> = Vec::new();
     let mut ref_space_uid_raw: Vec<i64> = Vec::new();
     let mut backbone_feat_index: Vec<i64> = Vec::new();
 
@@ -773,6 +853,17 @@ pub fn process_atom_features(
 
         let center_offset = (token.center_idx as i64) - (start as i64);
         token_to_center_atom_raw.push(atom_idx + center_offset);
+
+        if config.compute_frames {
+            let (offsets, mask) =
+                frame_atom_offsets(token, token_atoms, protein_chain, dna_chain, rna_chain);
+            frames_idx_raw.push([
+                atom_idx + offsets[0],
+                atom_idx + offsets[1],
+                atom_idx + offsets[2],
+            ]);
+            frame_resolved_raw.push(if mask { 1.0 } else { 0.0 });
+        }
 
         // r_set_to_rep_atom: only for non-NONPOLYMER resolved tokens
         if mol_type_i8 != nonpoly_chain && token.resolved_mask {
@@ -1066,6 +1157,23 @@ pub fn process_atom_features(
     let bfactor = pad_1d_f32(&bfactor, max_atoms_padded);
     let plddt = pad_1d_f32(&plddt, max_atoms_padded);
 
+    let mut frames_idx = if config.compute_frames {
+        let mut frames = Array2::<i64>::zeros((num_tokens, 3));
+        for (i, row) in frames_idx_raw.iter().enumerate() {
+            frames[[i, 0]] = row[0];
+            frames[[i, 1]] = row[1];
+            frames[[i, 2]] = row[2];
+        }
+        Some(frames)
+    } else {
+        None
+    };
+    let mut frame_resolved_mask = if config.compute_frames {
+        Some(Array1::from(frame_resolved_raw))
+    } else {
+        None
+    };
+
     // ─── max_tokens padding ────────────────────────────────────────────────
     if let Some(max_t) = config.max_tokens {
         if max_t > num_tokens {
@@ -1105,6 +1213,13 @@ pub fn process_atom_features(
                 .slice_mut(ndarray::s![.., ..num_tokens, ..])
                 .assign(&disto_coords_arr);
 
+            if let Some(f) = frames_idx.as_mut() {
+                *f = pad_2d_f32_dim0_i64(f, max_t);
+            }
+            if let Some(m) = frame_resolved_mask.as_mut() {
+                *m = pad_1d_f32(m, max_t);
+            }
+
             return AtomFeatureTensors {
                 atom_backbone_feat,
                 atom_pad_mask: pad_mask,
@@ -1124,6 +1239,8 @@ pub fn process_atom_features(
                 ref_space_uid,
                 token_to_center_atom: ttca_final,
                 token_to_rep_atom: ttra_final,
+                frames_idx,
+                frame_resolved_mask,
             };
         }
     }
@@ -1147,6 +1264,8 @@ pub fn process_atom_features(
         ref_space_uid,
         token_to_center_atom: ttca_padded,
         token_to_rep_atom: ttra_padded,
+        frames_idx,
+        frame_resolved_mask,
     }
 }
 
@@ -1213,6 +1332,37 @@ mod tests {
         // disto_idx for ALA = 4 (CB), center_idx = 1 (CA)
         // token_to_rep_atom[0, 4] should be 1.0
         assert!((f.token_to_rep_atom[[0, 4]] - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn ala_frames_idx_n_ca_c_when_compute_frames() {
+        let s = structure_v2_single_ala();
+        let (tokens, _bonds) = tokenize_structure(&s, None);
+        let ens = inference_ensemble_features();
+        let provider = StandardAminoAcidRefData::new();
+        let mut config = AtomFeatureConfig::default();
+        config.compute_frames = true;
+        let f = process_atom_features(&tokens, &s, &ens, &provider, &config);
+        let frames = f
+            .frames_idx
+            .as_ref()
+            .expect("frames_idx when compute_frames");
+        // Cropped atom numbering: N=0, CA=1, C=2 (canonical ALA order).
+        assert_eq!(frames[[0, 0]], 0);
+        assert_eq!(frames[[0, 1]], 1);
+        assert_eq!(frames[[0, 2]], 2);
+        let mask = f.frame_resolved_mask.as_ref().expect("frame_resolved_mask");
+        assert!((mask[0] - 1.0).abs() < 1e-5);
+        let batch = f.to_feature_batch();
+        assert!(batch.get_i64("frames_idx").is_some());
+        assert!(batch.get_f32("token_to_rep_atom").is_some());
+    }
+
+    #[test]
+    fn ala_frames_idx_absent_when_compute_frames_false() {
+        let f = ala_atom_features();
+        assert!(f.frames_idx.is_none());
+        assert!(f.to_feature_batch().get_i64("frames_idx").is_none());
     }
 
     #[test]

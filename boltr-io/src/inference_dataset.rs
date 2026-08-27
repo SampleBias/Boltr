@@ -443,7 +443,8 @@ pub fn atom_features_from_inference_input_with_ensemble(
         standard: &standard,
         extra_mols: input.extra_mols.as_ref(),
     };
-    let config = AtomFeatureConfig::default();
+    let mut config = AtomFeatureConfig::default();
+    config.compute_frames = true;
     let ens = ensemble_features_for_inference_mode(ensemble_mode, &input.structure);
     process_atom_features(&tokens, &input.structure, &ens, &provider, &config)
 }
@@ -715,6 +716,14 @@ mod tests {
         assert!(
             batch.tensors.contains_key("crop_to_all_atom_map"),
             "missing crop_to_all_atom_map"
+        );
+        assert!(
+            batch.tensors.contains_key("token_to_rep_atom"),
+            "missing token_to_rep_atom"
+        );
+        assert!(
+            batch.tensors.contains_key("frames_idx"),
+            "missing frames_idx (inference compute_frames=true)"
         );
     }
 
