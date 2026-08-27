@@ -13,8 +13,10 @@
 
 ## MSA handling
 
-- Explicit `msa: path/to.a3m` or `msa: empty` are resolved relative to the YAML directory.
+- Explicit `msa: path/to.a3m` or `msa: empty` are required for native preprocess. `msa: empty` is the only opt-in to a single-sequence (query-only) MSA.
+- YAML with no `msa:` and no fetched `{chain}.a3m` is **refused** (no silent empty MSA). Use `--use-msa-server`, provide an `.a3m` path, or set `msa: empty`.
 - With **`boltr predict --preprocess native|auto`**, **`--use-msa-server`**, and **no** `msa:` in YAML, the CLI writes MSAs to **`./msa/<CHAIN>.a3m`** next to the YAML, then native preprocess reads **`first_chain.a3m`** per protein entity when building MSA `.npz`. Prefer adding explicit `msa:` paths in YAML for multi-entity cases.
+- **`--preprocess auto`**: if native is otherwise eligible but MSA is unresolved, Boltr tries upstream Boltz (when on `PATH`) instead of writing an empty MSA.
 
 ## Golden / parity testing
 

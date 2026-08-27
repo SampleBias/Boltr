@@ -24,7 +24,7 @@ Checkpoint `hyper_parameters["predict_args"]` is a JSON object (optional). Rust 
 | `diffusion_samples` | Passed as `multiplicity` to the atom diffusion sampler. |
 | `max_parallel_samples` | Optional cap for diffusion (steering / extended sampler). |
 
-**Precedence:** CLI flags (`boltr predict`) override YAML top-level `predict_args:` (if present), which overrides checkpoint JSON, which fills gaps from defaults (`recycling_steps=0`, `num_sampling_steps=None`, `diffusion_samples=1`, `max_parallel_samples=None`). See [`resolve_predict_args`](../../boltr-backend-tch/src/predict_args.rs).
+**Precedence:** CLI flags (`boltr predict`) override YAML top-level `predict_args:` (if present), which overrides checkpoint JSON, which fills gaps from defaults (`recycling_steps=3`, `sampling_steps=200`, `diffusion_samples=1`, `max_parallel_samples=None` — Boltz CLI `boltz predict`, not Python `Boltz2.forward`). See [`resolve_predict_args`](../../boltr-backend-tch/src/predict_args.rs). When resolved `recycling_steps` is `0`, `boltr predict` warns.
 
 Optional checkpoint flags: `confidence_prediction`, `affinity_prediction`, `affinity_mw_correction` (see [`Boltz2Hparams`](../../boltr-backend-tch/src/boltz_hparams.rs)); used by [`Boltz2Model::from_hparams_json`](../../boltr-backend-tch/src/boltz2/model.rs).
 

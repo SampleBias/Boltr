@@ -141,12 +141,12 @@ enum Commands {
         #[arg(long)]
         use_potentials: bool,
 
-        /// Override trunk recycling iterations.
+        /// Override trunk recycling iterations (Boltz CLI default: 3).
         /// Omit to use YAML `predict_args` / checkpoint hparams / defaults.
         #[arg(long)]
         recycling_steps: Option<i64>,
 
-        /// Diffusion sampler steps (overrides YAML / checkpoint defaults).
+        /// Diffusion sampler steps (Boltz CLI default: 200).
         #[arg(long)]
         sampling_steps: Option<i64>,
 
@@ -158,7 +158,8 @@ enum Commands {
         #[arg(long)]
         max_parallel_samples: Option<i64>,
 
-        /// Apply quality-oriented Boltz2 inference defaults where no explicit CLI override is set.
+        /// Quality extras: `diffusion_samples=2`, `max_parallel_samples=1`, and high-fidelity Boltz
+        /// preprocess when `--preprocess auto`. Recycling 3 / sampling 200 are already the defaults.
         #[arg(long)]
         quality_preset: bool,
 
@@ -908,13 +909,15 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
                 )?;
             }
             PreprocessCli::Auto => {
-                if boltr_io::validate_native_eligible(&parsed).is_ok() {
+                let fetched = if use_msa_server {
+                    Some(yaml_parent.join("msa"))
+                } else {
+                    None
+                };
+                let native_ok = boltr_io::validate_native_eligible(&parsed).is_ok()
+                    && boltr_io::native_msa_is_resolved(&parsed, fetched.as_deref());
+                if native_ok {
                     tracing::info!("--preprocess auto: using native protein-only bundle");
-                    let fetched = if use_msa_server {
-                        Some(yaml_parent.join("msa"))
-                    } else {
-                        None
-                    };
                     preprocess_cmd::run_native_preprocess(
                         input_path,
                         preprocess_record_id.as_deref(),
@@ -922,6 +925,13 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
                         fetched.as_deref(),
                     )?;
                 } else if command_is_runnable(&bolt_command) {
+                    if boltr_io::validate_native_eligible(&parsed).is_ok()
+                        && !boltr_io::native_msa_is_resolved(&parsed, fetched.as_deref())
+                    {
+                        tracing::info!(
+                            "--preprocess auto: skipping native preprocess (no MSA / `msa: empty`); using upstream Boltz"
+                        );
+                    }
                     preprocess_ran_boltz = true;
                     preprocess_cmd::run_boltz_preprocess(
                         input_path,
@@ -933,6 +943,14 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
                         preprocess_keep_staging,
                         &bolt_child_env,
                     )?;
+                } else if boltr_io::validate_native_eligible(&parsed).is_ok()
+                    && !boltr_io::native_msa_is_resolved(&parsed, fetched.as_deref())
+                {
+                    tracing::warn!(
+                        "--preprocess auto: skipping native preprocess because protein chains have no MSA \
+                         (set `msa: empty`, provide an .a3m path, or pass --use-msa-server); \
+                         `{bolt_command}` not found for Boltz fallback"
+                    );
                 } else {
                     bail!(
                         "--preprocess auto: input is not eligible for native preprocess (e.g. non-empty templates/constraints, ligands, …) \

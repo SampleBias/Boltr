@@ -2,8 +2,8 @@
 
 use boltr_io::{
     canonical_yaml_parent, copy_flat_preprocess_bundle, copy_msa_a3m_to_output,
-    find_boltz_manifest_path, parse_input_path, parse_manifest_path, preprocess_bundle_ready,
-    validate_native_eligible, write_native_preprocess_bundle,
+    find_boltz_manifest_path, native_msa_is_resolved, parse_input_path, parse_manifest_path,
+    preprocess_bundle_ready, validate_native_eligible, write_native_preprocess_bundle,
 };
 use std::fs;
 
@@ -190,5 +190,52 @@ fn native_bundle_writes_manifest_and_structure() {
     let m = parse_manifest_path(&tmp.path().join("manifest.json")).unwrap();
     assert_eq!(m.records[0].id, "rec_x");
     assert!(tmp.path().join("rec_x.npz").is_file());
+    assert!(tmp.path().join("0.npz").is_file());
+}
+
+#[test]
+fn native_bundle_refuses_implicit_empty_msa() {
+    let tmp = tempfile::tempdir().unwrap();
+    let yaml = tmp.path().join("t.yaml");
+    fs::write(
+        &yaml,
+        r#"sequences:
+  - protein:
+      id: A
+      sequence: "A"
+"#,
+    )
+    .unwrap();
+    let parsed = parse_input_path(&yaml).unwrap();
+    assert!(validate_native_eligible(&parsed).is_ok());
+    assert!(!native_msa_is_resolved(&parsed, None));
+    let err = write_native_preprocess_bundle(&yaml, tmp.path(), Some("rec_x"), Some(16), None)
+        .expect_err("silent empty MSA must fail");
+    assert!(
+        err.to_string().contains("refuses silent empty MSAs"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn native_bundle_uses_fetched_a3m_when_msa_omitted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let yaml = tmp.path().join("t.yaml");
+    fs::write(
+        &yaml,
+        r#"sequences:
+  - protein:
+      id: A
+      sequence: "A"
+"#,
+    )
+    .unwrap();
+    let msa_dir = tmp.path().join("msa");
+    fs::create_dir_all(&msa_dir).unwrap();
+    fs::write(msa_dir.join("A.a3m"), b">A\nA\n").unwrap();
+    let parsed = parse_input_path(&yaml).unwrap();
+    assert!(native_msa_is_resolved(&parsed, Some(&msa_dir)));
+    write_native_preprocess_bundle(&yaml, tmp.path(), Some("rec_x"), Some(16), Some(&msa_dir))
+        .unwrap();
     assert!(tmp.path().join("0.npz").is_file());
 }

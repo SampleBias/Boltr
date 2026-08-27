@@ -135,8 +135,9 @@ pub use parser::parse_input_path as parse_input;
 pub use parser::{parse_input_path, parse_input_str};
 pub use preprocess::{
     canonical_yaml_parent, copy_flat_preprocess_bundle, copy_msa_a3m_to_output,
-    find_boltz_manifest_path, preprocess_bundle_ready, resolve_preprocess_load_dirs,
-    validate_native_eligible, write_native_preprocess_bundle, NativePreprocessError,
+    find_boltz_manifest_path, native_msa_is_resolved, preprocess_bundle_ready,
+    resolve_preprocess_load_dirs, unresolved_native_msa_chains, validate_native_eligible,
+    write_native_preprocess_bundle, NativePreprocessError,
 };
 pub use qc::{
     relax_structure, render_qc_text, validate_structure_qc, QcReport, QcThresholds,

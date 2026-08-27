@@ -350,7 +350,13 @@ pub fn preprocess_preflight(input_path: &Path, opts: &mut PredictCliOptions) -> 
                 format!(
                     "{e}. For YAML with templates/constraints (or ligands/DNA/RNA), use preprocess \"boltz\" or \"auto\" and install the Python `boltz` CLI (set \"Bolt command\" if it is not on PATH)."
                 )
-            })
+            })?;
+            if !opts.use_msa_server && !boltr_io::native_msa_is_resolved(&input, None) {
+                return Err(
+                    "native preprocess refuses silent empty MSAs. Set `msa: empty`, provide an `.a3m` path, or enable the MSA server.".to_string(),
+                );
+            }
+            Ok(())
         }
         PreprocessMode::Boltz | PreprocessMode::HighFidelity => resolve_boltz_for_preprocess(opts),
         PreprocessMode::Auto => {
@@ -1508,6 +1514,27 @@ mod tests {
             ..Default::default()
         };
         assert!(preprocess_preflight(Path::new("/no/such/file.yaml"), &mut opts).is_ok());
+    }
+
+    #[test]
+    fn preprocess_preflight_native_refuses_implicit_empty_msa() {
+        let tmp = tempfile::tempdir().unwrap();
+        let yaml = tmp.path().join("in.yaml");
+        std::fs::write(
+            &yaml,
+            r#"sequences:
+  - protein:
+      id: A
+      sequence: "A"
+"#,
+        )
+        .unwrap();
+        let mut opts = PredictCliOptions {
+            preprocess: PreprocessMode::Native,
+            ..Default::default()
+        };
+        let err = preprocess_preflight(&yaml, &mut opts).expect_err("missing msa");
+        assert!(err.contains("silent empty MSAs"), "{err}");
     }
 
     #[test]

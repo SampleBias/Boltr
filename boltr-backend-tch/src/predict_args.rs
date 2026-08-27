@@ -1,7 +1,10 @@
-//! Typed inference knobs (`predict_args`) aligned with Python `Boltz2.forward` / `predict_step`.
+//! Typed inference knobs (`predict_args`) aligned with Boltz CLI `boltz predict`.
+//!
+//! Python `Boltz2.forward` still defaults to `recycling_steps=0` / `num_sampling_steps=None`; Boltr's
+//! **CLI inference defaults** match Boltz predict (`recycling_steps=3`, `sampling_steps=200`).
 //!
 //! **Precedence** (narrowest wins): CLI flags → YAML `predict_args` (when present) → checkpoint
-//! `hyper_parameters["predict_args"]` JSON → [`Boltz2PredictArgs::default`] (Boltz-style inference defaults).
+//! `hyper_parameters["predict_args"]` JSON → [`Boltz2PredictArgs::default`].
 
 use serde::Serialize;
 use serde_json::Value;
@@ -21,12 +24,12 @@ pub struct Boltz2PredictArgs {
 }
 
 impl Default for Boltz2PredictArgs {
-    /// Matches Python `Boltz2.forward` defaults (`boltz-reference/.../boltz1.py` / `boltz2.py`):
-    /// `recycling_steps=0`, `num_sampling_steps=None`, `diffusion_samples=1`, `max_parallel_samples=None`.
+    /// Matches Boltz CLI `boltz predict` defaults (`--recycling_steps 3`, `--sampling_steps 200`,
+    /// `--diffusion_samples 1`). Python `Boltz2.forward` still uses `recycling_steps=0`.
     fn default() -> Self {
         Self {
-            recycling_steps: 0,
-            sampling_steps: None,
+            recycling_steps: 3,
+            sampling_steps: Some(200),
             diffusion_samples: 1,
             max_parallel_samples: None,
         }
@@ -34,7 +37,7 @@ impl Default for Boltz2PredictArgs {
 }
 
 impl Boltz2PredictArgs {
-    /// Quality-oriented inference values matching common Boltz prediction settings.
+    /// Quality-oriented extras on top of [`Self::default`]: extra diffusion sample + serial sampling.
     #[must_use]
     pub fn quality_preset() -> Self {
         Self {
@@ -43,6 +46,25 @@ impl Boltz2PredictArgs {
             diffusion_samples: 2,
             max_parallel_samples: Some(1),
         }
+    }
+
+    /// Warnings when resolved knobs are weaker than Boltz CLI inference defaults.
+    #[must_use]
+    pub fn boltz_cli_quality_warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.recycling_steps == 0 {
+            out.push(
+                "recycling_steps=0 skips trunk recycling (Boltz CLI default is 3); pass --recycling-steps 3 or --quality-preset"
+                    .to_string(),
+            );
+        }
+        if self.sampling_steps.is_none() {
+            out.push(
+                "sampling_steps is unset; the diffusion sampler falls back to 5 steps (Boltz CLI default is 200); pass --sampling-steps 200"
+                    .to_string(),
+            );
+        }
+        out
     }
 }
 
@@ -128,6 +150,37 @@ mod tests {
     use crate::boltz_hparams::Boltz2Hparams;
 
     #[test]
+    fn default_matches_boltz_cli_predict() {
+        let p = Boltz2PredictArgs::default();
+        assert_eq!(p.recycling_steps, 3);
+        assert_eq!(p.sampling_steps, Some(200));
+        assert_eq!(p.diffusion_samples, 1);
+        assert!(p.max_parallel_samples.is_none());
+        assert!(p.boltz_cli_quality_warnings().is_empty());
+    }
+
+    #[test]
+    fn recycling_zero_emits_quality_warning() {
+        let p = Boltz2PredictArgs {
+            recycling_steps: 0,
+            ..Boltz2PredictArgs::default()
+        };
+        let w = p.boltz_cli_quality_warnings();
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("recycling_steps=0"));
+    }
+
+    #[test]
+    fn unset_sampling_steps_emits_quality_warning() {
+        let p = Boltz2PredictArgs {
+            sampling_steps: None,
+            ..Boltz2PredictArgs::default()
+        };
+        let w = p.boltz_cli_quality_warnings();
+        assert!(w.iter().any(|s| s.contains("sampling_steps is unset")));
+    }
+
+    #[test]
     fn checkpoint_json_parses() {
         let j = serde_json::json!({
             "recycling_steps": 3,
@@ -167,6 +220,20 @@ mod tests {
             },
         );
         assert_eq!(p.recycling_steps, 5);
+    }
+
+    #[test]
+    fn checkpoint_recycling_zero_keeps_value_but_warns() {
+        let h = Boltz2Hparams {
+            predict_args: Some(serde_json::json!({ "recycling_steps": 0 })),
+            ..Default::default()
+        };
+        let p = resolve_predict_args(&h, None, PredictArgsCliOverrides::default());
+        assert_eq!(p.recycling_steps, 0);
+        assert!(p
+            .boltz_cli_quality_warnings()
+            .iter()
+            .any(|s| s.contains("recycling_steps=0")));
     }
 
     #[test]

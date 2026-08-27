@@ -26,6 +26,10 @@ pub enum NativePreprocessError {
     Modifications,
     TemplatesOrConstraintsInYaml,
     NoProteinChains,
+    /// Protein chains with neither `msa: empty`, an MSA path, nor a fetched `{chain}.a3m`.
+    ImplicitEmptyMsa {
+        chains: Vec<String>,
+    },
 }
 
 impl std::fmt::Display for NativePreprocessError {
@@ -40,6 +44,14 @@ impl std::fmt::Display for NativePreprocessError {
                 )
             }
             Self::NoProteinChains => write!(f, "no protein sequences found"),
+            Self::ImplicitEmptyMsa { chains } => {
+                let ids = chains.join(", ");
+                write!(
+                    f,
+                    "protein chain(s) {ids} have no MSA; native preprocess refuses silent empty MSAs. \
+                     Set `msa: empty` to opt in to single-sequence, provide an `.a3m` path, or use `--use-msa-server`"
+                )
+            }
         }
     }
 }
@@ -78,10 +90,73 @@ pub fn validate_native_eligible(
     Ok(())
 }
 
+fn fetched_a3m_for_protein(
+    protein: &crate::config::PolymerEntity,
+    dir: &Path,
+) -> std::path::PathBuf {
+    let first = protein
+        .id
+        .to_vec()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "A".to_string());
+    dir.join(format!("{first}.a3m"))
+}
+
+fn protein_msa_is_resolved(
+    protein: &crate::config::PolymerEntity,
+    fetched_msa_dir: Option<&Path>,
+) -> bool {
+    match protein.msa.as_deref() {
+        Some(_) => true,
+        None => fetched_msa_dir
+            .map(|dir| fetched_a3m_for_protein(protein, dir).is_file())
+            .unwrap_or(false),
+    }
+}
+
+/// Chains that would otherwise get a silent single-sequence MSA.
+#[must_use]
+pub fn unresolved_native_msa_chains(
+    input: &BoltzInput,
+    fetched_msa_dir: Option<&Path>,
+) -> Vec<String> {
+    let mut chains = Vec::new();
+    for entry in &input.sequences {
+        let SequenceEntry::Protein { protein } = entry else {
+            continue;
+        };
+        if protein_msa_is_resolved(protein, fetched_msa_dir) {
+            continue;
+        }
+        chains.extend(protein.id.to_vec());
+    }
+    chains
+}
+
+/// Whether every protein has `msa:` (path or `empty`) or a fetched `{chain}.a3m`.
+#[must_use]
+pub fn native_msa_is_resolved(input: &BoltzInput, fetched_msa_dir: Option<&Path>) -> bool {
+    unresolved_native_msa_chains(input, fetched_msa_dir).is_empty()
+}
+
+fn ensure_native_msa_resolved(
+    input: &BoltzInput,
+    fetched_msa_dir: Option<&Path>,
+) -> std::result::Result<(), NativePreprocessError> {
+    let chains = unresolved_native_msa_chains(input, fetched_msa_dir);
+    if chains.is_empty() {
+        Ok(())
+    } else {
+        Err(NativePreprocessError::ImplicitEmptyMsa { chains })
+    }
+}
+
 /// Write `manifest.json`, `{record_id}.npz`, and per-entity `msa_id` MSA `.npz` into `out_dir`.
 ///
 /// When `fetched_msa_dir` is set (e.g. `.../msa` after `boltr predict` wrote `{chain}.a3m` there),
 /// protein chains with no `msa:` in YAML load `fetched_msa_dir/{chain_id}.a3m`.
+/// Silent empty MSAs are refused unless the YAML sets `msa: empty`.
 pub fn write_native_preprocess_bundle(
     yaml_path: &Path,
     out_dir: &Path,
@@ -91,6 +166,7 @@ pub fn write_native_preprocess_bundle(
 ) -> Result<()> {
     let input = parse_input_path(yaml_path)?;
     validate_native_eligible(&input).map_err(|e| anyhow::anyhow!(e))?;
+    ensure_native_msa_resolved(&input, fetched_msa_dir).map_err(|e| anyhow::anyhow!(e))?;
 
     let rid = record_id
         .map(std::string::ToString::to_string)
@@ -139,10 +215,14 @@ pub fn write_native_preprocess_bundle(
                         crate::parse_a3m_path(&p, max_msa_seqs)
                             .with_context(|| format!("parse MSA {}", p.display()))?
                     } else {
-                        empty_single_sequence_msa(&seq)?
+                        bail!(NativePreprocessError::ImplicitEmptyMsa {
+                            chains: chain_names.clone(),
+                        });
                     }
                 } else {
-                    empty_single_sequence_msa(&seq)?
+                    bail!(NativePreprocessError::ImplicitEmptyMsa {
+                        chains: chain_names.clone(),
+                    });
                 }
             }
             Some(path) => {

@@ -40,6 +40,16 @@ fn env_flag_true(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Confidence head is built when the env flag, PAE/PDE export, or multi-sample ranking needs it.
+fn native_confidence_requested(
+    env_enabled: bool,
+    write_full_pae: bool,
+    write_full_pde: bool,
+    diffusion_samples: i64,
+) -> bool {
+    env_enabled || write_full_pae || write_full_pde || diffusion_samples > 1
+}
+
 /// Turn `diffusion.sample_atom_coords` into one `[x,y,z]` per atom for [`StructureV2Tables::apply_predicted_atom_coords`].
 ///
 /// Boltz uses `[batch_or_multiplicity, N_atoms, 3]`. Some layouts may appear as `[N, 3]` or wrongly
@@ -1446,6 +1456,15 @@ mod qc_export_tests {
         let passing_report = qc_dry_run_report(&passing, "prediction_model_0.cif".to_string());
         assert!(passing_report.passed);
     }
+
+    #[test]
+    fn native_confidence_requested_for_multi_sample_ranking() {
+        assert!(!native_confidence_requested(false, false, false, 1));
+        assert!(native_confidence_requested(false, false, false, 2));
+        assert!(native_confidence_requested(true, false, false, 1));
+        assert!(native_confidence_requested(false, true, false, 1));
+        assert!(native_confidence_requested(false, false, true, 1));
+    }
 }
 
 // ===========================================================================
@@ -1668,6 +1687,9 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
                 path = %out_dir.join("boltr_predict_args.json").display(),
                 "wrote resolved predict_args"
             );
+            for w in args.boltz_cli_quality_warnings() {
+                tracing::warn!("{w}");
+            }
         }
         Err(e) => tracing::warn!(error = %e, "could not write boltr_predict_args.json"),
     }
@@ -1676,7 +1698,9 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
     if spike_only {
         let spike_recycling = match resolved {
             Ok(args) => args.recycling_steps,
-            Err(_) => overrides.recycling_steps.unwrap_or(0),
+            Err(_) => overrides
+                .recycling_steps
+                .unwrap_or_else(|| Boltz2PredictArgs::default().recycling_steps),
         };
         try_model_spike(
             &device,
@@ -1693,13 +1717,31 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
     let conf_path = resolve_conf_checkpoint(checkpoint.as_deref(), &cache)?;
     tracing::info!(path = %conf_path.display(), "using confidence checkpoint");
 
-    let native_confidence_enabled =
-        env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE") || write_full_pae || write_full_pde;
+    let diffusion_samples_for_run = match &resolved {
+        Ok(args) => args.diffusion_samples,
+        Err(_) => overrides.diffusion_samples.unwrap_or(1),
+    };
+    let native_confidence_enabled = native_confidence_requested(
+        env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE"),
+        write_full_pae,
+        write_full_pde,
+        diffusion_samples_for_run,
+    );
     if (write_full_pae || write_full_pde) && !env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE") {
         tracing::info!(
             write_full_pae,
             write_full_pde,
             "enabling native confidence module for full PAE/PDE export"
+        );
+    }
+    if diffusion_samples_for_run > 1
+        && !env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE")
+        && !write_full_pae
+        && !write_full_pde
+    {
+        tracing::info!(
+            diffusion_samples = diffusion_samples_for_run,
+            "enabling native confidence module to rank multiple diffusion samples"
         );
     }
     let native_affinity_enabled = env_flag_true("BOLTR_ENABLE_NATIVE_AFFINITY");
@@ -1772,7 +1814,7 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
     } else {
         if hparams.confidence_prediction == Some(true) {
             tracing::warn!(
-                "native confidence scoring is disabled by default to preserve GPU memory; set BOLTR_ENABLE_NATIVE_CONFIDENCE=1 to opt in"
+                "native confidence scoring is disabled by default to preserve GPU memory; set BOLTR_ENABLE_NATIVE_CONFIDENCE=1, --write-full-pae/--write-full-pde, or --diffusion-samples > 1 to rank multiple samples"
             );
         }
         None
