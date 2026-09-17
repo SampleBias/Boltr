@@ -4,6 +4,7 @@
 // This crate provides the core inference backend for the Boltz model,
 // implementing the neural network architecture and tensor operations.
 
+pub mod architecture;
 pub mod boltz_hparams;
 pub mod inference_keys;
 pub mod predict_args;

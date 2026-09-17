@@ -575,7 +575,7 @@ pub async fn run_remote_predict_job(
         "{} {}",
         ssh_shell_prefix(&cfg),
         shell_quote(&format!(
-            "cd {workdir} && {boltr} doctor --json >/dev/null",
+            "cd {workdir} && {boltr} doctor --json --require-device cuda",
             workdir = shell_quote(&cfg.workdir),
             boltr = shell_quote(&cfg.boltr)
         ))

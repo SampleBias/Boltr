@@ -60,12 +60,18 @@ pub fn resolve_predict_device(raw: &str) -> Result<(String, Option<String>)> {
     if preprocess_cmd::predict_device_is_cuda(t) {
         #[cfg(feature = "tch")]
         {
-            parse_device_spec(t).context("invalid GPU device for LibTorch")?;
-            probe_cuda_runtime().context("CUDA requested but LibTorch CUDA kernel smoke failed")?;
+            let device = parse_device_spec(t).context("invalid GPU device for LibTorch")?;
+            if let tch::Device::Cuda(index) = device {
+                boltr_backend_tch::device::probe_cuda_runtime_on(index)
+                    .context("selected CUDA device kernel smoke failed")?;
+            }
         }
+        #[cfg(not(feature = "tch"))]
+        anyhow::bail!("CUDA requested but boltr was built without --features tch");
+        #[cfg(feature = "tch")]
+        return Ok((lower, None));
     }
-
-    Ok((t.to_string(), None))
+    anyhow::bail!("unknown device {raw:?}; expected auto, cpu, gpu, cuda, or cuda:N")
 }
 
 #[cfg(test)]

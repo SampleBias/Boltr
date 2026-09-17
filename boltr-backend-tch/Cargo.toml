@@ -44,6 +44,18 @@ required-features = ["tch-backend"]
 name = "atom_transformer_window_w_ne_h"
 required-features = ["tch-backend"]
 
+[[test]]
+name = "embedder_trunk_predict"
+required-features = ["tch-backend"]
+
+[[test]]
+name = "input_embedder_golden"
+required-features = ["tch-backend"]
+
+[[test]]
+name = "trunk_init_golden"
+required-features = ["tch-backend"]
+
 [[bin]]
 name = "gen_boltz2_smoke_safetensors"
 path = "src/bin/gen_boltz2_smoke_safetensors.rs"

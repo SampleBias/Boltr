@@ -78,4 +78,43 @@ fn pairformer_layer_allclose_python_golden() {
             diff.double_value(&[]),
         );
     }
+
+    // Exercise the same reference weights through hparams -> model -> trunk,
+    // including a non-default sequence attention head count (4 instead of 16).
+    let mut h: serde_json::Value =
+        serde_json::from_slice(include_bytes!("fixtures/hparams/nondefault_native.json")).unwrap();
+    h["token_s"] = token_s.into();
+    h["token_z"] = token_z.into();
+    h["pairformer_args"] = serde_json::json!({"num_blocks":1, "num_heads":num_heads,
+        "dropout":0.0, "pairwise_head_width":32, "pairwise_num_heads":4});
+    let model =
+        boltr_backend_tch::Boltz2Model::from_hparams_json(device, &serde_json::to_vec(&h).unwrap())
+            .unwrap();
+    let reference: std::collections::HashMap<_, _> = tch::Tensor::read_safetensors(&path)
+        .unwrap()
+        .into_iter()
+        .collect();
+    tch::no_grad(|| {
+        let mut count = 0;
+        for (name, mut tensor) in model.var_store().variables() {
+            if let Some(key) = name.strip_prefix("pairformer_module.") {
+                tensor.copy_(
+                    reference
+                        .get(key)
+                        .unwrap_or_else(|| panic!("missing {key}")),
+                );
+                count += 1;
+            }
+        }
+        assert!(count > 10);
+    });
+    let (configured_s, configured_z) = model.trunk().forward_pairformer(&s, &z, &mask, &pair_mask);
+    for (name, actual, expected) in [("s", configured_s, s_ref), ("z", configured_z, z_ref)] {
+        let scale = expected.abs().max().double_value(&[]).max(1.0);
+        let difference = (actual - expected).abs().max().double_value(&[]);
+        assert!(
+            difference < atol + rtol * scale,
+            "hparams-constructed Pairformer {name} golden mismatch: {difference}"
+        );
+    }
 }

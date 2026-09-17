@@ -28,6 +28,21 @@ pub struct DiffusionConditioningOutput {
     pub token_trans_bias: Tensor,
 }
 
+impl DiffusionConditioningOutput {
+    /// Views into one input's cached conditioning; the window index matrix is batch-independent.
+    pub fn select_batch(&self, index: i64) -> Self {
+        Self {
+            q: self.q.narrow(0, index, 1),
+            c: self.c.narrow(0, index, 1),
+            p: self.p.narrow(0, index, 1),
+            indexing_matrix: self.indexing_matrix.shallow_clone(),
+            atom_enc_bias: self.atom_enc_bias.narrow(0, index, 1),
+            atom_dec_bias: self.atom_dec_bias.narrow(0, index, 1),
+            token_trans_bias: self.token_trans_bias.narrow(0, index, 1),
+        }
+    }
+}
+
 /// `DiffusionConditioning` module.
 ///
 /// Runs once per forward / sample call (not per diffusion step).

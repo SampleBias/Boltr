@@ -29,6 +29,10 @@ fn cuda_device(index: usize) -> Result<Device> {
             "CUDA device requested but LibTorch was built without CUDA or no GPU is visible"
         );
     }
+    anyhow::ensure!(
+        index < tch::Cuda::device_count() as usize,
+        "CUDA device index {index} is not visible"
+    );
     Ok(Device::Cuda(index))
 }
 
@@ -39,13 +43,20 @@ pub fn cuda_is_available() -> bool {
 
 /// Verify that CUDA kernels can actually execute, not only that a GPU is visible.
 pub fn probe_cuda_runtime() -> Result<()> {
-    if !tch::Cuda::is_available() {
-        anyhow::bail!("LibTorch reports no visible CUDA device");
-    }
-    let t = Tensor::f_ones(&[1], (Kind::Float, Device::Cuda(0))).context("create CUDA tensor")?;
+    probe_cuda_runtime_on(0)
+}
+
+pub fn probe_cuda_runtime_on(index: usize) -> Result<()> {
+    let device = cuda_device(index)?;
+    let t = Tensor::f_ones(&[2, 2], (Kind::Float, device)).context("create CUDA tensor")?;
     let cpu = t
+        .f_matmul(&t)
+        .context("CUDA matrix multiplication")?
         .f_to_device(Device::Cpu)
         .context("copy CUDA tensor to CPU")?;
-    let _ = cpu.f_double_value(&[0]).context("read CUDA tensor value")?;
+    anyhow::ensure!(
+        cpu.f_double_value(&[0, 0])? == 2.0,
+        "CUDA matrix smoke returned incorrect data"
+    );
     Ok(())
 }

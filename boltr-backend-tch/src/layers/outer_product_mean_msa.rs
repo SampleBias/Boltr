@@ -14,6 +14,38 @@ pub struct OuterProductMeanMsa {
     proj_o: tch::nn::Linear,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matrix_normalization_matches_broadcast_reference() {
+        tch::no_grad(|| {
+            let vs = tch::nn::VarStore::new(Device::Cpu);
+            let layer = OuterProductMeanMsa::new(vs.root(), 8, 3, 6, Device::Cpu);
+            let m = Tensor::randn(&[2, 5, 7, 8], (Kind::Float, Device::Cpu));
+            for mask in [
+                Tensor::zeros(&[2, 5, 7], (Kind::Float, Device::Cpu)),
+                Tensor::rand(&[2, 5, 7], (Kind::Float, Device::Cpu)),
+            ] {
+                let mf = mask.unsqueeze(-1);
+                let norm = layer.norm.forward(&m);
+                let a = layer.proj_a.forward(&norm) * &mf;
+                let b = layer.proj_b.forward(&norm) * &mf;
+                let count = (mf.unsqueeze(2) * mf.unsqueeze(3))
+                    .sum_dim_intlist(&[1i64][..], false, Kind::Float)
+                    .clamp_min(1.0);
+                let outer = Tensor::einsum("bsic,bsjd->bijcd", &[&a, &b], None::<i64>)
+                    .reshape(&[2, 7, 7, 9]);
+                let expected = layer.proj_o.forward(&(outer / count));
+                assert!(layer
+                    .forward(&m, &mask)
+                    .allclose(&expected, 1e-5, 1e-6, false));
+            }
+        });
+    }
+}
+
 impl OuterProductMeanMsa {
     pub fn new<'a>(path: Path<'a>, c_in: i64, c_hidden: i64, c_out: i64, device: Device) -> Self {
         let norm = layer_norm_1d(path.sub("norm"), c_in);
@@ -61,9 +93,12 @@ impl OuterProductMeanMsa {
         let a = self.proj_a.forward(&m) * &mask_4;
         let b = self.proj_b.forward(&m) * &mask_4;
 
-        let pair_mask = mask_4.unsqueeze(2) * mask_4.unsqueeze(3);
-        let num_mask = pair_mask
-            .sum_dim_intlist(&[1i64][..], false, Kind::Float)
+        // Sum_s mask[s,i] * mask[s,j] without materializing [B,S,N,N,1].
+        let mask_f = msa_mask.to_kind(Kind::Float);
+        let num_mask = mask_f
+            .transpose(1, 2)
+            .matmul(&mask_f)
+            .unsqueeze(-1)
             .clamp_min(1.0);
 
         let a_f = a.to_kind(Kind::Float);

@@ -371,6 +371,12 @@ pub fn load_input(
             }
             Some(map)
         }
+        (None, Some(infos)) if !infos.is_empty() => {
+            bail!(
+                "record {} requests templates but no template directory was supplied",
+                record.id
+            );
+        }
         _ => None,
     };
 
@@ -378,9 +384,12 @@ pub fn load_input(
     let residue_constraints_local = match constraints_dir {
         Some(cd) => {
             let path = cd.join(format!("{}.npz", record.id));
-            match ResidueConstraints::load_from_npz(&path) {
-                Ok(rc) if !rc.is_empty() => Some(rc),
-                _ => None,
+            let rc = ResidueConstraints::load_from_npz(&path)
+                .with_context(|| format!("requested residue constraints {}", path.display()))?;
+            if rc.is_empty() {
+                None
+            } else {
+                Some(rc)
             }
         }
         None => None,
@@ -394,6 +403,67 @@ pub fn load_input(
         residue_constraints: residue_constraints_local,
         extra_mols,
     })
+}
+
+/// Production gate: never condition a prediction on diagnostic placeholder chemistry.
+/// Canonical assets other than the exact built-in ALA must be supplied as CCD JSON.
+pub fn validate_inference_chemistry(input: &Boltz2InferenceInput) -> Result<()> {
+    use crate::featurizer::AtomRefDataProvider;
+    let standard = StandardAminoAcidRefData::new();
+    let provider = InferenceAtomRefProvider {
+        standard: &standard,
+        extra_mols: input.extra_mols.as_ref(),
+    };
+    for residue in &input.structure.residues {
+        let explicit = input
+            .extra_mols
+            .as_ref()
+            .and_then(|m| m.get_loaded(&residue.name));
+        if explicit.is_none() && residue.name != "ALA" {
+            bail!("missing validated reference chemistry for {}; export checkpoint-matched CCD JSON and supply --extra-mols-dir (placeholder chemistry is diagnostic only)", residue.name);
+        }
+        let start = usize::try_from(residue.atom_idx).context("negative residue atom index")?;
+        let count = usize::try_from(residue.atom_num).context("negative residue atom count")?;
+        let end = start
+            .checked_add(count)
+            .context("residue atom range overflow")?;
+        let atoms = input
+            .structure
+            .atoms
+            .get(start..end)
+            .context("residue atom range out of bounds")?;
+        let names: Vec<_> = atoms.iter().map(|a| a.name.as_str()).collect();
+        let data = provider
+            .get_ref_data(&residue.name, &names)
+            .with_context(|| format!("incomplete reference atom names for {}", residue.name))?;
+        if count == 0
+            || data.atomic_nums.len() != count
+            || data.charges.len() != count
+            || data.chirality_ids.len() != count
+            || data.conformer_pos.len() != count
+            || data
+                .atomic_nums
+                .iter()
+                .any(|&n| n <= 0 || n >= crate::NUM_ELEMENTS as i64)
+            || data.charges.iter().any(|x| !x.is_finite())
+            || data.conformer_pos.iter().flatten().any(|x| !x.is_finite())
+            || data
+                .chirality_ids
+                .iter()
+                .any(|&x| x < 0 || x >= crate::CHIRALITY_TYPES.len() as i64)
+        {
+            bail!("invalid reference chemistry for {}", residue.name);
+        }
+        if count > 1
+            && data
+                .conformer_pos
+                .iter()
+                .all(|p| *p == data.conformer_pos[0])
+        {
+            bail!("degenerate reference conformer for {}", residue.name);
+        }
+    }
+    Ok(())
 }
 
 /// Token-level features after `load_input`: `tokenize_structure` + `process_token_features`.
@@ -477,6 +547,14 @@ fn symmetry_features_for_tokens(
 /// Templates, constraints, and affinity paths are out of scope here.
 #[must_use]
 pub fn msa_features_from_inference_input(input: &Boltz2InferenceInput) -> MsaFeatureTensors {
+    msa_features_from_inference_input_with_limit(input, MAX_MSA_SEQS)
+}
+
+pub fn msa_features_from_inference_input_with_limit(
+    input: &Boltz2InferenceInput,
+    max_msa_seqs: usize,
+) -> MsaFeatureTensors {
+    assert!(max_msa_seqs > 0, "max_msa_seqs must be positive");
     let aff = affinity_asym_id_from_record(&input.record);
     let (tokens, bonds) = tokenize_structure(&input.structure, aff);
     let mut rng = rand::rngs::StdRng::seed_from_u64(42);
@@ -485,8 +563,8 @@ pub fn msa_features_from_inference_input(input: &Boltz2InferenceInput) -> MsaFea
         &input.structure,
         &input.msas,
         &mut rng,
-        MAX_MSA_SEQS,
-        MAX_MSA_SEQS,
+        max_msa_seqs,
+        max_msa_seqs,
         None,
         false,
         false,
@@ -498,7 +576,7 @@ pub fn msa_features_from_inference_input(input: &Boltz2InferenceInput) -> MsaFea
                 tokens: tokens.clone(),
                 bonds: bonds.clone(),
             },
-            MAX_MSA_SEQS,
+            max_msa_seqs,
             None,
             &mut rng_crop,
         );
@@ -508,8 +586,8 @@ pub fn msa_features_from_inference_input(input: &Boltz2InferenceInput) -> MsaFea
             &input.structure,
             &input.msas,
             &mut rng2,
-            MAX_MSA_SEQS,
-            MAX_MSA_SEQS,
+            max_msa_seqs,
+            max_msa_seqs,
             None,
             false,
             false,
@@ -560,6 +638,39 @@ pub fn template_features_from_tokenized(
     }
 }
 
+/// Validate requested template features before the diagnostic builder's dummy fallback.
+pub fn validate_inference_templates(input: &Boltz2InferenceInput) -> Result<()> {
+    let Some(infos) = input.record.templates.as_ref().filter(|v| !v.is_empty()) else {
+        return Ok(());
+    };
+    let tokenized = tokenize_boltz2_inference(input);
+    let templates = input
+        .templates
+        .as_ref()
+        .context("requested templates were not loaded")?;
+    let tokens = tokenized
+        .template_tokens
+        .as_ref()
+        .context("requested templates were not tokenized")?;
+    let alignments: Vec<TemplateAlignment> = infos.iter().map(|t| t.into()).collect();
+    if alignments.iter().any(|a| a.query_chain.is_empty()) {
+        bail!("requested template has no resolved query-chain alignment");
+    }
+    let features = process_template_features(
+        &tokenized.tokens,
+        &input.structure,
+        templates,
+        tokens,
+        &alignments,
+        tokenized.tokens.len(),
+    )
+    .context("requested template featurization failed")?;
+    if !features.template_mask.iter().any(|&m| m > 0.0) {
+        bail!("requested templates produced no active template features");
+    }
+    Ok(())
+}
+
 /// All featurizer tensors merged into one [`FeatureBatch`] for a single example.
 ///
 /// Matches the Boltz featurizer output for inference:
@@ -590,13 +701,22 @@ pub fn trunk_smoke_feature_batch_from_inference_input_with_ensemble(
     template_dim: usize,
     ensemble_mode: InferenceEnsembleMode,
 ) -> FeatureBatch {
+    inference_feature_batch_with_msa_limit(input, template_dim, ensemble_mode, MAX_MSA_SEQS)
+}
+
+pub fn inference_feature_batch_with_msa_limit(
+    input: &Boltz2InferenceInput,
+    template_dim: usize,
+    ensemble_mode: InferenceEnsembleMode,
+    max_msa_seqs: usize,
+) -> FeatureBatch {
     let tokenized = tokenize_boltz2_inference(input);
     let n = tokenized.tokens.len();
 
     // Token features
     let tok = process_token_features(&tokenized.tokens, &tokenized.bonds, None);
     // MSA features
-    let msa = msa_features_from_inference_input(input);
+    let msa = msa_features_from_inference_input_with_limit(input, max_msa_seqs);
     // Atom features
     let atoms = atom_features_from_inference_input_with_ensemble(input, ensemble_mode);
     // Symmetry features (all_coords, all_resolved_mask, crop_to_all_atom_map)

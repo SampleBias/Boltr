@@ -121,13 +121,15 @@ pub use inference_collate_serialize::{
 pub use inference_dataset::{
     affinity_asym_id_from_record, atom_features_from_inference_input,
     atom_features_from_inference_input_with_ensemble, ensemble_features_for_inference_mode,
-    featurized_atom_token_sum, load_input, msa_features_from_inference_input, parse_manifest_json,
-    parse_manifest_path, symmetry_features_from_inference_input, template_features_from_tokenized,
-    token_features_from_inference_input, tokenize_boltz2_inference,
-    trunk_smoke_feature_batch_from_inference_input,
-    trunk_smoke_feature_batch_from_inference_input_with_ensemble, Boltz2ChainInfo,
-    Boltz2InferenceInput, Boltz2InterfaceInfo, Boltz2Manifest, Boltz2Record, Boltz2Tokenized,
-    Boltz2Tokenizer, InferenceEnsembleMode, StructureInfo, TemplateInfo, TokenizeBoltz2Input,
+    featurized_atom_token_sum, inference_feature_batch_with_msa_limit, load_input,
+    msa_features_from_inference_input, msa_features_from_inference_input_with_limit,
+    parse_manifest_json, parse_manifest_path, symmetry_features_from_inference_input,
+    template_features_from_tokenized, token_features_from_inference_input,
+    tokenize_boltz2_inference, trunk_smoke_feature_batch_from_inference_input,
+    trunk_smoke_feature_batch_from_inference_input_with_ensemble, validate_inference_chemistry,
+    validate_inference_templates, Boltz2ChainInfo, Boltz2InferenceInput, Boltz2InterfaceInfo,
+    Boltz2Manifest, Boltz2Record, Boltz2Tokenized, Boltz2Tokenizer, InferenceEnsembleMode,
+    StructureInfo, TemplateInfo, TokenizeBoltz2Input,
 };
 pub use ligand_exclusion::{is_ligand_excluded, LIGAND_EXCLUSION_CODES, LIGAND_EXCLUSION_COUNT};
 pub use msa::{write_a3m, MsaProcessor};
@@ -136,7 +138,9 @@ pub use parser::{parse_input_path, parse_input_str};
 pub use preprocess::{
     canonical_yaml_parent, copy_flat_preprocess_bundle, copy_msa_a3m_to_output,
     find_boltz_manifest_path, native_msa_is_resolved, preprocess_bundle_ready,
-    resolve_preprocess_load_dirs, unresolved_native_msa_chains, validate_native_eligible,
+    preprocess_bundle_ready_with_msa_limit, resolve_preprocess_load_dirs, sha256_file,
+    unresolved_native_msa_chains, validate_native_eligible, verified_bundle_record_id,
+    verified_bundle_record_id_with_msa_limit, write_bundle_identity,
     write_native_preprocess_bundle, NativePreprocessError,
 };
 pub use qc::{

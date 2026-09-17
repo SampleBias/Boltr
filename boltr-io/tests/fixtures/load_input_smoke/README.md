@@ -2,6 +2,11 @@
 
 Minimal **on-disk** fixture for [`load_input`](../../../src/inference_dataset.rs) and downstream **trunk smoke** tests.
 
+This legacy NPZ has blank atom names. It is a shape/transport diagnostic, **not a
+production-valid chemistry example**. Name-based reference lookup deliberately
+leaves its chemistry unresolved and `validate_inference_chemistry` rejects it.
+Use the named-ALA atom-feature golden and `inference_correctness.rs` for chemistry tests.
+
 ## Contents
 
 | File | Role |

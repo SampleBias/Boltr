@@ -122,7 +122,7 @@ impl TriangleAttention {
         }
     }
 
-    /// Forward pass (`chunk_size` reserved for parity with Python `chunk_layer`; full attention for now).
+    /// Chunk the independent outer token axis, retaining full key context and triangle bias.
     pub fn forward(
         &self,
         x: &Tensor,
@@ -130,12 +130,10 @@ impl TriangleAttention {
         chunk_size: Option<i64>,
         _use_kernels: bool,
     ) -> Tensor {
-        let _ = chunk_size;
-
         let mask_tensor = if let Some(m) = mask {
             m.shallow_clone()
         } else {
-            Tensor::ones(x.size().as_slice(), (Kind::Float, self.device))
+            Tensor::ones(&x.size()[..x.dim() - 1], (Kind::Float, self.device))
         };
 
         let mut x = x.shallow_clone();
@@ -163,7 +161,25 @@ impl TriangleAttention {
         let triangle_bias = triangle_bias.permute(perm.as_slice());
         let triangle_bias = triangle_bias.unsqueeze(-4);
 
-        let output = self.mha_with_bias(&x, &mask_bias, &triangle_bias);
+        let outer = x.size()[1];
+        let chunk = chunk_size.unwrap_or(outer);
+        assert!(chunk > 0, "triangle attention chunk_size must be positive");
+        let output = if chunk >= outer {
+            self.mha_with_bias(&x, &mask_bias, &triangle_bias)
+        } else {
+            let mut pieces = Vec::new();
+            let mut start = 0;
+            while start < outer {
+                let len = chunk.min(outer - start);
+                pieces.push(self.mha_with_bias(
+                    &x.narrow(1, start, len),
+                    &mask_bias.narrow(1, start, len),
+                    &triangle_bias,
+                ));
+                start += len;
+            }
+            Tensor::cat(&pieces, 1)
+        };
 
         if !self.starting {
             output.transpose(-2, -3)
@@ -235,6 +251,39 @@ impl TriangleAttention {
 mod tests {
     use super::*;
     use tch::nn::VarStore;
+
+    #[test]
+    fn chunked_attention_matches_full_with_masks_and_uneven_chunks() {
+        tch::no_grad(|| {
+            for starting in [true, false] {
+                let vs = VarStore::new(Device::Cpu);
+                let layer = TriangleAttention::new(
+                    vs.root(),
+                    12,
+                    Some(4),
+                    Some(3),
+                    Some(starting),
+                    None,
+                    Device::Cpu,
+                );
+                let x = Tensor::randn(&[2, 7, 7, 12], (Kind::Float, Device::Cpu));
+                let mask = Tensor::rand(&[2, 7, 7], (Kind::Float, Device::Cpu))
+                    .gt(0.3)
+                    .to_kind(Kind::Float);
+                for mask in [Some(&mask), None] {
+                    let expected = layer.forward(&x, mask, None, false);
+                    for cap in [1, 3, 7, 10] {
+                        let actual = layer.forward(&x, mask, Some(cap), false);
+                        assert_eq!(actual.size(), expected.size());
+                        assert!(
+                            actual.allclose(&expected, 1e-5, 1e-6, false),
+                            "starting={starting}, chunk={cap}"
+                        );
+                    }
+                }
+            }
+        });
+    }
 
     #[test]
     fn test_triangle_attention_starting_forward() {

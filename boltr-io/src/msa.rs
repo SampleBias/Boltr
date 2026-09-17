@@ -192,7 +192,8 @@ fn extract_a3m_from_tar_gz(bytes: &[u8], use_env: bool) -> Result<HashMap<i32, S
         entry
             .read_to_string(&mut text)
             .with_context(|| format!("read tar member {path_s}"))?;
-        parse_a3m_into_map(&text, &mut combined);
+        parse_a3m_into_map(&text, &mut combined)
+            .with_context(|| format!("parse MSA query blocks in {path_s}"))?;
     }
 
     Ok(combined.into_iter().map(|(k, v)| (k, v.concat())).collect())
@@ -206,28 +207,23 @@ fn query_id_from_a3m_header(line: &str) -> Option<i32> {
     token.parse().ok()
 }
 
-fn parse_a3m_into_map(text: &str, out: &mut HashMap<i32, Vec<String>>) {
-    let mut current_m: Option<i32> = None;
-    for line in text.lines() {
-        // ColabFold `mmseqs2.py` replaces `\0` in each line so a line like `\0>102|UniRef50...`
-        // becomes a new header. Without this, `line.starts_with('>')` is false and the block
-        // is merged into the previous query (then we error on "missing MSA block for query id 102").
-        let line = line.replace('\0', "");
-        if line.is_empty() {
+fn parse_a3m_into_map(text: &str, out: &mut HashMap<i32, Vec<String>>) -> Result<()> {
+    // MMseqs2 separates *queries* with NUL, not with FASTA headers. Headers within
+    // a query (including numeric homologue IDs) must remain in that query's MSA.
+    // Splitting on NUL also handles delimiters without an adjacent newline.
+    for block in text.split('\0') {
+        let mut lines = block.lines().filter(|line| !line.trim().is_empty());
+        let Some(header) = lines.next() else {
             continue;
-        }
-        let line_with_nl = format!("{line}\n");
-        // Every FASTA/A3M header line starts a new query block. The ColabFold API often
-        // returns multiple queries (101, 102, …) in one `uniref.a3m`; a previous `update_m`
-        // gate incorrectly treated only the first `>` as a header and merged the rest into 101.
-        if line.starts_with('>') {
-            let id = query_id_from_a3m_header(line.as_str()).unwrap_or(-1);
-            current_m = Some(id);
-            out.entry(id).or_default().push(line_with_nl);
-        } else if let Some(m) = current_m {
-            out.entry(m).or_default().push(line_with_nl);
-        }
+        };
+        let id = query_id_from_a3m_header(header)
+            .filter(|id| *id >= 101)
+            .with_context(|| format!("invalid MSA query-block header: {header:?}"))?;
+        let dest = out.entry(id).or_default();
+        dest.push(format!("{header}\n"));
+        dest.extend(lines.map(|line| format!("{line}\n")));
     }
+    Ok(())
 }
 
 /// Write A3M text to path (creates parent dirs).
@@ -248,7 +244,7 @@ mod tests {
         // Matches ColabFold-style headers: one query id block (see mmseqs2.py gather loop).
         let text = ">101\nACDE\nWWW\n";
         let mut m = HashMap::new();
-        parse_a3m_into_map(text, &mut m);
+        parse_a3m_into_map(text, &mut m).unwrap();
         assert!(m.contains_key(&101));
     }
 
@@ -257,7 +253,7 @@ mod tests {
         // API returns `>102|UniRef50_...` — full-line parse must not fail.
         let text = ">102|UniRef50_dummy\nACDE\n";
         let mut m = HashMap::new();
-        parse_a3m_into_map(text, &mut m);
+        parse_a3m_into_map(text, &mut m).unwrap();
         assert!(
             m.contains_key(&102),
             "expected query id 102 when header has pipe-separated description"
@@ -267,9 +263,9 @@ mod tests {
     #[test]
     fn parse_a3m_map_multi_query_one_uniref_file() {
         // ColabFold tar often contains one `uniref.a3m` with multiple query blocks (PPI: 101 + 102).
-        let text = ">101\nACDE\n>102\nFGHI\n";
+        let text = ">101\nACDE\n\0>102\nFGHI\n";
         let mut m = HashMap::new();
-        parse_a3m_into_map(text, &mut m);
+        parse_a3m_into_map(text, &mut m).unwrap();
         assert!(m.contains_key(&101));
         assert!(m.contains_key(&102));
         let s101 = m[&101].concat();
@@ -283,11 +279,43 @@ mod tests {
         // Server often separates query blocks with a NUL before the next `>` (see ColabFold gather).
         let text = ">101\nACDE\n\0>102|UniRef50_x\nFGHI\n";
         let mut m = HashMap::new();
-        parse_a3m_into_map(text, &mut m);
+        parse_a3m_into_map(text, &mut m).unwrap();
         assert!(
             m.contains_key(&102),
             "NUL-prefixed line must become a second query block"
         );
         assert!(m[&102].concat().contains(">102|UniRef50_x"));
+    }
+
+    #[test]
+    fn keeps_homologue_headers_insertions_and_numeric_ids() {
+        let text = ">101\nACDE\n>UniRef100_one description\nACdDE\n>102\nAC-E\n\0>102\nFGHI\n>env_hit\nFG-I\n\0";
+        let mut m = HashMap::new();
+        parse_a3m_into_map(text, &mut m).unwrap();
+        assert_eq!(m.len(), 2);
+        assert_eq!(
+            m[&101].concat(),
+            ">101\nACDE\n>UniRef100_one description\nACdDE\n>102\nAC-E\n"
+        );
+        assert_eq!(m[&102].concat(), ">102\nFGHI\n>env_hit\nFG-I\n");
+    }
+
+    #[test]
+    fn accepts_crlf_and_nul_without_newline_and_merges_databases() {
+        let mut m = HashMap::new();
+        parse_a3m_into_map("\0\r\n>101\r\nACDE\0>102\nFGHI\0", &mut m).unwrap();
+        parse_a3m_into_map(">101\nACDE\n>environmental\nAC-E\n", &mut m).unwrap();
+        assert_eq!(
+            m[&101].concat(),
+            ">101\nACDE\n>101\nACDE\n>environmental\nAC-E\n"
+        );
+        assert_eq!(m[&102].concat(), ">102\nFGHI\n");
+    }
+
+    #[test]
+    fn rejects_malformed_query_instead_of_silently_dropping_it() {
+        for text in ["ACDE\n", ">UniRef100_not_a_query\nACDE\n", ">-1\nACDE\n"] {
+            assert!(parse_a3m_into_map(text, &mut HashMap::new()).is_err());
+        }
     }
 }

@@ -2,8 +2,10 @@
 # regression_compare_predict.sh — Compare `boltz predict` vs `boltr predict` on identical input.
 #
 # This is the §7 regression harness referenced in TODO.md and docs/TENSOR_CONTRACT.md §6.
-# It runs both CLIs on the same YAML input + preprocessed data and checks numerical parity
-# of NPZ outputs (coordinates, pLDDT, PAE/PDE) and prints confidence JSON field diffs.
+# It compares explicitly named PDB coordinates/pLDDT and confidence JSON, failing
+# on missing/ambiguous/fallback output. Optional matrix checks live in the comparator.
+# WARNING: the runners do not yet share an externally supplied noise/augmentation
+# schedule. This is a diagnostic harness, not proof of full stochastic model parity.
 #
 # PREREQUISITES (when BOLTR_REGRESSION=1):
 #   - `boltz` on PATH (pip install boltz) — upstream Python CLI
@@ -116,7 +118,9 @@ BOLTR_DIR="${OUTDIR}/boltr_output"
 # ── Step 1: Run `boltz predict` (Python reference) ─────────────────────────────
 echo "--- Step 1: boltz predict (Python) ---"
 boltz predict "${INPUT_YAML}" \
-    --output "${BOLTZ_DIR}" \
+    --out_dir "${BOLTZ_DIR}" \
+    --output_format pdb \
+    --accelerator cpu \
     --override \
     --diffusion_samples 1 \
     --recycling_steps 0 \
@@ -132,6 +136,8 @@ echo ""
 echo "--- Step 2: boltr predict (Rust) ---"
 boltr predict "${INPUT_YAML}" \
     --output "${BOLTR_DIR}" \
+    --output-format pdb \
+    --write-full-pae \
     --device cpu \
     --diffusion-samples 1 \
     --recycling-steps 0 \

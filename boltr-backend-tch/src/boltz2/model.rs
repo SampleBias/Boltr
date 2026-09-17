@@ -263,6 +263,7 @@ impl Boltz2DiffusionArgs {
     /// the exported `boltz2_conf.safetensors` (especially `score_model_args.token_transformer_heads`).
     pub fn from_boltz2_hparams(h: &crate::boltz_hparams::Boltz2Hparams) -> Self {
         let mut d = Self::default();
+        d.atom_encoder_flags.use_no_atom_char = false; // Python constructor default
         if let Some(atom_s) = h.atom_s {
             d.atom_s = atom_s;
         }
@@ -341,6 +342,16 @@ impl Boltz2Model {
     /// Build from exported Lightning `hyper_parameters` JSON ([`Boltz2Hparams`]).
     pub fn from_hparams_json(device: Device, json_bytes: &[u8]) -> Result<Self> {
         let h = Boltz2Hparams::from_json_slice(json_bytes)?;
+        Self::from_hparams(device, &h, None)
+    }
+
+    /// Production constructor: validate checkpoint architecture before tensor allocation.
+    pub fn from_hparams(
+        device: Device,
+        h: &Boltz2Hparams,
+        step_scale: Option<f64>,
+    ) -> Result<Self> {
+        let architecture = crate::architecture::NativeArchitecture::from_hparams(h)?;
         let confidence = if h.confidence_prediction == Some(false) {
             None
         } else {
@@ -349,10 +360,11 @@ impl Boltz2Model {
                 .get("token_level_confidence")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true);
-            Some(ConfidenceModuleConfig::from_confidence_model_args(
+            Some(ConfidenceModuleConfig::try_from_hparams(
                 h.confidence_model_args.as_ref(),
                 token_level,
-            ))
+                h.resolved_token_s(),
+            )?)
         };
         let affinity = if h.affinity_prediction == Some(true) {
             Some(AffinityModuleConfig::from_affinity_model_args(
@@ -363,17 +375,25 @@ impl Boltz2Model {
             None
         };
         let affinity_mw_correction = h.affinity_mw_correction.unwrap_or(false);
-        Self::with_all_options(
+        let mut diff_config = AtomDiffusionConfig::from_boltz2_hparams(h);
+        if let Some(scale) = step_scale {
+            anyhow::ensure!(
+                scale.is_finite() && scale > 0.0,
+                "step_scale must be finite and positive"
+            );
+            diff_config.step_scale = scale;
+        }
+        Self::with_architecture(
             device,
             h.resolved_token_s(),
             h.resolved_token_z(),
-            h.resolved_num_pairformer_blocks(),
             h.resolved_bond_type_feature(),
-            Boltz2DiffusionArgs::from_boltz2_hparams(&h),
-            AtomDiffusionConfig::from_boltz2_hparams(&h),
+            Boltz2DiffusionArgs::from_boltz2_hparams(h),
+            diff_config,
             confidence,
             affinity,
             affinity_mw_correction,
+            architecture,
         )
     }
 
@@ -429,23 +449,57 @@ impl Boltz2Model {
         affinity: Option<AffinityModuleConfig>,
         affinity_mw_correction: bool,
     ) -> Result<Self> {
+        // Diagnostic/backwards-compatible constructor. Production uses from_hparams.
+        let mut architecture = crate::architecture::NativeArchitecture::default();
+        architecture.pairformer.num_blocks = num_pairformer_blocks.unwrap_or(4);
+        architecture.embedder.atom_encoder_depth = diff_args.atom_encoder_depth;
+        architecture.embedder.atom_encoder_heads = diff_args.atom_encoder_heads;
+        architecture.template = diff_args
+            .use_templates
+            .map(
+                |(template_dim, template_blocks)| crate::architecture::TemplateSettings {
+                    template_dim,
+                    template_blocks,
+                    ..Default::default()
+                },
+            );
+        Self::with_architecture(
+            device,
+            token_s,
+            token_z,
+            bond_type_feature,
+            diff_args,
+            diff_config,
+            confidence,
+            affinity,
+            affinity_mw_correction,
+            architecture,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_architecture(
+        device: Device,
+        token_s: i64,
+        token_z: i64,
+        bond_type_feature: bool,
+        diff_args: Boltz2DiffusionArgs,
+        diff_config: AtomDiffusionConfig,
+        confidence: Option<ConfidenceModuleConfig>,
+        affinity: Option<AffinityModuleConfig>,
+        affinity_mw_correction: bool,
+        architecture: crate::architecture::NativeArchitecture,
+    ) -> Result<Self> {
         let var_store = VarStore::new(device);
         let root = var_store.root();
-        let trunk = TrunkV2::new(
-            &var_store,
-            Some(token_s),
-            Some(token_z),
-            num_pairformer_blocks,
-            diff_args.use_templates,
-            device,
-        );
+        let trunk = TrunkV2::with_architecture(&var_store, token_s, token_z, &architecture, device);
         let rel_pos = RelativePositionEncoder::new(
             root.sub("rel_pos"),
             token_z,
             None,
             None,
-            false,
-            false,
+            architecture.fix_sym_check,
+            architecture.cyclic_pos_enc,
             device,
         );
         let token_bonds = linear(
@@ -465,8 +519,12 @@ impl Boltz2Model {
                 EmbeddingConfig::default(),
             )
         });
-        let contact_conditioning =
-            ContactConditioning::new(root.sub("contact_conditioning"), token_z, 4.0, 20.0);
+        let contact_conditioning = ContactConditioning::new(
+            root.sub("contact_conditioning"),
+            token_z,
+            architecture.conditioning_cutoff_min,
+            architecture.conditioning_cutoff_max,
+        );
         let input_embedder = InputEmbedder::new(
             root.sub("input_embedder"),
             token_s,
@@ -476,8 +534,8 @@ impl Boltz2Model {
             diff_args.atoms_per_window_queries,
             diff_args.atoms_per_window_keys,
             diff_args.atom_feature_dim,
-            diff_args.atom_encoder_depth,
-            diff_args.atom_encoder_heads,
+            architecture.embedder.atom_encoder_depth,
+            architecture.embedder.atom_encoder_heads,
             diff_args.atom_encoder_flags.clone(),
             device,
         );
@@ -718,8 +776,20 @@ impl Boltz2Model {
         Ok(crate::inference_keys::partition_safetensors_keys_for_inference(&names))
     }
 
-    /// [`load_partial_from_safetensors`] then fail if any model parameter was not found in the file.
+    /// Audit names/shapes/dtypes before copying any model parameter.
     pub fn load_from_safetensors_require_all_vars(&mut self, path: &Path) -> Result<()> {
+        self.load_from_safetensors_strict(path, false)
+    }
+
+    /// Audit and load. Strict mode accepts only byte-identical known reference
+    /// aliases, never arbitrary unused inference or training weights.
+    pub fn load_from_safetensors_strict(
+        &mut self,
+        path: &Path,
+        reject_unused_file_keys: bool,
+    ) -> Result<()> {
+        crate::checkpoint::audit_safetensors(path, &self.var_store)?
+            .ensure_compatible(reject_unused_file_keys)?;
         let missing = self.load_partial_from_safetensors(path)?;
         if !missing.is_empty() {
             anyhow::bail!(
@@ -727,26 +797,6 @@ impl Boltz2Model {
                 missing.len(),
                 missing
             );
-        }
-        Ok(())
-    }
-
-    /// Load weights and optionally enforce a **fully consumed** checkpoint (no extra tensors).
-    pub fn load_from_safetensors_strict(
-        &mut self,
-        path: &Path,
-        reject_unused_file_keys: bool,
-    ) -> Result<()> {
-        self.load_from_safetensors_require_all_vars(path)?;
-        if reject_unused_file_keys {
-            let extra = self.safetensors_keys_unused_by_model(path)?;
-            if !extra.is_empty() {
-                anyhow::bail!(
-                    "safetensors contains {} keys not in this VarStore: {:?}",
-                    extra.len(),
-                    extra
-                );
-            }
         }
         Ok(())
     }
@@ -829,6 +879,7 @@ impl Boltz2Model {
         };
         let z_init = z_pair + z_rel + z_bonds + z_contact;
         self.trunk.forward_from_init(
+            s_inputs,
             &s_init,
             &z_init,
             token_pad_mask,
@@ -949,41 +1000,21 @@ impl Boltz2Model {
         potential_feats: Option<&PotentialBatchFeats<'_>>,
         max_parallel_samples: Option<i64>,
     ) -> DiffusionSampleOutput {
-        match steering {
-            None => self.structure_module.sample(
-                s_inputs,
-                s_trunk,
-                cond,
-                token_pad_mask,
-                atom_pad_mask,
-                atom_to_token,
-                num_sampling_steps,
-                multiplicity,
-            ),
-            Some(s) if !s.uses_extended_sampler() => self.structure_module.sample(
-                s_inputs,
-                s_trunk,
-                cond,
-                token_pad_mask,
-                atom_pad_mask,
-                atom_to_token,
-                num_sampling_steps,
-                multiplicity,
-            ),
-            Some(s) => self.structure_module.sample_with_steering(
-                s_inputs,
-                s_trunk,
-                cond,
-                token_pad_mask,
-                atom_pad_mask,
-                atom_to_token,
-                num_sampling_steps,
-                multiplicity,
-                &s,
-                potential_feats,
-                max_parallel_samples,
-            ),
-        }
+        // Always forward the cap, including unsteered and fast-path sampling.
+        let steering = steering.unwrap_or_else(SteeringParams::fast_path);
+        self.structure_module.sample_with_steering(
+            s_inputs,
+            s_trunk,
+            cond,
+            token_pad_mask,
+            atom_pad_mask,
+            atom_to_token,
+            num_sampling_steps,
+            multiplicity,
+            &steering,
+            potential_feats,
+            max_parallel_samples,
+        )
     }
 
     /// Full predict path: trunk → diffusion conditioning → sample → distogram → optional confidence.
@@ -1056,7 +1087,7 @@ impl Boltz2Model {
         );
         let pdistogram = self.forward_distogram(&z_trunk);
         let confidence = self.confidence_module.as_ref().map(|cm| {
-            cm.forward(
+            cm.forward_bounded(
                 s_inputs,
                 &s_trunk,
                 &z_trunk,
@@ -1068,6 +1099,7 @@ impl Boltz2Model {
                 feats.frames_idx,
                 &pdistogram,
                 multiplicity,
+                max_parallel_samples,
             )
         });
 
@@ -1086,7 +1118,7 @@ impl Boltz2Model {
                 if t.dim() == 0 || t.numel() <= 1 {
                     0_i64
                 } else {
-                    t.argmax(0, false).int64_value(&[0])
+                    t.reshape(&[-1]).argmax(0, false).int64_value(&[])
                 }
             });
             let coords = &diffusion.sample_atom_coords;
@@ -1198,6 +1230,93 @@ impl Boltz2Model {
 mod tests {
     use super::*;
     use crate::boltz2::contact_conditioning::{ContactFeatures, CONTACT_CONDITIONING_CHANNELS};
+
+    #[test]
+    fn model_enforces_denoiser_cap_for_every_sampler_route() {
+        tch::no_grad(|| {
+            let device = Device::Cpu;
+            let args = Boltz2DiffusionArgs {
+                atom_s: 16,
+                atom_z: 4,
+                atoms_per_window_queries: 4,
+                atoms_per_window_keys: 8,
+                atom_encoder_depth: 1,
+                atom_encoder_heads: 2,
+                atom_decoder_depth: 1,
+                atom_decoder_heads: 2,
+                token_transformer_depth: 1,
+                token_transformer_heads: 2,
+                dim_fourier: 8,
+                conditioning_transition_layers: 1,
+                ..Boltz2DiffusionArgs::default()
+            };
+            let model = Boltz2Model::with_all_options(
+                device,
+                16,
+                8,
+                Some(0),
+                false,
+                args,
+                AtomDiffusionConfig::default(),
+                None,
+                None,
+                false,
+            )
+            .unwrap();
+            let random = |shape: &[i64]| Tensor::randn(shape, (tch::Kind::Float, device));
+            let cond = DiffusionConditioningOutput {
+                q: random(&[1, 8, 16]),
+                c: random(&[1, 8, 16]),
+                p: random(&[1, 2, 4, 8, 4]),
+                indexing_matrix: crate::boltz2::atom_window_keys::get_indexing_matrix(
+                    2, 4, 8, device,
+                ),
+                atom_enc_bias: random(&[1, 2, 4, 8, 2]),
+                atom_dec_bias: random(&[1, 2, 4, 8, 2]),
+                token_trans_bias: random(&[1, 3, 3, 2]),
+            };
+            let input = random(&[1, 3, 16]);
+            let trunk = random(&[1, 3, 16]);
+            let token_mask = Tensor::ones(&[1, 3], (tch::Kind::Float, device));
+            let atom_mask = Tensor::ones(&[1, 8], (tch::Kind::Float, device));
+            let atom_token = Tensor::zeros(&[1, 8], (tch::Kind::Int64, device))
+                .one_hot(3)
+                .to_kind(tch::Kind::Float);
+            for steering in [
+                None,
+                Some(SteeringParams::fast_path()),
+                Some(SteeringParams::default()),
+                Some(SteeringParams::from_use_potentials(true)),
+            ] {
+                model
+                    .structure_module
+                    .largest_denoiser_batch
+                    .store(0, std::sync::atomic::Ordering::Relaxed);
+                let out = model.forward_diffusion_sample(
+                    &input,
+                    &trunk,
+                    &cond,
+                    &token_mask,
+                    &atom_mask,
+                    &atom_token,
+                    Some(3),
+                    5,
+                    steering,
+                    None,
+                    Some(2),
+                );
+                assert_eq!(out.sample_atom_coords.size(), vec![5, 8, 3]);
+                assert_eq!(
+                    model
+                        .structure_module
+                        .largest_denoiser_batch
+                        .load(std::sync::atomic::Ordering::Relaxed),
+                    2,
+                    "route {steering:?} ignored the cap"
+                );
+            }
+        });
+    }
 
     #[test]
     fn var_store_keys_missing_in_empty_safetensors() {

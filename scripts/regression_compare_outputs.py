@@ -1,188 +1,138 @@
 #!/usr/bin/env python3
-"""Compare `boltz predict` vs `boltr predict` output trees (NPZ + confidence JSON).
+"""Fail-closed deterministic comparison; not a stochastic quality benchmark.
 
-Used by `scripts/regression_compare_predict.sh` when `BOLTR_REGRESSION=1`.
+Compare explicitly named PDB predictions and confidence JSON, optionally PAE/PDE.
+Use matched inputs, weights and externally controlled randomness. Independently
+sampled predictions need the held-out statistical protocol, not raw equality.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
 import sys
 from pathlib import Path
 
 import numpy as np
 
-
-def find_output_file(root: Path, suffix: str) -> Path | None:
-    """First file whose name ends with `suffix` under root (recursive, sorted)."""
-    matches = sorted(root.rglob(f"*{suffix}"))
-    return matches[0] if matches else None
+MODEL = re.compile(r"(.+)_model_(\d+)\.pdb$")
+CONFIDENCE_KEYS = ("confidence_score", "complex_plddt", "ptm", "iptm")
 
 
-def compare_confidence_json(
-    boltz_dir: Path, boltr_dir: Path, errors: list[str]
-) -> None:
-    bz_json = find_output_file(boltz_dir, "_confidence.json")
-    br_json = find_output_file(boltr_dir, "_confidence.json")
-
-    if bz_json and br_json:
-        bz = json.loads(bz_json.read_text(encoding="utf-8"))
-        br = json.loads(br_json.read_text(encoding="utf-8"))
-        print(f"  boltz confidence: {bz_json.name}")
-        print(f"  boltr confidence: {br_json.name}")
-        for key in ["ptm", "iptm", "ptm_iptm", "ligand_iptm", "ranking_score"]:
-            bval = bz.get(key)
-            rval = br.get(key)
-            if bval is not None and rval is not None:
-                diff = abs(float(bval) - float(rval))
-                print(
-                    f"    {key}: boltz={float(bval):.6f}  boltr={float(rval):.6f}  diff={diff:.6e}"
-                )
-    else:
-        print("  confidence JSON: skipped (not found in both outputs)")
+def predictions(root: Path) -> dict[tuple[str, int], Path]:
+    result = {}
+    for path in sorted(root.rglob("*_model_*.pdb")):
+        match = MODEL.fullmatch(path.name)
+        if not match:
+            continue
+        key = (match[1], int(match[2]))
+        if key in result:
+            raise ValueError(f"ambiguous prediction {key}: {result[key]} and {path}")
+        result[key] = path
+    if not result:
+        raise ValueError(f"no named PDB predictions in {root}; use --output-format pdb/--output_format pdb")
+    return result
 
 
-def compare_structure_coords(
-    boltz_dir: Path,
-    boltr_dir: Path,
-    coord_rtol: float,
-    coord_atol: float,
-    plddt_rtol: float,
-    plddt_atol: float,
-    errors: list[str],
-) -> None:
-    bz_npz = find_output_file(boltz_dir, "_coord.npz") or find_output_file(
-        boltz_dir, ".npz"
-    )
-    br_npz = find_output_file(boltr_dir, "_coord.npz") or find_output_file(
-        boltr_dir, ".npz"
-    )
+def require_native(structure: Path, record: str) -> None:
+    marker = structure.parent / "boltr_predict_complete.txt"
+    value = json.loads(marker.read_text())
+    if (value.get("status") != "predict_step_complete"
+            or value.get("engine") != "native"
+            or value.get("record_id") != record
+            or value.get("structure_source") != "native_diffusion"):
+        raise ValueError(f"{marker}: not a verified native diffusion result")
+    if structure.with_suffix(".upstream_boltz.txt").exists():
+        raise ValueError(f"{structure}: upstream fallback marker present")
 
-    if not (bz_npz and br_npz):
-        print("  structure NPZ: skipped (not found in both outputs)")
-        return
 
-    print(f"  boltz structure: {bz_npz.name}")
-    print(f"  boltr structure: {br_npz.name}")
+def read_pdb(path: Path):
+    atoms, coords, plddt = [], [], []
+    for line in path.read_text().splitlines():
+        if line[:6] not in ("ATOM  ", "HETATM"):
+            continue
+        atoms.append((line[:6], line[12:16].strip(), line[16:17], line[17:20], line[21:22], line[22:27]))
+        coords.append([float(line[30:38]), float(line[38:46]), float(line[46:54])])
+        plddt.append(float(line[60:66]))
+    if not atoms or len(set(atoms)) != len(atoms):
+        raise ValueError(f"{path}: empty structure or ambiguous atom identifiers")
+    return atoms, np.asarray(coords), np.asarray(plddt)
+
+
+def compare_array(label, expected, actual, rtol, atol, errors) -> int:
+    expected, actual = np.asarray(expected), np.asarray(actual)
+    if expected.shape != actual.shape:
+        errors.append(f"{label}: shape mismatch {expected.shape} != {actual.shape}")
+        return 0
+    if not expected.size or not np.isfinite(expected).all() or not np.isfinite(actual).all():
+        errors.append(f"{label}: empty or nonfinite values")
+        return 0
+    if not np.allclose(expected, actual, rtol=rtol, atol=atol, equal_nan=False):
+        errors.append(f"{label}: max absolute difference {np.max(np.abs(expected - actual)):.6g}")
+    return 1
+
+
+def compare_outputs(boltz_dir, boltr_dir, args) -> tuple[list[str], int]:
+    errors, compared = [], 0
     try:
-        bz_data = np.load(bz_npz, allow_pickle=True)
-        br_data = np.load(br_npz, allow_pickle=True)
-        print(f"    boltz keys: {sorted(bz_data.files)}")
-        print(f"    boltr keys: {sorted(br_data.files)}")
-        common = set(bz_data.files) & set(br_data.files)
-        for key in sorted(common):
-            ba = bz_data[key]
-            ra = br_data[key]
-            if ba.shape != ra.shape:
-                print(f"    {key}: SHAPE MISMATCH boltz={ba.shape} boltr={ra.shape}")
-                errors.append(f"{key}: shape mismatch")
-                continue
-            if ba.dtype.kind == "f" and ra.dtype.kind == "f":
-                if ba.ndim == 0 or ra.ndim == 0:
+        expected, actual = predictions(boltz_dir), predictions(boltr_dir)
+    except (OSError, ValueError) as error:
+        return [str(error)], 0
+    if expected.keys() != actual.keys():
+        errors.append(f"record/sample mismatch: missing={sorted(expected.keys()-actual.keys())}, extra={sorted(actual.keys()-expected.keys())}")
+    for record, sample in sorted(expected.keys() & actual.keys()):
+        key = (record, sample)
+        label = f"{record}/model_{sample}"
+        bz, br = expected[key], actual[key]
+        try:
+            require_native(br, record)
+            bz_atoms, bz_coords, bz_plddt = read_pdb(bz)
+            br_atoms, br_coords, br_plddt = read_pdb(br)
+            if bz_atoms != br_atoms:
+                errors.append(f"{label}: atom identity/order mismatch")
+            else:
+                compared += compare_array(label + "/coords", bz_coords, br_coords, args.coord_rtol, args.coord_atol, errors)
+                compared += compare_array(label + "/plddt", bz_plddt, br_plddt, args.plddt_rtol, args.plddt_atol, errors)
+            filename = f"confidence_{record}_model_{sample}.json"
+            bz_conf, br_conf = (json.loads((p.parent / filename).read_text()) for p in (bz, br))
+            for name in CONFIDENCE_KEYS:
+                if name not in bz_conf or name not in br_conf:
+                    errors.append(f"{label}: missing confidence field {name}")
                     continue
-                rtol, atol = coord_rtol, coord_atol
-                if "plddt" in key.lower():
-                    rtol, atol = plddt_rtol, plddt_atol
-                max_diff = float(np.max(np.abs(ba - ra)))
-                close = np.allclose(ba, ra, rtol=rtol, atol=atol)
-                status = "PASS" if close else "FAIL"
-                print(
-                    f"    {key}: {status}  max_diff={max_diff:.6e}  shape={ba.shape}"
-                )
-                if not close:
-                    errors.append(f"{key}: max_diff={max_diff:.6e}")
-            elif ba.dtype.kind in "iu" and ra.dtype.kind in "iu":
-                match = np.array_equal(ba, ra)
-                status = "PASS" if match else "FAIL"
-                print(f"    {key}: {status}  (integer)  shape={ba.shape}")
-                if not match:
-                    errors.append(f"{key}: integer mismatch")
-    except Exception as e:
-        print(f"    comparison error: {e}")
-        errors.append(f"structure comparison: {e}")
+                compared += compare_array(label + "/" + name, float(bz_conf[name]), float(br_conf[name]), args.plddt_rtol, args.plddt_atol, errors)
+            for tag in args.require_matrix:
+                filename = f"{tag}_{record}_model_{sample}.npz"
+                with np.load(bz.parent / filename, allow_pickle=False) as left, np.load(br.parent / filename, allow_pickle=False) as right:
+                    if not left.files or set(left.files) != set(right.files):
+                        errors.append(f"{label}/{tag}: empty or mismatched array keys")
+                        continue
+                    for name in sorted(left.files):
+                        compared += compare_array(label + "/" + tag + "/" + name, left[name], right[name], args.pae_rtol, args.pae_atol, errors)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            errors.append(f"{label}: {error}")
+    if compared == 0:
+        errors.append("zero numerical comparisons executed")
+    return errors, compared
 
 
-def compare_pae_pde(
-    boltz_dir: Path,
-    boltr_dir: Path,
-    pae_rtol: float,
-    pae_atol: float,
-    errors: list[str],
-) -> None:
-    for tag in ["_pae", "_pde", "_plddt"]:
-        bz = find_output_file(boltz_dir, f"{tag}.npz")
-        br = find_output_file(boltr_dir, f"{tag}.npz")
-        if bz and br:
-            bz_data = np.load(bz, allow_pickle=True)
-            br_data = np.load(br, allow_pickle=True)
-            for key in sorted(set(bz_data.files) & set(br_data.files)):
-                ba = bz_data[key]
-                ra = br_data[key]
-                if ba.shape == ra.shape and ba.dtype.kind == "f":
-                    max_diff = float(np.max(np.abs(ba - ra)))
-                    close = np.allclose(ba, ra, rtol=pae_rtol, atol=pae_atol)
-                    status = "PASS" if close else "FAIL"
-                    print(
-                        f"  {tag[1:]} {key}: {status}  max_diff={max_diff:.6e}"
-                    )
-                    if not close:
-                        errors.append(f"{tag}/{key}: max_diff={max_diff:.6e}")
-
-
-def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("boltz_dir", type=Path, help="boltz predict output root")
-    p.add_argument("boltr_dir", type=Path, help="boltr predict output root")
-    p.add_argument("--coord-rtol", type=float, default=1e-3)
-    p.add_argument("--coord-atol", type=float, default=1e-4)
-    p.add_argument("--plddt-rtol", type=float, default=1e-3)
-    p.add_argument("--plddt-atol", type=float, default=1e-2)
-    p.add_argument(
-        "--pae-rtol",
-        type=float,
-        default=None,
-        help="PAE/PDE/plddt NPZ compare rtol (default: same as --plddt-rtol)",
-    )
-    p.add_argument(
-        "--pae-atol",
-        type=float,
-        default=None,
-        help="PAE/PDE/plddt NPZ compare atol (default: same as --plddt-atol)",
-    )
-    args = p.parse_args()
-    pae_rtol = args.pae_rtol if args.pae_rtol is not None else args.plddt_rtol
-    pae_atol = args.pae_atol if args.pae_atol is not None else args.plddt_atol
-
-    boltz_dir = args.boltz_dir.resolve()
-    boltr_dir = args.boltr_dir.resolve()
-    if not boltz_dir.is_dir():
-        print(f"ERROR: not a directory: {boltz_dir}", file=sys.stderr)
-        return 1
-    if not boltr_dir.is_dir():
-        print(f"ERROR: not a directory: {boltr_dir}", file=sys.stderr)
-        return 1
-
-    errors: list[str] = []
-    print("Comparing outputs...")
-    compare_confidence_json(boltz_dir, boltr_dir, errors)
-    compare_structure_coords(
-        boltz_dir,
-        boltr_dir,
-        args.coord_rtol,
-        args.coord_atol,
-        args.plddt_rtol,
-        args.plddt_atol,
-        errors,
-    )
-    compare_pae_pde(boltz_dir, boltr_dir, pae_rtol, pae_atol, errors)
-
-    if errors:
-        print(f"\nFAILURES ({len(errors)}):")
-        for e in errors:
-            print(f"  - {e}")
-        return 1
-    print("\nAll comparisons passed.")
-    return 0
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("boltz_dir", type=Path)
+    parser.add_argument("boltr_dir", type=Path)
+    for name, default in [("coord-rtol", 1e-3), ("coord-atol", 1e-4), ("plddt-rtol", 1e-3), ("plddt-atol", 1e-2), ("pae-rtol", 1e-3), ("pae-atol", 1e-2)]:
+        parser.add_argument("--" + name, type=float, default=default)
+    parser.add_argument("--require-matrix", action="append", default=[], choices=["pae", "pde", "plddt"])
+    args = parser.parse_args(argv)
+    for name, value in vars(args).items():
+        if name.endswith(("rtol", "atol")) and (not math.isfinite(value) or value < 0):
+            parser.error(f"{name} must be finite and nonnegative")
+    errors, compared = compare_outputs(args.boltz_dir, args.boltr_dir, args)
+    print(f"Numerical comparisons executed: {compared}")
+    for error in errors:
+        print(f"FAIL: {error}", file=sys.stderr)
+    print("FAILED" if errors else "All required comparisons passed.")
+    return int(bool(errors))
 
 
 if __name__ == "__main__":

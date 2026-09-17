@@ -97,7 +97,7 @@ pub fn structure_v2_to_mmcif(t: &StructureV2Tables) -> String {
                 let elem = element_symbol(&atom.name, &res3);
                 let n = atom.name.trim();
                 let pos = atom.coords;
-                let b_iso = if atom.plddt > 0.0 {
+                let b_iso = if atom.plddt.is_finite() && atom.plddt >= 0.0 {
                     f64::from(atom.plddt) * 100.0
                 } else {
                     100.0

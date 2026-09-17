@@ -17,6 +17,10 @@ pub struct ConfidenceModuleConfig {
     pub max_dist: f64,
     pub pairformer_num_blocks: i64,
     pub pairformer_num_heads: Option<i64>,
+    pub pairformer_dropout: f64,
+    pub pairwise_head_width: i64,
+    pub pairwise_num_heads: i64,
+    pub post_layer_norm: bool,
     /// `pairformer_args["no_update_s"]` — skip `LayerNorm` on `s` before the stack.
     pub no_update_s: bool,
     pub token_level_confidence: bool,
@@ -33,6 +37,10 @@ impl Default for ConfidenceModuleConfig {
             max_dist: 22.0,
             pairformer_num_blocks: 4,
             pairformer_num_heads: Some(16),
+            pairformer_dropout: 0.25,
+            pairwise_head_width: 32,
+            pairwise_num_heads: 4,
+            post_layer_norm: false,
             no_update_s: false,
             token_level_confidence: true,
             num_plddt_bins: 50,
@@ -44,6 +52,95 @@ impl Default for ConfidenceModuleConfig {
 }
 
 impl ConfidenceModuleConfig {
+    /// Validated production path. Unsupported feature branches must not silently
+    /// disappear merely because their tensors are absent from the Rust graph.
+    pub fn try_from_hparams(
+        v: Option<&serde_json::Value>,
+        token_level: bool,
+        token_s: i64,
+    ) -> anyhow::Result<Self> {
+        use anyhow::{bail, ensure, Context};
+        let value = v.context("confidence-enabled checkpoint missing confidence_model_args")?;
+        let mut o = value
+            .as_object()
+            .context("confidence_model_args must be an object")?
+            .clone();
+        for key in [
+            "add_s_to_z_prod",
+            "add_s_input_to_s",
+            "add_z_input_to_z",
+            "return_latent_feats",
+        ] {
+            if let Some(v) = o.remove(key) {
+                ensure!(
+                    v == serde_json::Value::Bool(false),
+                    "confidence_model_args.{key}=true is not implemented (expected boolean false)"
+                );
+            }
+        }
+        if let Some(v) = o.remove("compile_pairformer") {
+            ensure!(v.is_boolean(), "compile_pairformer must be boolean");
+        }
+        if let Some(v) = o.remove("maximum_bond_distance") {
+            ensure!(
+                v.as_i64() == Some(0),
+                "confidence maximum_bond_distance must be zero"
+            );
+        }
+        let p = o
+            .remove("pairformer_args")
+            .context("confidence_model_args missing pairformer_args")?;
+        ensure!(
+            p.get("num_blocks").is_some(),
+            "confidence pairformer_args missing num_blocks"
+        );
+        let p: crate::architecture::PairformerSettings =
+            crate::architecture::parse(Some(&p), "confidence pairformer_args")?;
+        p.validate(token_s)?;
+        let mut cfg = Self::from_confidence_model_args(v, token_level);
+        cfg.pairformer_num_blocks = p.num_blocks;
+        cfg.pairformer_num_heads = Some(p.num_heads);
+        cfg.pairformer_dropout = p.dropout;
+        cfg.pairwise_head_width = p.pairwise_head_width;
+        cfg.pairwise_num_heads = p.pairwise_num_heads;
+        cfg.post_layer_norm = p.post_layer_norm;
+        if let Some(n) = o.remove("num_dist_bins") {
+            ensure!(
+                n.as_i64().is_some_and(|n| n > 1),
+                "confidence num_dist_bins must be an integer > 1"
+            );
+        }
+        if let Some(n) = o.remove("max_dist") {
+            ensure!(
+                n.as_f64().is_some_and(|n| n.is_finite() && n > 2.0),
+                "confidence max_dist must exceed 2"
+            );
+        }
+        if let Some(heads) = o.remove("confidence_args") {
+            for (k, v) in heads
+                .as_object()
+                .context("confidence_args must be an object")?
+            {
+                match k.as_str() {
+                    "num_plddt_bins" | "num_pde_bins" | "num_pae_bins" => ensure!(
+                        v.as_i64().is_some_and(|v| v > 0),
+                        "confidence_args.{k} must be a positive integer"
+                    ),
+                    "use_separate_heads" => {
+                        ensure!(v.is_boolean(), "use_separate_heads must be boolean")
+                    }
+                    _ => bail!("unsupported confidence_args key {k}"),
+                }
+            }
+        }
+        ensure!(
+            o.is_empty(),
+            "unsupported confidence_model_args keys: {:?}",
+            o.keys()
+        );
+        Ok(cfg)
+    }
+
     /// Build from Lightning `confidence_model_args` JSON (see [`crate::boltz_hparams::Boltz2Hparams::confidence_model_args`]).
     #[must_use]
     pub fn from_confidence_model_args(
@@ -119,7 +216,17 @@ impl ConfidenceModule {
         cfg: &ConfidenceModuleConfig,
     ) -> Self {
         let num_dist = cfg.num_dist_bins;
-        let boundaries = Tensor::linspace(2.0, cfg.max_dist, num_dist - 1, (Kind::Float, device));
+        // Persistent reference buffer: register it so checkpoint values are loaded
+        // and audited, rather than ignoring the exported tensor.
+        let mut boundaries = path.zeros_no_train("boundaries", &[num_dist - 1]);
+        tch::no_grad(|| {
+            boundaries.copy_(&Tensor::linspace(
+                2.0,
+                cfg.max_dist,
+                num_dist - 1,
+                (Kind::Float, device),
+            ))
+        });
 
         let dist_bin_pairwise_embed = embedding(
             path.sub("dist_bin_pairwise_embed"),
@@ -145,10 +252,10 @@ impl ConfidenceModule {
             token_z,
             cfg.pairformer_num_blocks,
             cfg.pairformer_num_heads,
-            Some(0.25),
-            None,
-            None,
-            Some(false),
+            Some(cfg.pairformer_dropout),
+            Some(cfg.pairwise_head_width),
+            Some(cfg.pairwise_num_heads),
+            Some(cfg.post_layer_norm),
             Some(false),
             Some(true),
             device,
@@ -173,6 +280,73 @@ impl ConfidenceModule {
     }
 
     /// Algorithm 31 — `ConfidenceModule.forward` (single multiplicity or already expanded).
+    #[allow(clippy::too_many_arguments)]
+    pub fn forward_bounded(
+        &self,
+        s_inputs: &Tensor,
+        s: &Tensor,
+        z: &Tensor,
+        x_pred: &Tensor,
+        token_pad_mask: &Tensor,
+        asym_id: &Tensor,
+        mol_type: &Tensor,
+        token_to_rep_atom: &Tensor,
+        frames_idx: &Tensor,
+        pred_distogram_logits: &Tensor,
+        multiplicity: i64,
+        max_parallel_samples: Option<i64>,
+    ) -> ConfidenceOutput {
+        let cap = max_parallel_samples.unwrap_or(multiplicity);
+        assert!(cap > 0, "confidence sample cap must be positive");
+        if multiplicity <= cap {
+            return self.forward(
+                s_inputs,
+                s,
+                z,
+                x_pred,
+                token_pad_mask,
+                asym_id,
+                mol_type,
+                token_to_rep_atom,
+                frames_idx,
+                pred_distogram_logits,
+                multiplicity,
+            );
+        }
+        // Production CLI processes one input per model call. Refuse unsupported
+        // multi-input chunking rather than mixing sample/chain identities.
+        assert_eq!(
+            s_inputs.size()[0],
+            1,
+            "bounded confidence currently requires one input"
+        );
+        let coords = if x_pred.dim() == 4 {
+            x_pred.flatten(0, 1)
+        } else {
+            x_pred.shallow_clone()
+        };
+        let mut outputs = Vec::new();
+        let mut start = 0;
+        while start < multiplicity {
+            let count = cap.min(multiplicity - start);
+            outputs.push(self.forward(
+                s_inputs,
+                s,
+                z,
+                &coords.narrow(0, start, count),
+                token_pad_mask,
+                asym_id,
+                mol_type,
+                token_to_rep_atom,
+                frames_idx,
+                pred_distogram_logits,
+                count,
+            ));
+            start += count;
+        }
+        ConfidenceOutput::concatenate(&outputs)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn forward(
         &self,
@@ -271,6 +445,51 @@ pub struct ConfidenceOutput {
     pub ligand_iptm: Tensor,
     pub protein_iptm: Tensor,
     pub pair_chains_iptm: std::collections::BTreeMap<i64, std::collections::BTreeMap<i64, Tensor>>,
+}
+
+impl ConfidenceOutput {
+    fn concatenate(outputs: &[Self]) -> Self {
+        macro_rules! cat {
+            ($field:ident) => {
+                Tensor::cat(&outputs.iter().map(|o| &o.$field).collect::<Vec<_>>(), 0)
+            };
+        }
+        let mut pair_chains_iptm = std::collections::BTreeMap::new();
+        for (&chain, pairs) in &outputs[0].pair_chains_iptm {
+            let mut row = std::collections::BTreeMap::new();
+            for &partner in pairs.keys() {
+                row.insert(
+                    partner,
+                    Tensor::cat(
+                        &outputs
+                            .iter()
+                            .map(|o| &o.pair_chains_iptm[&chain][&partner])
+                            .collect::<Vec<_>>(),
+                        0,
+                    ),
+                );
+            }
+            pair_chains_iptm.insert(chain, row);
+        }
+        Self {
+            pae_logits: cat!(pae_logits),
+            pde_logits: cat!(pde_logits),
+            plddt_logits: cat!(plddt_logits),
+            resolved_logits: cat!(resolved_logits),
+            pae: cat!(pae),
+            pde: cat!(pde),
+            plddt: cat!(plddt),
+            complex_plddt: cat!(complex_plddt),
+            complex_iplddt: cat!(complex_iplddt),
+            complex_pde: cat!(complex_pde),
+            complex_ipde: cat!(complex_ipde),
+            ptm: cat!(ptm),
+            iptm: cat!(iptm),
+            ligand_iptm: cat!(ligand_iptm),
+            protein_iptm: cat!(protein_iptm),
+            pair_chains_iptm,
+        }
+    }
 }
 
 struct ConfidenceHeads {
@@ -642,7 +861,7 @@ mod tests {
         let b = 1_i64;
         let n = 16_i64;
         let n_atom = 64_i64;
-        let mult = 2_i64;
+        let mult = 5_i64;
         let token_s = 64_i64;
         let token_z = 32_i64;
 
@@ -669,7 +888,7 @@ mod tests {
         let frames_idx = Tensor::zeros(&[b, n, 3], (Kind::Int64, device));
         let pdistogram = Tensor::randn(&[b, n, n, 64], (Kind::Float, device));
 
-        let _out = cm.forward(
+        let expected = cm.forward(
             &s_inputs,
             &s,
             &z,
@@ -682,5 +901,33 @@ mod tests {
             &pdistogram,
             mult,
         );
+        for cap in [1, 2, 3] {
+            let actual = cm.forward_bounded(
+                &s_inputs,
+                &s,
+                &z,
+                &x_pred,
+                &token_pad,
+                &asym_id,
+                &mol_type,
+                &token_to_rep,
+                &frames_idx,
+                &pdistogram,
+                mult,
+                Some(cap),
+            );
+            for (left, right) in [
+                (&actual.plddt, &expected.plddt),
+                (&actual.pae, &expected.pae),
+                (&actual.pde, &expected.pde),
+                (&actual.ptm, &expected.ptm),
+                (&actual.iptm, &expected.iptm),
+            ] {
+                assert!(
+                    left.allclose(right, 1e-4, 1e-5, false),
+                    "confidence chunk {cap}"
+                );
+            }
+        }
     }
 }

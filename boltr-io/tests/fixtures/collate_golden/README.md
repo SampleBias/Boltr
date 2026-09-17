@@ -20,6 +20,11 @@ This directory holds **machine-readable** artifacts for the Boltz2 inference bat
 
 ## Regeneration
 
+2026-09-16: regenerated the Rust-native trunk smoke artifact after atom lookup
+became name-based. Its source NPZ contains blank names: only `ref_pos`,
+`ref_element`, and `ref_chirality` changed to unresolved diagnostic values.
+No Python-reference golden or tolerance was changed. Production rejects this input.
+
 **Authoritative (aligned with `load_input_smoke` + parity test):**
 
 ```bash

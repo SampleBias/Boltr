@@ -33,17 +33,27 @@ fn minimal_yaml_path() -> PathBuf {
 fn predict_summary_json_no_tch() {
     let dir = tempfile::tempdir_in(common::test_temp_root()).unwrap();
     let out = dir.path().join("output");
+    let input = dir.path().join("input.yaml");
+    fs::copy(minimal_yaml_path(), &input).unwrap();
 
     let status = Command::new(boltr_bin())
+        .env_remove("BOLTR_DEVICE")
         .args([
             "predict",
-            minimal_yaml_path().to_str().unwrap(),
+            input.to_str().unwrap(),
             "--output",
             out.to_str().unwrap(),
+            "--preprocess",
+            "off",
+            "--cache-dir",
+            dir.path().join("empty-cache").to_str().unwrap(),
         ])
         .status()
         .unwrap();
-    assert!(status.success(), "boltr predict should succeed without tch");
+    assert!(
+        !status.success(),
+        "a build without inference assets must not claim a prediction"
+    );
 
     // Check boltr_run_summary.json was written
     let summary_path = out.join("boltr_run_summary.json");
@@ -65,24 +75,43 @@ fn predict_summary_json_no_tch() {
 fn predict_with_affinity_flag() {
     let dir = tempfile::tempdir_in(common::test_temp_root()).unwrap();
     let out = dir.path().join("out_aff");
+    let input = dir.path().join("input.yaml");
+    fs::copy(minimal_yaml_path(), &input).unwrap();
 
     let status = Command::new(boltr_bin())
         .args([
             "predict",
-            minimal_yaml_path().to_str().unwrap(),
+            input.to_str().unwrap(),
             "--output",
             out.to_str().unwrap(),
+            "--preprocess",
+            "off",
+            "--cache-dir",
+            dir.path().join("empty-cache").to_str().unwrap(),
             "--affinity",
         ])
         .status()
         .unwrap();
-    assert!(status.success());
+    assert!(
+        !status.success(),
+        "unsupported affinity must not claim success"
+    );
 
     let summary_path = out.join("boltr_run_summary.json");
-    assert!(summary_path.is_file());
-    let text = fs::read_to_string(&summary_path).unwrap();
-    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(v["affinity"], true);
+    #[cfg(feature = "tch")]
+    {
+        assert!(
+            !summary_path.exists(),
+            "unsupported affinity is rejected before preprocessing"
+        );
+    }
+    #[cfg(not(feature = "tch"))]
+    {
+        assert!(summary_path.is_file());
+        let text = fs::read_to_string(&summary_path).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["affinity"], true);
+    }
 }
 
 #[test]
@@ -155,4 +184,46 @@ fn doctor_json_reports_tch_feature() {
     assert_eq!(v["tch_feature"], false);
     #[cfg(not(feature = "tch"))]
     assert!(v["libtorch_runtime_ok"].is_null());
+}
+
+#[test]
+fn doctor_required_device_fails_closed() {
+    let output = Command::new(boltr_bin())
+        .args(["doctor", "--json", "--require-device", "cuda:999999"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let _: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    #[cfg(not(feature = "tch"))]
+    assert!(!Command::new(boltr_bin())
+        .args(["doctor", "--require-device", "cpu"])
+        .status()
+        .unwrap()
+        .success());
+}
+
+#[test]
+fn invalid_prediction_settings_fail_before_preprocessing() {
+    for (flag, value) in [
+        ("--sampling-steps", "1"),
+        ("--diffusion-samples", "0"),
+        ("--max-parallel-samples", "0"),
+        ("--max-msa-seqs", "0"),
+        ("--step-scale", "NaN"),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let output = Command::new(boltr_bin())
+            .args([
+                "predict",
+                minimal_yaml_path().to_str().unwrap(),
+                "--output",
+                tmp.path().join("output").to_str().unwrap(),
+                flag,
+                value,
+            ])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{flag} {value}");
+        assert!(!tmp.path().join("output").exists());
+    }
 }

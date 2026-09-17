@@ -5,9 +5,8 @@
 //! 2. Build `Boltz2Model` from hparams on the requested device
 //! 3. Load weights (safetensors)
 //! 4. When `manifest.json` + preprocess `.npz` sit next to the input YAML: `load_input` → collate → `predict_step` → PDB/mmCIF
-//! 5. If step 4 did not write (e.g. `--affinity` without flat `{id}.npz`, no manifest, or `predict_step` failed): try preprocess reference export from the same bundle
-//! 6. Otherwise: placeholder completion marker (no structure file)
-//! 7. Affinity JSON and, with `--write-full-pae`, `pae_{id}_model_0.npz` via `boltr-io` writers
+//! 5. Fail closed if native inference or geometry validation fails; never substitute a different engine.
+//! 6. Export confidence and optional PAE with the selected sample's provenance.
 //!
 //! Reference: [boltz-reference/docs/prediction.md](../../../boltz-reference/docs/prediction.md)
 
@@ -15,40 +14,19 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use boltr_backend_tch::{
-    resolve_predict_args, AffinityModuleConfig, AtomDiffusionConfig, Boltz2DiffusionArgs,
-    Boltz2Hparams, Boltz2Model, Boltz2PredictArgs, ConfidenceModuleConfig, ConfidenceOutput,
-    PredictArgsCliOverrides, PredictStepOutput, RelPosFeatures, SteeringParams,
+    resolve_predict_args, Boltz2DiffusionArgs, Boltz2Hparams, Boltz2Model, Boltz2PredictArgs,
+    ConfidenceOutput, PredictArgsCliOverrides, PredictStepOutput, RelPosFeatures, SteeringParams,
 };
 use boltr_io::config::BoltzInput;
 use boltr_io::{
     canonical_yaml_parent, collate_inference_batches, copy_msa_a3m_to_output,
     featurized_atom_token_sum, load_input, parse_manifest_path, resolve_preprocess_load_dirs,
-    trunk_smoke_feature_batch_from_inference_input_with_ensemble, AffinitySummary,
-    InferenceEnsembleMode,
+    AffinitySummary, InferenceEnsembleMode,
 };
 use ndarray::Array2;
 use tch::{self, Device, Kind, Tensor};
 
 use crate::OutputFormat;
-
-fn env_flag_true(name: &str) -> bool {
-    std::env::var(name)
-        .map(|v| {
-            let t = v.trim();
-            t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes")
-        })
-        .unwrap_or(false)
-}
-
-/// Confidence head is built when the env flag, PAE/PDE export, or multi-sample ranking needs it.
-fn native_confidence_requested(
-    env_enabled: bool,
-    write_full_pae: bool,
-    write_full_pde: bool,
-    diffusion_samples: i64,
-) -> bool {
-    env_enabled || write_full_pae || write_full_pde || diffusion_samples > 1
-}
 
 /// Turn `diffusion.sample_atom_coords` into one `[x,y,z]` per atom for [`StructureV2Tables::apply_predicted_atom_coords`].
 ///
@@ -202,11 +180,10 @@ fn maybe_write_full_pae_npz(
     if !write_full_pae {
         return Ok(());
     }
-    let conf = out.confidence.as_ref().ok_or_else(|| {
-        anyhow!(
-            "--write-full-pae requested but confidence output is missing (set BOLTR_ENABLE_NATIVE_CONFIDENCE=1 and ensure confidence checkpoint weights load)"
-        )
-    })?;
+    let conf = out
+        .confidence
+        .as_ref()
+        .ok_or_else(|| anyhow!("--write-full-pae requested but confidence output is missing"))?;
     let pae = confidence_pae_matrix_for_sample(conf, ranking.selected_sample)
         .context("extract PAE matrix from confidence head")?;
     let path =
@@ -220,19 +197,24 @@ fn maybe_write_full_pae_npz(
     Ok(())
 }
 
-fn select_best_sample(
-    out: &boltr_backend_tch::PredictStepOutput,
-    confidence_ranking_enabled: bool,
-) -> SampleRanking {
-    sample_rankings(out, confidence_ranking_enabled)
-        .into_iter()
-        .next()
-        .unwrap_or(SampleRanking {
-            selected_sample: 0,
-            ranking_metric: "sample0_no_confidence".to_string(),
-            ranking_score: None,
-            confidence_available: false,
-        })
+/// Pinned reference rule: use pTM when the entire ipTM vector is effectively zero.
+fn reference_confidence_scores(
+    plddt: &Tensor,
+    iptm: &Tensor,
+    ptm: &Tensor,
+    count: i64,
+) -> Option<Tensor> {
+    if [plddt, iptm, ptm].iter().any(|t| t.numel() as i64 != count) {
+        return None;
+    }
+    let flatten = |t: &Tensor| t.to_device(Device::Cpu).to_kind(Kind::Float).reshape(&[-1]);
+    let iptm = flatten(iptm);
+    let tm = if iptm.allclose(&Tensor::zeros_like(&iptm), 1e-5, 1e-8, false) {
+        flatten(ptm)
+    } else {
+        iptm
+    };
+    Some((flatten(plddt) * 4.0 + tm) / 5.0)
 }
 
 fn sample_rankings(
@@ -258,25 +240,9 @@ fn sample_rankings(
             })
             .collect();
     };
-    let scores = if conf.iptm.numel() as i64 >= sample_count {
-        Some((
-            "iptm",
-            conf.iptm
-                .to_kind(Kind::Float)
-                .to_device(tch::Device::Cpu)
-                .reshape(&[-1]),
-        ))
-    } else if conf.complex_plddt.numel() as i64 >= sample_count {
-        Some((
-            "complex_plddt",
-            conf.complex_plddt
-                .to_kind(Kind::Float)
-                .to_device(tch::Device::Cpu)
-                .reshape(&[-1]),
-        ))
-    } else {
-        None
-    };
+    let scores =
+        reference_confidence_scores(&conf.complex_plddt, &conf.iptm, &conf.ptm, sample_count)
+            .map(|scores| ("confidence_score", scores));
     let Some((metric, scores)) = scores else {
         return (0..sample_count)
             .map(|i| SampleRanking {
@@ -293,6 +259,7 @@ fn sample_rankings(
     };
     let mut ranked: Vec<_> = (0..sample_count)
         .map(|i| (i, scores.double_value(&[i])))
+        .filter(|(_, score)| score.is_finite())
         .collect();
     ranked.sort_by(|(a_idx, a), (b_idx, b)| {
         b.partial_cmp(a)
@@ -460,43 +427,6 @@ fn first_failed_geometry_json(report: &boltr_io::QcReport) -> serde_json::Value 
     })
 }
 
-fn promote_upstream_boltz_prediction(
-    preprocess_dir: &Path,
-    out_dir: &Path,
-    record_id: &str,
-) -> Result<Option<PathBuf>> {
-    let upstream_dir = preprocess_dir.join(".boltr_upstream_predictions");
-    if !upstream_dir.is_dir() {
-        return Ok(None);
-    }
-    let record_dir = out_dir.join(record_id);
-    std::fs::create_dir_all(&record_dir)
-        .with_context(|| format!("mkdir {}", record_dir.display()))?;
-
-    let mut promoted_cif = None;
-    for ext in ["cif", "pdb"] {
-        let src = upstream_dir.join(format!("{record_id}_model_0.{ext}"));
-        if !src.is_file() {
-            continue;
-        }
-        let dst = record_dir.join(format!("{record_id}_model_0.{ext}"));
-        std::fs::copy(&src, &dst)
-            .with_context(|| format!("copy upstream Boltz prediction {}", src.display()))?;
-        if ext == "cif" {
-            promoted_cif = Some(dst);
-        }
-    }
-    if promoted_cif.is_some() {
-        let note = record_dir.join(format!("{record_id}_model_0.upstream_boltz.txt"));
-        std::fs::write(
-            &note,
-            "Final structure promoted from upstream Boltz high-fidelity prediction because native Rust diffusion did not pass QC.\n",
-        )
-        .with_context(|| format!("write {}", note.display()))?;
-    }
-    Ok(promoted_cif)
-}
-
 /// When `manifest.json` + preprocess `.npz` live next to the input YAML, run collate → `predict_step` → structure writer.
 fn try_predict_from_preprocess(
     input_path: &Path,
@@ -513,6 +443,7 @@ fn try_predict_from_preprocess(
     device_requested: Option<&str>,
     confidence_ranking_enabled: bool,
     write_full_pae: bool,
+    max_msa_seqs: usize,
 ) -> Result<Option<PredictBridgeSuccess>> {
     let preprocess_dir = match canonical_yaml_parent(input_path) {
         Ok(p) => p,
@@ -527,20 +458,23 @@ fn try_predict_from_preprocess(
     }
 
     let manifest = parse_manifest_path(&manifest_path)?;
+    let bound_id = boltr_io::verified_bundle_record_id_with_msa_limit(
+        input_path,
+        &preprocess_dir,
+        Some(max_msa_seqs),
+    )?;
     let record = manifest
         .records
-        .first()
-        .context("manifest.json has no records")?;
+        .iter()
+        .find(|record| record.id == bound_id)
+        .context("manifest.json has no matching input record")?;
     let has_yaml_templates = record
         .templates
         .as_ref()
         .map(|templates| !templates.is_empty())
         .unwrap_or(false);
     if has_yaml_templates && !model.use_templates() {
-        tracing::warn!(
-            record_id = %record.id,
-            "manifest has templates but checkpoint use_templates=false; template pair bias will not be applied"
-        );
+        bail!("input requests templates but checkpoint use_templates=false");
     } else if has_yaml_templates {
         tracing::info!(
             record_id = %record.id,
@@ -583,7 +517,7 @@ fn try_predict_from_preprocess(
         &preprocess_dir,
         &preprocess_dir,
         constraints_pb.as_deref(),
-        None,
+        Some(&preprocess_dir),
         extra_mols_pb.as_deref(),
         false,
     )
@@ -594,11 +528,18 @@ fn try_predict_from_preprocess(
         )
     })?;
 
+    boltr_io::validate_inference_chemistry(&inference_input)?;
+    boltr_io::validate_inference_templates(&inference_input)?;
+    if inference_input.residue_constraints.is_some() {
+        bail!("native residue-constraint gradients are not implemented; use upstream Boltz");
+    }
+
     let template_dim = 4_usize;
-    let fb = trunk_smoke_feature_batch_from_inference_input_with_ensemble(
+    let fb = boltr_io::inference_feature_batch_with_msa_limit(
         &inference_input,
         template_dim,
         ensemble_mode,
+        max_msa_seqs,
     );
     let coll = collate_inference_batches(std::slice::from_ref(&fb), 0.0, 0, 0)
         .map_err(|e| anyhow::anyhow!("collate_inference_batches: {e}"))?;
@@ -623,11 +564,10 @@ fn try_predict_from_preprocess(
                     && is_likely_cuda_oom(&msg)
                     && max_parallel != Some(1)
                 {
-                    let _ = crate::preprocess_cmd::maybe_post_boltz_empty_cache(None);
                     retried_oom = true;
                     max_parallel = Some(1);
                     tracing::warn!(
-                        "predict_step OOM; retrying once with max_parallel_samples=1 after best-effort CUDA cache flush"
+                        "predict_step OOM; retrying once with max_parallel_samples=1; failed-call tensors must have been released"
                     );
                     continue;
                 }
@@ -637,6 +577,13 @@ fn try_predict_from_preprocess(
     };
 
     let rankings = sample_rankings(&out, confidence_ranking_enabled);
+    if rankings.is_empty()
+        || rankings
+            .iter()
+            .any(|r| !r.confidence_available || r.ranking_score.is_none())
+    {
+        bail!("native prediction requires finite, shape-matched confidence scores for ranking");
+    }
     let raw_shape = out.diffusion.sample_atom_coords.size();
     let crop_to_all_atom_map = crop_map_from_feature_batch(&fb)?;
     let crop_atom_indices =
@@ -735,43 +682,45 @@ fn try_predict_from_preprocess(
     std::fs::write(&debug_path, serde_json::to_vec_pretty(&debug_json)?)
         .with_context(|| format!("write {}", debug_path.display()))?;
 
-    let (ranking, selected_structure, source_note) = if let Some(selected) = selected {
-        (
-            selected.0,
-            selected.1,
-            "Structure written from native Rust diffusion after QC passed.".to_string(),
-        )
-    } else {
-        if promote_upstream_boltz_prediction(&preprocess_dir, out_dir, &record_id)?.is_some() {
-            let ranking = select_best_sample(&out, confidence_ranking_enabled);
-            maybe_write_full_pae_npz(out_dir, &record_id, &out, &ranking, write_full_pae)?;
-            copy_msa_a3m_to_output(&preprocess_dir, out_dir)
-                .context("copy MSA .a3m into output dir")?;
-            tracing::warn!(
-                record_id = %record_id,
-                "native Rust diffusion failed QC; promoted upstream Boltz high-fidelity prediction"
-            );
-            return Ok(Some(PredictBridgeSuccess {
-                record_id,
-                ranking,
-                source_note: "Structure promoted from upstream Boltz high-fidelity prediction because native Rust diffusion did not pass QC.".to_string(),
-            }));
+    let (ranking, mut selected_structure) = selected
+        .context("all native samples failed geometry QC; see native_predict_debug.json (no fallback prediction was substituted)")?;
+    let source_note = "Structure written from native Rust diffusion after QC passed.".to_string();
+    if let Some(conf) = out.confidence.as_ref() {
+        let sample = ranking.selected_sample;
+        let plddt = conf
+            .plddt
+            .narrow(0, sample, 1)
+            .squeeze_dim(0)
+            .to_device(Device::Cpu);
+        let tokens = boltr_io::tokenize_boltz2_inference(&inference_input).tokens;
+        if plddt.numel() != tokens.len() {
+            bail!("token confidence shape does not match exported structure");
         }
-        let fallback = select_best_sample(&out, confidence_ranking_enabled);
-        let xyz = diffusion_sample_coords_to_xyz_vec(
-            &out.diffusion.sample_atom_coords,
-            fallback.selected_sample,
-        )
-        .map_err(|e| anyhow!("diffusion coords → xyz for failed fallback sample: {e}"))?;
-        let mut candidate = inference_input.structure.clone();
-        apply_mapped_predicted_coords(&mut candidate, &xyz, &crop_atom_indices)?;
-        (
-            fallback,
-            candidate,
-            "Native Rust diffusion did not pass dry-run QC; failed artifacts are diagnostics."
-                .to_string(),
-        )
-    };
+        for (index, token) in tokens.iter().enumerate() {
+            let value = plddt.double_value(&[index as i64]);
+            if !value.is_finite() {
+                bail!("nonfinite pLDDT for exported sample");
+            }
+            for atom in &mut selected_structure.atoms
+                [token.atom_idx as usize..(token.atom_idx + token.atom_num) as usize]
+            {
+                atom.plddt = value as f32;
+            }
+        }
+        let confidence = serde_json::json!({
+            "engine": "native", "source_sample_id": sample, "confidence_score": ranking.ranking_score,
+            "complex_plddt": tensor_scalar_at(&conf.complex_plddt, sample),
+            "ptm": tensor_scalar_at(&conf.ptm, sample),
+            "iptm": tensor_scalar_at(&conf.iptm, sample),
+            "complex_iplddt": tensor_scalar_at(&conf.complex_iplddt, sample),
+            "complex_pde": tensor_scalar_at(&conf.complex_pde, sample),
+            "complex_ipde": tensor_scalar_at(&conf.complex_ipde, sample)
+        });
+        std::fs::write(
+            debug_dir.join(format!("confidence_{record_id}_model_0.json")),
+            serde_json::to_vec_pretty(&confidence)?,
+        )?;
+    }
     write_structure_file(out_dir, &record_id, 0, output_format, &selected_structure)?;
     if let Some(ref aff) = out.affinity {
         let pred = tensor_scalar_at(&aff.affinity_pred_value, 0).unwrap_or(f64::NAN);
@@ -801,132 +750,6 @@ fn try_predict_from_preprocess(
         ranking,
         source_note,
     }))
-}
-
-/// Write mmCIF/PDB from preprocess `StructureV2` only (reference/input geometry, no diffusion).
-/// Used as a fallback after [`try_predict_from_preprocess`] returns `None` or `Err` when
-/// `manifest.json` + `.npz` exist beside the YAML.
-fn try_write_preprocess_reference_structure(
-    input_path: &Path,
-    out_dir: &Path,
-    output_format: OutputFormat,
-    affinity: bool,
-    extra_mols_dir: Option<&Path>,
-    constraints_dir: Option<&Path>,
-    preprocess_auto_extras: bool,
-) -> Result<Option<String>> {
-    let preprocess_dir = match canonical_yaml_parent(input_path) {
-        Ok(p) => p,
-        Err(e) => {
-            tracing::warn!(error = %e, "preprocess reference export: could not resolve YAML dir");
-            return Ok(None);
-        }
-    };
-    let manifest_path = preprocess_dir.join("manifest.json");
-    if !manifest_path.is_file() {
-        return Ok(None);
-    }
-
-    let manifest = match parse_manifest_path(&manifest_path) {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::warn!(error = %e, "preprocess reference export: manifest parse failed");
-            return Ok(None);
-        }
-    };
-    let record = match manifest.records.first() {
-        Some(r) => r,
-        None => {
-            tracing::warn!("preprocess reference export: manifest has no records");
-            return Ok(None);
-        }
-    };
-
-    let (extra_mols_pb, constraints_pb) = resolve_preprocess_load_dirs(
-        &preprocess_dir,
-        extra_mols_dir,
-        constraints_dir,
-        preprocess_auto_extras,
-    );
-
-    // `--affinity` expects `pre_affinity_{id}.npz`; native/Boltz preprocess usually emits flat `{id}.npz`.
-    // Fall back to the flat bundle so users still get a reference .cif/.pdb when affinity layout is absent.
-    let inference_input = match load_input(
-        record,
-        &preprocess_dir,
-        &preprocess_dir,
-        constraints_pb.as_deref(),
-        None,
-        extra_mols_pb.as_deref(),
-        affinity,
-    ) {
-        Ok(i) => i,
-        Err(e) if affinity => {
-            let flat = preprocess_dir.join(format!("{}.npz", record.id));
-            if !flat.is_file() {
-                tracing::warn!(
-                    error = %e,
-                    dir = %preprocess_dir.display(),
-                    record_id = %record.id,
-                    "preprocess reference export: load_input failed (affinity expects pre_affinity npz; no flat structure npz for fallback)",
-                );
-                return Ok(None);
-            }
-            tracing::info!(
-                record_id = %record.id,
-                "preprocess reference export: using flat preprocess bundle (--affinity without pre_affinity npz)"
-            );
-            match load_input(
-                record,
-                &preprocess_dir,
-                &preprocess_dir,
-                constraints_pb.as_deref(),
-                None,
-                extra_mols_pb.as_deref(),
-                false,
-            ) {
-                Ok(i) => i,
-                Err(e2) => {
-                    tracing::warn!(
-                        error = %e2,
-                        dir = %preprocess_dir.display(),
-                        "preprocess reference export: load_input failed after affinity fallback"
-                    );
-                    return Ok(None);
-                }
-            }
-        }
-        Err(e) => {
-            tracing::warn!(
-                error = %e,
-                dir = %preprocess_dir.display(),
-                "preprocess reference export: load_input failed"
-            );
-            return Ok(None);
-        }
-    };
-
-    let record_id = record.id.clone();
-    write_structure_file(
-        out_dir,
-        &record_id,
-        0,
-        output_format,
-        &inference_input.structure,
-    )?;
-    if let Err(e) = copy_msa_a3m_to_output(&preprocess_dir, out_dir) {
-        tracing::warn!(
-            error = %e,
-            "preprocess reference export: could not copy MSA .a3m to output"
-        );
-    }
-
-    tracing::info!(
-        record_id = %record_id,
-        affinity,
-        "wrote preprocess reference structure (no diffusion sampling)"
-    );
-    Ok(Some(record_id))
 }
 
 // ===========================================================================
@@ -1011,13 +834,13 @@ pub fn yaml_predict_args_from_input_path(input: &Path) -> Result<Option<serde_js
 /// Merge checkpoint hparams + YAML + CLI; write `boltr_predict_args.json` into `out_dir`.
 pub fn write_resolved_predict_args(
     out_dir: &Path,
-    cache_dir: &Path,
+    h: &Boltz2Hparams,
     input: &Path,
     cli: PredictArgsCliOverrides,
 ) -> Result<Boltz2PredictArgs> {
-    let h = load_hparams_for_predict(cache_dir)?;
     let yaml = yaml_predict_args_from_input_path(input)?;
-    let resolved = resolve_predict_args(&h, yaml.as_ref(), cli);
+    let resolved = resolve_predict_args(h, yaml.as_ref(), cli);
+    resolved.validate()?;
     let path = out_dir.join("boltr_predict_args.json");
     let j = serde_json::to_string_pretty(&resolved).context("serialize Boltz2PredictArgs")?;
     std::fs::write(&path, j).with_context(|| format!("write {}", path.display()))?;
@@ -1064,50 +887,9 @@ fn resolve_conf_checkpoint(checkpoint: Option<&Path>, cache: &Path) -> Result<Pa
     );
 }
 
-/// Resolve the affinity checkpoint path (optional).
-fn resolve_affinity_checkpoint(
-    affinity_checkpoint: Option<&Path>,
-    cache: &Path,
-) -> Option<PathBuf> {
-    if let Some(p) = affinity_checkpoint {
-        if p.is_file() {
-            return Some(p.to_path_buf());
-        }
-        tracing::warn!("--affinity-checkpoint path does not exist: {}", p.display());
-        return None;
-    }
-    let sf = cache.join("boltz2_aff.safetensors");
-    if sf.is_file() {
-        return Some(sf);
-    }
-    tracing::debug!("no affinity checkpoint found");
-    None
-}
-
 // ===========================================================================
 // Output writers
 // ===========================================================================
-
-/// Write all prediction outputs for a single record.
-///
-/// Output layout matches Boltz `predictions/{record_id}/`:
-/// - `{record_id}_model_{rank}.{cif|pdb}` — structure sorted by confidence
-/// - `confidence_{record_id}_model_{rank}.json`
-/// - `affinity_{record_id}.json` (when affinity predicted)
-/// - `pae_{record_id}_model_{rank}.npz`, `pde_*`, `plddt_*`
-fn write_prediction_outputs(
-    out_dir: &Path,
-    record_id: &str,
-    _output_format: OutputFormat,
-    _write_full_pae: bool,
-    _write_full_pde: bool,
-) -> Result<()> {
-    let record_dir = out_dir.join(record_id);
-    std::fs::create_dir_all(&record_dir)
-        .with_context(|| format!("mkdir {}", record_dir.display()))?;
-    tracing::info!(dir = %record_dir.display(), "created output directory for record");
-    Ok(())
-}
 
 fn warn_if_all_present_coords_zero(structure: &boltr_io::StructureV2Tables, context: &'static str) {
     if structure.present_atoms_all_coords_near_zero(1e-12) {
@@ -1145,7 +927,8 @@ fn write_structure_pair(
     };
     let pdb = record_dir.join(format!("{stem}.pdb"));
     let cif = record_dir.join(format!("{stem}.cif"));
-    let pdb_bytes = boltr_io::structure_v2_to_pdb(structure, None);
+    let atom_plddt: Vec<_> = structure.atoms.iter().map(|atom| atom.plddt).collect();
+    let pdb_bytes = boltr_io::structure_v2_to_pdb(structure, Some(&atom_plddt));
     let cif_bytes = boltr_io::structure_v2_to_mmcif(structure);
     std::fs::write(&pdb, &pdb_bytes).with_context(|| format!("write {}", pdb.display()))?;
     std::fs::write(&cif, &cif_bytes).with_context(|| format!("write {}", cif.display()))?;
@@ -1251,6 +1034,35 @@ mod qc_export_tests {
     use super::*;
     use boltr_io::boltz_const::{chain_type_id, token_id};
     use boltr_io::{AtomV2Row, ChainRow, EnsembleRow, ResidueRow, StructureV2Tables};
+
+    #[test]
+    fn monomer_and_complex_scores_match_reference() {
+        let plddt = Tensor::from_slice(&[0.6_f32, 0.9]);
+        let ptm = Tensor::from_slice(&[0.9_f32, 0.5]);
+        let zero = Tensor::zeros(&[2], (Kind::Float, Device::Cpu));
+        let monomer = reference_confidence_scores(&plddt, &zero, &ptm, 2).unwrap();
+        assert!(monomer.allclose(&Tensor::from_slice(&[0.66_f32, 0.82]), 1e-5, 1e-6, false));
+        let iptm = Tensor::from_slice(&[0.7_f32, 0.8]);
+        let complex = reference_confidence_scores(&plddt, &iptm, &ptm, 2).unwrap();
+        assert!(complex.allclose(&Tensor::from_slice(&[0.62_f32, 0.88]), 1e-5, 1e-6, false));
+        assert!(reference_confidence_scores(&plddt, &iptm, &ptm, 3).is_none());
+    }
+
+    #[test]
+    fn structure_writers_preserve_zero_and_fractional_confidence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut structure = two_ala_structure();
+        for atom in &mut structure.atoms {
+            atom.plddt = 0.73;
+        }
+        structure.atoms[0].plddt = 0.0;
+        let (pdb, cif) = write_structure_pair(tmp.path(), "confidence", None, &structure).unwrap();
+        let pdb = std::fs::read_to_string(pdb).unwrap();
+        let atoms: Vec<_> = pdb.lines().filter(|l| l.starts_with("ATOM")).collect();
+        assert_eq!(atoms[0][60..66].trim(), "0.00");
+        assert_eq!(atoms[1][60..66].trim(), "73.00");
+        assert!(std::fs::read_to_string(cif).unwrap().contains("73.00"));
+    }
 
     fn two_ala_structure() -> StructureV2Tables {
         let protein = chain_type_id("PROTEIN").expect("PROTEIN") as i8;
@@ -1456,15 +1268,6 @@ mod qc_export_tests {
         let passing_report = qc_dry_run_report(&passing, "prediction_model_0.cif".to_string());
         assert!(passing_report.passed);
     }
-
-    #[test]
-    fn native_confidence_requested_for_multi_sample_ranking() {
-        assert!(!native_confidence_requested(false, false, false, 1));
-        assert!(native_confidence_requested(false, false, false, 2));
-        assert!(native_confidence_requested(true, false, false, 1));
-        assert!(native_confidence_requested(false, true, false, 1));
-        assert!(native_confidence_requested(false, false, true, 1));
-    }
 }
 
 // ===========================================================================
@@ -1658,13 +1461,13 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         overrides,
         step_scale,
         output_format,
-        max_msa_seqs: _,
+        max_msa_seqs,
         num_samples: _,
         checkpoint,
-        affinity_checkpoint,
-        affinity_mw_correction,
-        sampling_steps_affinity,
-        diffusion_samples_affinity,
+        affinity_checkpoint: _,
+        affinity_mw_correction: _,
+        sampling_steps_affinity: _,
+        diffusion_samples_affinity: _,
         preprocessing_threads: _,
         override_flag: _,
         write_full_pae,
@@ -1675,11 +1478,45 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         preprocess_auto_extras,
         ensemble_mode,
         device_requested,
-        parsed: _,
+        parsed,
     } = args;
 
-    // 1. Resolve predict_args (CLI > YAML > checkpoint > defaults)
-    let resolved = write_resolved_predict_args(&out_dir, &cache, &input_path, overrides);
+    // Production architecture is bound to the exact checkpoint. Smoke mode is diagnostic.
+    let conf_path = if spike_only {
+        None
+    } else {
+        Some(resolve_conf_checkpoint(checkpoint.as_deref(), &cache)?)
+    };
+    let hparams = if let Some(path) = &conf_path {
+        Boltz2Hparams::from_json_slice(&crate::checkpoint_bundle::verified_hparams_bytes(path)?)?
+    } else {
+        load_hparams_for_predict(&cache)?
+    };
+    if !step_scale.is_finite() || step_scale <= 0.0 {
+        bail!("step_scale must be finite and positive");
+    }
+    if affinity && !spike_only {
+        bail!("native affinity is not production-validated: separate checkpoint state and ensemble/sample provenance are required; use the pinned upstream Boltz engine for affinity");
+    }
+    if !spike_only
+        && (use_potentials
+            || parsed.constraints.as_ref().is_some_and(|v| !v.is_empty())
+            || parsed.templates.iter().flatten().any(|t| t.force))
+    {
+        bail!("native constraint/potential gradients are not fully implemented; use upstream Boltz for constrained predictions");
+    }
+    if !spike_only && hparams.confidence_prediction != Some(true) {
+        bail!("native production prediction requires a confidence-enabled checkpoint");
+    }
+    if write_full_pde && !spike_only {
+        bail!("full PDE export is not implemented; refusing to silently omit requested output");
+    }
+    let resolved = write_resolved_predict_args(&out_dir, &hparams, &input_path, overrides);
+    if !spike_only {
+        resolved
+            .as_ref()
+            .map_err(|e| anyhow!("resolve prediction settings: {e:#}"))?;
+    }
     match &resolved {
         Ok(args) => {
             tracing::info!(
@@ -1714,66 +1551,18 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
     }
 
     // 3. Resolve checkpoint paths
-    let conf_path = resolve_conf_checkpoint(checkpoint.as_deref(), &cache)?;
+    let conf_path = conf_path.context("production checkpoint")?;
     tracing::info!(path = %conf_path.display(), "using confidence checkpoint");
 
-    let diffusion_samples_for_run = match &resolved {
-        Ok(args) => args.diffusion_samples,
-        Err(_) => overrides.diffusion_samples.unwrap_or(1),
-    };
-    let native_confidence_enabled = native_confidence_requested(
-        env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE"),
-        write_full_pae,
-        write_full_pde,
-        diffusion_samples_for_run,
-    );
-    if (write_full_pae || write_full_pde) && !env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE") {
-        tracing::info!(
-            write_full_pae,
-            write_full_pde,
-            "enabling native confidence module for full PAE/PDE export"
-        );
-    }
-    if diffusion_samples_for_run > 1
-        && !env_flag_true("BOLTR_ENABLE_NATIVE_CONFIDENCE")
-        && !write_full_pae
-        && !write_full_pde
-    {
-        tracing::info!(
-            diffusion_samples = diffusion_samples_for_run,
-            "enabling native confidence module to rank multiple diffusion samples"
-        );
-    }
-    let native_affinity_enabled = env_flag_true("BOLTR_ENABLE_NATIVE_AFFINITY");
-    if affinity && !native_affinity_enabled {
-        tracing::warn!(
-            "--affinity requested, but native affinity scoring is disabled by default to preserve GPU memory; set BOLTR_ENABLE_NATIVE_AFFINITY=1 to opt in"
-        );
-    }
-
-    let aff_path = if affinity && native_affinity_enabled {
-        resolve_affinity_checkpoint(affinity_checkpoint.as_deref(), &cache)
-    } else {
-        None
-    };
-    if aff_path.is_some() {
-        tracing::info!(path = %aff_path.as_ref().unwrap().display(), "using affinity checkpoint");
-    }
-    if affinity && native_affinity_enabled && aff_path.is_none() {
-        bail!(
-            "--affinity requested but no affinity safetensors checkpoint was found (set --affinity-checkpoint or place boltz2_aff.safetensors in the cache)"
-        );
-    }
     // 4. Load hyperparameters and build model on target device
-    let hparams = load_hparams_for_predict(&cache)?;
     let token_s = hparams.resolved_token_s();
     let token_z = hparams.resolved_token_z();
-    let num_blocks = hparams.resolved_num_pairformer_blocks().unwrap_or(4);
+    let num_blocks = hparams
+        .resolved_num_pairformer_blocks()
+        .context("checkpoint hparams missing pairformer block count")?;
 
     let device = boltr_backend_tch::parse_device_spec(&device)?;
     let diff_args = Boltz2DiffusionArgs::from_boltz2_hparams(&hparams);
-    let mut diff_config = AtomDiffusionConfig::from_boltz2_hparams(&hparams);
-    diff_config.step_scale = step_scale;
     tracing::info!(
         token_s,
         token_z,
@@ -1788,147 +1577,25 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         "building Boltz2Model from hparams"
     );
 
-    let affinity_config = if affinity && native_affinity_enabled {
-        Some(AffinityModuleConfig::from_affinity_model_args(
-            hparams.affinity_model_args.as_ref(),
-            token_s,
-        ))
-    } else {
-        None
-    };
-    let affinity_mw_correction_enabled = affinity
-        && native_affinity_enabled
-        && (affinity_mw_correction || hparams.affinity_mw_correction.unwrap_or(false));
-    let confidence_config = if hparams.confidence_prediction == Some(true)
-        && native_confidence_enabled
-    {
-        let token_level = hparams
-            .other
-            .get("token_level_confidence")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
-        Some(ConfidenceModuleConfig::from_confidence_model_args(
-            hparams.confidence_model_args.as_ref(),
-            token_level,
-        ))
-    } else {
-        if hparams.confidence_prediction == Some(true) {
-            tracing::warn!(
-                "native confidence scoring is disabled by default to preserve GPU memory; set BOLTR_ENABLE_NATIVE_CONFIDENCE=1, --write-full-pae/--write-full-pde, or --diffusion-samples > 1 to rank multiple samples"
-            );
-        }
-        None
-    };
-
-    let mut model = Boltz2Model::with_all_options(
-        device,
-        token_s,
-        token_z,
-        Some(num_blocks),
-        hparams.resolved_bond_type_feature(),
-        diff_args,
-        diff_config,
-        confidence_config,
-        affinity_config,
-        affinity_mw_correction_enabled,
+    let architecture = boltr_backend_tch::architecture::NativeArchitecture::from_hparams(&hparams)
+        .context("unsupported or inconsistent checkpoint architecture")?;
+    std::fs::write(
+        out_dir.join("boltr_architecture.json"),
+        serde_json::to_vec_pretty(&architecture)?,
     )
-    .context("Boltz2Model::with_all_options")?;
+    .context("write resolved architecture receipt")?;
+    let mut model = Boltz2Model::from_hparams(device, &hparams, Some(step_scale))
+        .context("build validated checkpoint architecture")?;
 
-    // 5. Load weights
-    let mut confidence_ranking_enabled = model.confidence_module().is_some();
-    match model.load_partial_from_safetensors(&conf_path) {
-        Ok(missing) => {
-            if missing.iter().any(|k| k.starts_with("confidence_module.")) {
-                let missing_confidence_count = missing
-                    .iter()
-                    .filter(|k| k.starts_with("confidence_module."))
-                    .count();
-                let sample = missing
-                    .iter()
-                    .filter(|k| k.starts_with("confidence_module."))
-                    .take(10)
-                    .cloned()
-                    .collect::<Vec<_>>();
-                tracing::warn!(
-                    missing_confidence_count,
-                    sample = ?sample,
-                    "confidence weights are incomplete for this graph; disabling confidence outputs/ranking and continuing structure prediction"
-                );
-                model.disable_confidence_module();
-                confidence_ranking_enabled = false;
-            }
-            tracing::info!(
-                model_params = model.var_store().len(),
-                missing_keys = missing.len(),
-                "loaded checkpoint weights"
-            );
-            if !missing.is_empty() {
-                tracing::warn!(
-                    n = missing.len(),
-                    sample = ?missing.iter().take(10).collect::<Vec<_>>(),
-                    "some model parameters left at default init (checkpoint incomplete for this graph)"
-                );
-            }
-        }
-        Err(e) => {
-            confidence_ranking_enabled = false;
-            tracing::warn!(error = %e, "partial load failed; trying s_init only");
-            if let Err(e2) = model.load_s_init_from_safetensors(&conf_path) {
-                tracing::warn!(error = %e2, "s_init load also failed");
-            }
-        }
-    }
-    if let Some(ref path) = aff_path {
-        match model.load_partial_from_safetensors(path) {
-            Ok(missing) => {
-                if missing.iter().any(|k| k.starts_with("affinity_module.")) {
-                    let missing_affinity_count = missing
-                        .iter()
-                        .filter(|k| k.starts_with("affinity_module."))
-                        .count();
-                    let sample = missing
-                        .iter()
-                        .filter(|k| k.starts_with("affinity_module."))
-                        .take(10)
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    tracing::warn!(
-                        missing_affinity_count,
-                        sample = ?sample,
-                        "affinity weights are incomplete; disabling affinity outputs and continuing structure prediction"
-                    );
-                    model.disable_affinity_module();
-                }
-                tracing::info!(
-                    model_params = model.var_store().len(),
-                    missing_keys = missing.len(),
-                    "loaded affinity checkpoint weights"
-                );
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "affinity checkpoint partial load failed");
-            }
-        }
-    }
+    // Every enabled parameter must load. Never substitute random/partial weights.
+    model
+        .load_from_safetensors_strict(&conf_path, true)
+        .context("checkpoint is incomplete or incompatible with the inference graph")?;
+    let confidence_ranking_enabled = model.confidence_module().is_some();
 
-    if write_full_pae && model.confidence_module().is_none() {
-        bail!(
-            "--write-full-pae requires the confidence module (checkpoint must include confidence_module weights; set BOLTR_ENABLE_NATIVE_CONFIDENCE=1 if disabled)"
-        );
-    }
-
-    let mut pargs = match &resolved {
-        Ok(a) => *a,
-        Err(_) => Boltz2PredictArgs::default(),
-    };
-    if affinity {
-        if let Some(n) = sampling_steps_affinity {
-            pargs.sampling_steps = Some(n);
-        }
-        if let Some(n) = diffusion_samples_affinity {
-            pargs.diffusion_samples = n;
-        }
-    }
+    let pargs = *resolved
+        .as_ref()
+        .map_err(|e| anyhow!("resolve prediction settings: {e:#}"))?;
 
     let predict_result = try_predict_from_preprocess(
         &input_path,
@@ -1945,108 +1612,32 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         device_requested.as_deref(),
         confidence_ranking_enabled,
         write_full_pae,
+        max_msa_seqs,
     );
 
-    match &predict_result {
-        Ok(Some(success)) => {
-            let record_dir = out_dir.join(success.record_id.as_str());
-            let marker = record_dir.join("boltr_predict_complete.txt");
-            let predict_args = resolved.as_ref().ok();
-            let info = serde_json::json!({
-                "record_id": &success.record_id,
-                "status": "predict_step_complete",
-                "affinity": affinity,
-                "use_potentials": use_potentials,
-                "quality_preset": quality_preset,
-                "predict_args": predict_args,
-                "output_format": output_format.to_string(),
-                "selected_sample": success.ranking.selected_sample,
-                "ranking_metric": &success.ranking.ranking_metric,
-                "ranking_score": success.ranking.ranking_score,
-                "confidence_available": success.ranking.confidence_available,
-                "affinity_mw_correction": affinity_mw_correction,
-                "note": &success.source_note
-            });
-            let j = serde_json::to_string_pretty(&info)?;
-            tokio::fs::write(&marker, j).await?;
-            tracing::info!(path = %marker.display(), "predict pipeline complete (native preprocess bridge)");
-            return Ok(());
-        }
-        Ok(None) => {}
-        Err(e) => {
-            tracing::warn!(
-                error = %e,
-                "preprocess predict_step bridge failed; trying preprocess reference export fallback"
-            );
-            if e.to_string().contains("preprocess bundle incomplete") {
-                bail!("preprocess predict_step bridge requires a complete flat bundle: {e}");
-            }
-        }
-    }
-
-    if let Ok(Some(rid)) = try_write_preprocess_reference_structure(
-        &input_path,
-        &out_dir,
-        output_format,
-        affinity,
-        extra_mols_dir.as_deref(),
-        constraints_dir.as_deref(),
-        preprocess_auto_extras,
-    ) {
-        let record_dir = out_dir.join(&rid);
-        let marker = record_dir.join("boltr_predict_complete.txt");
-        let predict_args = resolved.as_ref().ok();
-        let info = serde_json::json!({
-            "record_id": rid,
-            "status": "preprocess_reference_structure",
-            "affinity": affinity,
-            "use_potentials": use_potentials,
-            "quality_preset": quality_preset,
-            "predict_args": predict_args,
-            "output_format": output_format.to_string(),
-            "note": "Structure exported from preprocess bundle (reference/input coordinates). Not a diffusion sample."
-        });
-        let j = serde_json::to_string_pretty(&info)?;
-        tokio::fs::write(&marker, j).await?;
-        tracing::info!(path = %marker.display(), "predict pipeline complete (preprocess reference structure fallback)");
-        return Ok(());
-    }
-
-    // 6. Placeholder path when no manifest/preprocess next to the input YAML
-    let record_id = input_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("prediction")
-        .to_string();
-    tracing::info!(record_id = %record_id, "processing record (no preprocess bridge)");
-
-    let record_dir = out_dir.join(&record_id);
-    std::fs::create_dir_all(&record_dir)
-        .with_context(|| format!("mkdir {}", record_dir.display()))?;
-
-    write_prediction_outputs(
-        &out_dir,
-        &record_id,
-        output_format,
-        write_full_pae,
-        write_full_pde,
-    )?;
-
+    let success = predict_result?.context("native prediction produced no structure: a complete input-bound preprocess bundle is required")?;
+    let record_dir = out_dir.join(&success.record_id);
     let marker = record_dir.join("boltr_predict_complete.txt");
-    let predict_args = resolved.as_ref().ok();
     let info = serde_json::json!({
-        "record_id": record_id,
-        "status": "pipeline_complete",
+        "record_id": &success.record_id,
+        "status": "predict_step_complete",
+        "engine": "native",
+        "structure_source": "native_diffusion",
+        "confidence_coordinate_source": "native_diffusion_before_optional_qc_relaxation",
         "affinity": affinity,
         "use_potentials": use_potentials,
         "quality_preset": quality_preset,
-        "predict_args": predict_args,
+        "predict_args": pargs,
+        "step_scale": step_scale,
+        "checkpoint_sha256": boltr_io::sha256_file(&conf_path)?,
         "output_format": output_format.to_string(),
-        "note": "No structure file: missing `manifest.json` + preprocess `.npz` next to the input YAML (enable `--preprocess auto|native|boltz`), or load_input failed, or predict_step failed with no reference fallback. See `boltr_predict_complete.txt` under a successful run: `predict_step_complete` vs `preprocess_reference_structure`."
+        "selected_sample": success.ranking.selected_sample,
+        "ranking_metric": &success.ranking.ranking_metric,
+        "ranking_score": success.ranking.ranking_score,
+        "confidence_available": success.ranking.confidence_available,
+        "note": &success.source_note
     });
-    let j = serde_json::to_string_pretty(&info)?;
-    tokio::fs::write(&marker, j).await?;
-    tracing::info!(path = %marker.display(), "predict pipeline complete");
-
+    tokio::fs::write(&marker, serde_json::to_string_pretty(&info)?).await?;
+    tracing::info!(path = %marker.display(), "native prediction complete");
     Ok(())
 }

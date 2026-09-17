@@ -69,7 +69,7 @@ pub struct Boltz2Hparams {
     pub other: serde_json::Map<String, serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize, Default)]
 pub struct PairformerArgs {
     #[serde(default)]
     pub token_s: Option<i64>,
@@ -77,6 +77,9 @@ pub struct PairformerArgs {
     pub token_z: Option<i64>,
     #[serde(default)]
     pub num_blocks: Option<i64>,
+    /// Preserve options for strict architecture resolution instead of discarding them.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 fn json_as_i64(v: &serde_json::Value) -> Option<i64> {

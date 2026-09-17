@@ -269,6 +269,7 @@ pub fn write_native_preprocess_bundle(
     };
     let json = serde_json::to_string_pretty(&manifest)?;
     fs::write(out_dir.join("manifest.json"), json)?;
+    super::identity::write_bundle_identity(yaml_path, out_dir, &rid, max_msa_seqs)?;
 
     Ok(())
 }

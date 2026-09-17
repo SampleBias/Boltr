@@ -20,7 +20,9 @@ LibTorch tests: use [`cargo-tch`](cargo-tch) so `torch-sys` finds Python’s tor
 |--------|---------|
 | [`run_boltr_web.sh`](run_boltr_web.sh) | Start **`boltr-web`** with **`BOLTR`**, **`BOLTR_REPO`**, **`BOLTR_BOLTZ_COMMAND`** (after bootstrap) |
 | [`bootstrap_webui_env.sh`](bootstrap_webui_env.sh) | One-shot: dev venv (+ upstream **`boltz`** CLI by default), `boltr` + `boltr-web` with `tch`, `boltr download`, `.ckpt` → `.safetensors`, `boltr doctor` (see [`QUICKSTART.md`](../QUICKSTART.md)) |
-| [`export_checkpoint_to_safetensors.py`](export_checkpoint_to_safetensors.py) | Lightning `.ckpt` → `.safetensors` for `boltr-backend-tch` |
+| [`export_checkpoint_to_safetensors.py`](export_checkpoint_to_safetensors.py) | Trusted Lightning `.ckpt` → `.safetensors` plus hash-bound hparams/manifest; recursive config validation and prefix-collision rejection |
+| [`export_reference_chemistry.py`](export_reference_chemistry.py) | Explicitly trusted local RDKit molecule pickles → fixed-conformer CCD JSON; not a full conformer-parity implementation |
+| [`validate_prediction_foundation.sh`](validate_prediction_foundation.sh) | Offline regression checks; optional CPU LibTorch/layer-golden checks, no full model or paid compute |
 | [`export_hparams_from_ckpt.py`](export_hparams_from_ckpt.py) | Hyperparameters JSON from checkpoint |
 | [`compare_ckpt_safetensors_counts.py`](compare_ckpt_safetensors_counts.py) | Diff key counts ckpt vs safetensors (Makefile helper) |
 | [`export_pairformer_golden.py`](export_pairformer_golden.py) | PairformerLayer weights + I/O golden |
@@ -47,6 +49,7 @@ LibTorch tests: use [`cargo-tch`](cargo-tch) so `torch-sys` finds Python’s tor
 
 ## See also
 
+- [Milestone 2: strict architecture resolution and CPU checkpoint auditing](../docs/MILESTONE_2_ARCHITECTURE.md)
 - [docs/TENSOR_CONTRACT.md](../docs/TENSOR_CONTRACT.md)
 - [docs/NUMERICAL_TOLERANCES.md](../docs/NUMERICAL_TOLERANCES.md)
 - [boltr-io/tests/fixtures/README.md](../boltr-io/tests/fixtures/README.md)

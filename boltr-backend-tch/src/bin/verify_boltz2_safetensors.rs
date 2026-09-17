@@ -1,10 +1,9 @@
-//! Compare a `.safetensors` file against [`Boltz2Model`] VarStore names (missing / unused keys).
+//! Non-mutating CPU checkpoint audit: names, shapes, dtypes and verified aliases.
 //!
-//! Model shape flags must match the export (defaults: token_s=384, token_z=128, 4 pairformer blocks).
-//! Use `--strip-prefix model.` when exporting Lightning checkpoints (see `export_checkpoint_to_safetensors.py`).
-//!
-//! Exit code 1 if any VarStore key is missing from the file (same condition as
-//! [`Boltz2Model::load_from_safetensors_require_all_vars`]).
+//! Prefer `--hparams` for a strict checkpoint-configured graph. Manual dimensions
+//! are legacy smoke diagnostics, not a production architecture certificate.
+//! Exit code 1 for missing/incompatible tensors, or unexpected tensors in strict mode.
+//! This diagnostic does not verify the export manifest; production prediction does.
 
 use std::path::PathBuf;
 
@@ -18,6 +17,8 @@ fn usage() -> ! {
 Usage: verify_boltz2_safetensors [OPTIONS] <PATH.safetensors>
 
 Options:
+  --hparams PATH       construct the validated graph from this hparams JSON (strict audit)
+  --json               print machine-readable audit to stdout
   --token-s N           sequence width (default 384)
   --token-z N           pair width (default 128)
   --blocks N            pairformer depth (default 4)
@@ -37,12 +38,30 @@ fn main() {
     let mut bond_type = false;
     let mut partition = false;
     let mut reject_unused = false;
+    let mut hparams: Option<PathBuf> = None;
+    let mut json = false;
+    let mut manual_graph = false;
     let mut path: Option<PathBuf> = None;
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < args.len() {
+        if matches!(
+            args[i].as_str(),
+            "--token-s" | "--token-z" | "--blocks" | "--bond-type-feature"
+        ) {
+            manual_graph = true;
+        }
         match args[i].as_str() {
+            "--hparams" => {
+                i += 1;
+                hparams = Some(PathBuf::from(args.get(i).unwrap_or_else(|| usage())));
+                i += 1;
+            }
+            "--json" => {
+                json = true;
+                i += 1;
+            }
             "--token-s" => {
                 i += 1;
                 token_s = args
@@ -100,26 +119,41 @@ fn main() {
         std::process::exit(2);
     }
 
-    let model = if bond_type {
+    let model = if let Some(hp) = hparams {
+        if manual_graph {
+            eprintln!("--hparams cannot be combined with manual graph overrides");
+            std::process::exit(2);
+        }
+        reject_unused = true;
+        eprintln!("Explicit hparams audit: this diagnostic does not verify export manifest hashes. Production boltr predict does.");
+        let result = std::fs::read(&hp)
+            .map_err(anyhow::Error::from)
+            .and_then(|b| Boltz2Model::from_hparams_json(Device::Cpu, &b));
+        match result {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("{e:#}");
+                std::process::exit(1);
+            }
+        }
+    } else if bond_type {
         Boltz2Model::with_options_bonds(Device::Cpu, token_s, token_z, blocks, true)
     } else {
         Boltz2Model::with_options(Device::Cpu, token_s, token_z, blocks)
     };
 
-    let missing = match model.var_store_keys_missing_in_safetensors(path.as_path()) {
-        Ok(m) => m,
+    let report = match boltr_backend_tch::checkpoint::audit_safetensors(&path, model.var_store()) {
+        Ok(r) => r,
         Err(e) => {
             eprintln!("{e:#}");
             std::process::exit(1);
         }
     };
-    let extra = match model.safetensors_keys_unused_by_model(path.as_path()) {
-        Ok(e) => e,
-        Err(e) => {
-            eprintln!("{e:#}");
-            std::process::exit(1);
-        }
-    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report).unwrap());
+    }
+    let missing = &report.missing;
+    let extra = &report.unexpected;
 
     if partition {
         let names = match boltr_backend_tch::list_safetensor_names(path.as_path()) {
@@ -158,20 +192,9 @@ fn main() {
         eprintln!("  ... and {} more", extra.len() - 20);
     }
 
-    if !missing.is_empty() {
-        eprintln!(
-            "\nFAIL: {} VarStore keys absent from {}; fix Path segments / export --strip-prefix (see DEVELOPMENT.md).",
-            missing.len(),
-            path.display()
-        );
+    if let Err(e) = report.ensure_compatible(reject_unused) {
+        eprintln!("FAIL: {e:#}");
         std::process::exit(1);
     }
-    if reject_unused && !extra.is_empty() {
-        eprintln!(
-            "\nFAIL: {} safetensors keys are not used by this VarStore (see --reject-unused-file-keys / Boltz2Model::load_from_safetensors_strict).",
-            extra.len()
-        );
-        std::process::exit(1);
-    }
-    eprintln!("OK: every VarStore key is present in the file.");
+    eprintln!("OK: checkpoint names, shapes and dtypes match; {} aliases verified. This is not numerical or scientific parity.", report.verified_aliases.len());
 }

@@ -153,9 +153,8 @@ pub fn resolve_force_boltz_cpu(cli_flag: bool) -> bool {
             .unwrap_or(false)
 }
 
-/// After Boltz preprocess, run `torch.cuda.empty_cache()` when LibTorch uses CUDA.
-/// Defaults to **on** for GPU predict (`predict_cuda`); set `BOLTR_PREPROCESS_POST_BOLTZ_EMPTY_CACHE=0` to disable.
-/// `--preprocess-post-boltz-empty-cache` still forces on (redundant when default is on).
+/// Detect explicit use of the deprecated post-Boltz cache-clear option so we can warn.
+/// Disabled by default; no subprocess is started even when requested.
 pub fn resolve_post_boltz_empty_cache(cli_flag: bool, predict_cuda: bool) -> bool {
     if !predict_cuda {
         return false;
@@ -169,7 +168,7 @@ pub fn resolve_post_boltz_empty_cache(cli_flag: bool, predict_cuda: bool) -> boo
             return true;
         }
     }
-    cli_flag || true
+    cli_flag
 }
 
 /// Number of CUDA devices visible to this process (`CUDA_VISIBLE_DEVICES` token count, or LibTorch count when unset).
@@ -318,111 +317,9 @@ pub fn bolt_preprocess_args_for_predict(
     out
 }
 
-/// `python` / `python3` next to a `boltz` executable (e.g. `…/venv/bin/boltz` → `…/venv/bin/python`).
-fn sibling_python_candidates(bolt_exe: &str) -> Vec<PathBuf> {
-    let p = Path::new(bolt_exe.trim());
-    if !p.is_file() {
-        return vec![];
-    }
-    let Some(parent) = p.parent() else {
-        return vec![];
-    };
-    vec![parent.join("python"), parent.join("python3")]
-}
-
-fn python_imports_torch(py: &str) -> bool {
-    Command::new(py)
-        .args(["-c", "import torch"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-fn push_unique_python(candidates: &mut Vec<String>, s: String) {
-    let t = s.trim().to_string();
-    if t.is_empty() || candidates.iter().any(|x| x == &t) {
-        return;
-    }
-    candidates.push(t);
-}
-
-/// Resolve a Python that can `import torch` for post-Boltz helpers.
-///
-/// Tries in order: `BOLTR_PYTHON`, `BOLTR_REPO/.venv/bin/python`, siblings of `BOLTR_BOLTZ_COMMAND`,
-/// siblings of `bolt_command` (from `--bolt-command`), then `python3`.
-pub fn resolve_python_for_torch_scripts(bolt_command: Option<&str>) -> Option<String> {
-    let mut candidates: Vec<String> = Vec::new();
-
-    if let Ok(p) = std::env::var("BOLTR_PYTHON") {
-        push_unique_python(&mut candidates, p);
-    }
-    if let Ok(repo) = std::env::var("BOLTR_REPO") {
-        let v = PathBuf::from(repo).join(".venv/bin/python");
-        if v.is_file() {
-            if let Some(s) = v.to_str() {
-                push_unique_python(&mut candidates, s.to_string());
-            }
-        }
-    }
-    if let Ok(b) = std::env::var("BOLTR_BOLTZ_COMMAND") {
-        for s in sibling_python_candidates(&b) {
-            if s.is_file() {
-                if let Some(ss) = s.to_str() {
-                    push_unique_python(&mut candidates, ss.to_string());
-                }
-            }
-        }
-    }
-    if let Some(bc) = bolt_command {
-        for s in sibling_python_candidates(bc) {
-            if s.is_file() {
-                if let Some(ss) = s.to_str() {
-                    push_unique_python(&mut candidates, ss.to_string());
-                }
-            }
-        }
-    }
-    push_unique_python(&mut candidates, "python3".to_string());
-
-    for py in candidates {
-        if python_imports_torch(&py) {
-            tracing::debug!(%py, "using Python for torch subprocess helpers");
-            return Some(py);
-        }
-    }
-    None
-}
-
-/// After Boltz exits, run a tiny Python stub to `torch.cuda.empty_cache()` on visible CUDA devices (single-GPU fragmentation mitigation).
-///
-/// Skips quietly when no interpreter can `import torch` (avoids `ModuleNotFoundError` noise from bare `python3`).
-/// Prefer `BOLTR_PYTHON`, or a venv next to the `boltz` executable (`--bolt-command` / `BOLTR_BOLTZ_COMMAND`).
-pub fn maybe_post_boltz_empty_cache(bolt_command: Option<&str>) -> Result<()> {
-    let Some(py) = resolve_python_for_torch_scripts(bolt_command) else {
-        tracing::info!(
-            "post-Boltz empty_cache skipped: no Python with PyTorch found (set BOLTR_PYTHON to a venv that has torch, or use a full path to boltz so we can use the same venv's python)"
-        );
-        return Ok(());
-    };
-    let status = Command::new(&py)
-        .args([
-            "-c",
-            "import torch; \
-             torch.cuda.empty_cache() if torch.cuda.is_available() else None",
-        ])
-        .status()
-        .with_context(|| format!("spawn {py} for post-Boltz empty_cache"))?;
-    if !status.success() {
-        tracing::warn!(
-            ?status,
-            py = %py,
-            "post-Boltz torch.cuda.empty_cache() subprocess exited non-zero (continuing)"
-        );
-    } else {
-        tracing::info!(%py, "post-Boltz: torch.cuda.empty_cache() ok");
-    }
+/// Compatibility no-op: a fresh process cannot clear another process's CUDA allocator.
+pub fn maybe_post_boltz_empty_cache(_bolt_command: Option<&str>) -> Result<()> {
+    tracing::warn!("post-Boltz empty_cache is deprecated and ignored: a new Python process cannot release the native worker's allocator; Boltz process exit already releases its allocations");
     Ok(())
 }
 
@@ -510,8 +407,16 @@ pub fn run_boltz_preprocess(
                 .unwrap_or(0)
         ))
     });
-    if staging.exists() {
-        fs::remove_dir_all(&staging).ok();
+    if use_symlink && !keep_staging {
+        bail!(
+            "--preprocess-symlink requires --preprocess-keep-staging so bundle links remain valid"
+        );
+    }
+    if staging.exists() && fs::read_dir(&staging)?.next().is_some() {
+        bail!(
+            "preprocess staging directory is not empty: {}; choose a new directory",
+            staging.display()
+        );
     }
     fs::create_dir_all(&staging)?;
 
@@ -578,6 +483,8 @@ pub fn run_boltz_preprocess(
         .context("copy preprocess bundle")?;
     let copied_predictions = copy_upstream_prediction_structures(&staging, &dest_dir)
         .context("copy upstream Boltz prediction structures")?;
+    boltr_io::write_bundle_identity(&yaml_path, &dest_dir, yaml_stem, None)
+        .context("bind upstream preprocess bundle to input")?;
 
     info!(
         dest = %dest_dir.display(),
@@ -595,18 +502,6 @@ pub fn run_boltz_preprocess(
 #[cfg(test)]
 mod tests {
     use super::{bolt_preprocess_args_for_predict, resolve_post_boltz_empty_cache};
-    use std::path::Path;
-
-    #[test]
-    fn sibling_python_candidates_beside_boltz() {
-        let tmp = tempfile::tempdir().unwrap();
-        let boltz = tmp.path().join("boltz");
-        std::fs::write(&boltz, b"x").unwrap();
-        let c = super::sibling_python_candidates(boltz.to_str().unwrap());
-        assert_eq!(c.len(), 2);
-        assert_eq!(c[0], Path::new(tmp.path()).join("python"));
-        assert_eq!(c[1], Path::new(tmp.path()).join("python3"));
-    }
 
     #[test]
     fn boltz_gpu_default_when_boltr_cuda_no_force() {

@@ -24,7 +24,7 @@ pub struct DoctorJson {
     pub device_auto_resolves_to: Option<String>,
 }
 
-pub fn run(json: bool) -> Result<()> {
+pub fn run(json: bool, require_device: Option<&str>) -> Result<()> {
     let out = doctor_payload();
     if json {
         println!("{}", serde_json::to_string_pretty(&out)?);
@@ -65,7 +65,18 @@ pub fn run(json: bool) -> Result<()> {
         }
     }
     if out.tch_feature && out.libtorch_runtime_ok == Some(false) {
-        std::process::exit(1);
+        anyhow::bail!("LibTorch runtime smoke failed");
+    }
+    if let Some(device) = require_device {
+        anyhow::ensure!(
+            out.tch_feature && out.libtorch_runtime_ok == Some(true),
+            "native inference backend is required but unavailable"
+        );
+        crate::device_resolve::resolve_predict_device(device)?;
+        anyhow::ensure!(
+            device == "cpu" || device == "cuda" || device.starts_with("cuda:"),
+            "--require-device expects cpu, cuda, or cuda:N"
+        );
     }
     Ok(())
 }
@@ -126,7 +137,10 @@ fn doctor_payload() -> DoctorJson {
 #[cfg(feature = "tch")]
 fn probe_libtorch() -> Result<(), String> {
     use tch::{Device, Kind, Tensor};
-    let t = Tensor::zeros(&[2, 2], (Kind::Float, Device::Cpu));
-    let _ = t.double_value(&[0, 0]);
+    let t = Tensor::f_ones(&[2, 2], (Kind::Float, Device::Cpu)).map_err(|e| e.to_string())?;
+    let product = t.f_matmul(&t).map_err(|e| e.to_string())?;
+    if product.f_double_value(&[0, 0]).map_err(|e| e.to_string())? != 2.0 {
+        return Err("CPU matmul returned incorrect data".to_string());
+    }
     Ok(())
 }

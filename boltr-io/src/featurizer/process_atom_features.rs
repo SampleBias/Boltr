@@ -295,13 +295,17 @@ impl Default for StandardAminoAcidRefData {
 }
 
 impl AtomRefDataProvider for StandardAminoAcidRefData {
-    fn get_ref_data(&self, res_name: &str, _atom_names: &[&str]) -> Option<AtomRefData> {
+    fn get_ref_data(&self, res_name: &str, atom_names: &[&str]) -> Option<AtomRefData> {
         let rd = self.data.get(res_name)?;
+        let indices = atom_names
+            .iter()
+            .map(|name| rd._atom_names.iter().position(|n| n == name))
+            .collect::<Option<Vec<_>>>()?;
         Some(AtomRefData {
-            atomic_nums: rd.atomic_nums.clone(),
-            charges: rd.charges.clone(),
-            chirality_ids: rd.chirality_ids.clone(),
-            conformer_pos: rd.conformer_pos.clone(),
+            atomic_nums: indices.iter().map(|&i| rd.atomic_nums[i]).collect(),
+            charges: indices.iter().map(|&i| rd.charges[i]).collect(),
+            chirality_ids: indices.iter().map(|&i| rd.chirality_ids[i]).collect(),
+            conformer_pos: indices.iter().map(|&i| rd.conformer_pos[i]).collect(),
         })
     }
 }
@@ -355,12 +359,12 @@ pub struct InferenceAtomRefProvider<'a> {
 
 impl AtomRefDataProvider for InferenceAtomRefProvider<'_> {
     fn get_ref_data(&self, res_name: &str, atom_names: &[&str]) -> Option<AtomRefData> {
-        if let Some(r) = self.standard.get_ref_data(res_name, atom_names) {
-            return Some(r);
+        if let Some(mol) = self.extra_mols.and_then(|extra| extra.get_loaded(res_name)) {
+            // Explicit CCD assets must override diagnostic canonical placeholders.
+            // A malformed/incomplete explicit asset must not fall back silently.
+            return atom_ref_data_from_ccd_mol(mol, atom_names);
         }
-        let extra = self.extra_mols?;
-        let mol = extra.get_loaded(res_name)?;
-        atom_ref_data_from_ccd_mol(mol, atom_names)
+        self.standard.get_ref_data(res_name, atom_names)
     }
 }
 

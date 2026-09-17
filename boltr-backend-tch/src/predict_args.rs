@@ -37,6 +37,25 @@ impl Default for Boltz2PredictArgs {
 }
 
 impl Boltz2PredictArgs {
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.recycling_steps >= 0,
+            "recycling_steps must be nonnegative"
+        );
+        anyhow::ensure!(
+            self.sampling_steps.is_none_or(|n| n >= 2),
+            "sampling_steps must be at least 2"
+        );
+        anyhow::ensure!(
+            self.diffusion_samples >= 1,
+            "diffusion_samples must be at least 1"
+        );
+        anyhow::ensure!(
+            self.max_parallel_samples.is_none_or(|n| n >= 1),
+            "max_parallel_samples must be at least 1"
+        );
+        Ok(())
+    }
     /// Quality-oriented extras on top of [`Self::default`]: extra diffusion sample + serial sampling.
     #[must_use]
     pub fn quality_preset() -> Self {
@@ -148,6 +167,32 @@ pub fn resolve_predict_args(
 mod tests {
     use super::*;
     use crate::boltz_hparams::Boltz2Hparams;
+
+    #[test]
+    fn invalid_prediction_counts_are_rejected() {
+        let default = Boltz2PredictArgs::default();
+        assert!(default.validate().is_ok());
+        for args in [
+            Boltz2PredictArgs {
+                recycling_steps: -1,
+                ..default
+            },
+            Boltz2PredictArgs {
+                sampling_steps: Some(1),
+                ..default
+            },
+            Boltz2PredictArgs {
+                diffusion_samples: 0,
+                ..default
+            },
+            Boltz2PredictArgs {
+                max_parallel_samples: Some(0),
+                ..default
+            },
+        ] {
+            assert!(args.validate().is_err());
+        }
+    }
 
     #[test]
     fn default_matches_boltz_cli_predict() {

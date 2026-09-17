@@ -93,4 +93,28 @@ fn msa_module_allclose_python_golden() {
         "MSAModule golden mismatch: max_abs_diff={} (rtol={rtol} atol={atol} scale={scale})",
         diff.double_value(&[]),
     );
+
+    // Also exercise the checkpoint-configured model route. Previously this route
+    // silently built MSA width=64/depth=4 even though the fixture requires 16/2.
+    let mut h: serde_json::Value =
+        serde_json::from_slice(include_bytes!("fixtures/hparams/nondefault_native.json")).unwrap();
+    h["token_s"] = token_s.into();
+    h["token_z"] = token_z.into();
+    h["msa_args"] = serde_json::json!({"msa_s":msa_s, "msa_blocks":msa_blocks,
+        "msa_dropout":0.0, "z_dropout":0.0, "use_paired_feature":true});
+    let mut model =
+        boltr_backend_tch::Boltz2Model::from_hparams_json(device, &serde_json::to_vec(&h).unwrap())
+            .unwrap();
+    let missing = model.load_partial_from_safetensors(&path).unwrap();
+    assert!(!missing.iter().any(|k| k.starts_with("msa_module.")));
+    let configured =
+        model
+            .trunk()
+            .msa()
+            .forward_trunk_step(&z, &s, Some(&feats), false, None, false);
+    let difference = (configured - &z_ref).abs().max().double_value(&[]);
+    assert!(
+        difference < atol + rtol * scale,
+        "hparams-constructed MSA golden mismatch: {difference}"
+    );
 }

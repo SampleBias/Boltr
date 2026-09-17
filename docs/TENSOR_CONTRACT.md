@@ -26,7 +26,12 @@ Checkpoint `hyper_parameters["predict_args"]` is a JSON object (optional). Rust 
 
 **Precedence:** CLI flags (`boltr predict`) override YAML top-level `predict_args:` (if present), which overrides checkpoint JSON, which fills gaps from defaults (`recycling_steps=3`, `sampling_steps=200`, `diffusion_samples=1`, `max_parallel_samples=None` — Boltz CLI `boltz predict`, not Python `Boltz2.forward`). See [`resolve_predict_args`](../../boltr-backend-tch/src/predict_args.rs). When resolved `recycling_steps` is `0`, `boltr predict` warns.
 
-Optional checkpoint flags: `confidence_prediction`, `affinity_prediction`, `affinity_mw_correction` (see [`Boltz2Hparams`](../../boltr-backend-tch/src/boltz_hparams.rs)); used by [`Boltz2Model::from_hparams_json`](../../boltr-backend-tch/src/boltz2/model.rs).
+Checkpoint flags include `confidence_prediction`, `affinity_prediction` and
+`affinity_mw_correction`. The validated `Boltz2Model::from_hparams_json` route now
+rejects affinity-enabled checkpoint construction until native affinity parity is
+established. See [milestone 2](MILESTONE_2_ARCHITECTURE.md) for supported architecture
+settings and strict weight-audit requirements; diagnostic constructors are not a
+production compatibility guarantee.
 
 ## Featurizer output keys
 

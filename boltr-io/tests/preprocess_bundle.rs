@@ -8,6 +8,22 @@ use boltr_io::{
 use std::fs;
 
 #[test]
+fn cache_rejects_a_larger_msa_request_than_its_preprocessing_cap() {
+    let tmp = tempfile::tempdir().unwrap();
+    let yaml = tmp.path().join("case.yaml");
+    fs::write(
+        &yaml,
+        "version: 1\nsequences:\n  - protein:\n      id: A\n      sequence: AA\n      msa: empty\n",
+    )
+    .unwrap();
+    write_native_preprocess_bundle(&yaml, tmp.path(), None, Some(2), None).unwrap();
+    for cap in [1, 2] {
+        assert!(boltr_io::preprocess_bundle_ready_with_msa_limit(&yaml, false, Some(cap)).unwrap());
+    }
+    assert!(!boltr_io::preprocess_bundle_ready_with_msa_limit(&yaml, false, Some(3)).unwrap());
+}
+
+#[test]
 fn find_manifest_prefers_boltz_results_stem() {
     let tmp = tempfile::tempdir().unwrap();
     let stem = "case1";
@@ -160,6 +176,69 @@ fn canonical_yaml_parent_matches_native_writer() {
     let parent = canonical_yaml_parent(&yaml).unwrap();
     assert_eq!(parent, tmp.path().canonicalize().unwrap());
     assert!(preprocess_bundle_ready(&yaml, false).unwrap());
+}
+
+fn native_test_bundle() -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let yaml = tmp.path().join("input.yaml");
+    fs::write(
+        &yaml,
+        "sequences:\n  - protein:\n      id: A\n      sequence: AK\n      msa: empty\n",
+    )
+    .unwrap();
+    write_native_preprocess_bundle(&yaml, tmp.path(), None, Some(16), None).unwrap();
+    (tmp, yaml)
+}
+
+#[test]
+fn bundle_identity_rejects_different_yaml_and_in_place_edits() {
+    let (tmp, yaml) = native_test_bundle();
+    assert!(preprocess_bundle_ready(&yaml, false).unwrap());
+    let other = tmp.path().join("other.yaml");
+    fs::copy(&yaml, &other).unwrap();
+    assert!(!preprocess_bundle_ready(&other, false).unwrap());
+    fs::write(
+        &yaml,
+        "sequences:\n  - protein:\n      id: A\n      sequence: WW\n      msa: empty\n",
+    )
+    .unwrap();
+    assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
+}
+
+#[test]
+fn bundle_identity_rejects_corrupt_artifacts_and_missing_receipt() {
+    let (tmp, yaml) = native_test_bundle();
+    fs::write(tmp.path().join("0.npz"), "corrupted").unwrap();
+    assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
+    write_native_preprocess_bundle(&yaml, tmp.path(), None, Some(16), None).unwrap();
+    assert!(preprocess_bundle_ready(&yaml, false).unwrap());
+    fs::remove_file(tmp.path().join(".boltr_bundle_identity.json")).unwrap();
+    assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
+}
+
+#[test]
+fn bundle_identity_hashes_referenced_msa_contents() {
+    let tmp = tempfile::tempdir().unwrap();
+    let yaml = tmp.path().join("input.yaml");
+    let msa = tmp.path().join("custom.a3m");
+    fs::write(
+        &yaml,
+        "sequences:\n  - protein:\n      id: A\n      sequence: AK\n      msa: custom.a3m\n",
+    )
+    .unwrap();
+    fs::write(&msa, ">query\nAK\n>hit\nAR\n").unwrap();
+    write_native_preprocess_bundle(&yaml, tmp.path(), None, Some(16), None).unwrap();
+    assert!(preprocess_bundle_ready(&yaml, false).unwrap());
+    fs::write(&msa, ">query\nAK\n>hit\nAW\n").unwrap();
+    assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
+}
+
+#[test]
+fn bundle_identity_rejects_new_or_changed_molecule_assets() {
+    let (tmp, yaml) = native_test_bundle();
+    fs::create_dir(tmp.path().join("mols")).unwrap();
+    fs::write(tmp.path().join("mols/LYS.json"), "{}").unwrap();
+    assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
 }
 
 #[test]

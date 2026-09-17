@@ -47,9 +47,9 @@ pub fn copy_flat_preprocess_bundle(
 
     for rec in &manifest.records {
         let id = &rec.id;
-        if let Some(structure) = structure_npz_path(manifest_parent, id) {
-            copy_or_link(&structure, &dest_dir.join(format!("{id}.npz")), use_symlink)?;
-        }
+        let structure = structure_npz_path(manifest_parent, id)
+            .with_context(|| format!("missing structure artifact for {id}"))?;
+        copy_or_link(&structure, &dest_dir.join(format!("{id}.npz")), use_symlink)?;
 
         for chain in &rec.chains {
             if !msa_id_is_active(&chain.msa_id) {
@@ -68,6 +68,8 @@ pub fn copy_flat_preprocess_bundle(
                     &dest_dir.join(format!("{fname}.npz")),
                     use_symlink,
                 )?;
+            } else {
+                bail!("missing MSA artifact {}", msa_src.display());
             }
         }
 
@@ -82,12 +84,27 @@ pub fn copy_flat_preprocess_bundle(
                 };
                 if tmpl.is_file() {
                     copy_or_link(&tmpl, &dest_dir.join(&name), use_symlink)?;
+                } else {
+                    bail!("missing requested template artifact {}", tmpl.display());
                 }
             }
         }
     }
 
     copy_msa_a3m_sidecars(manifest_parent, dest_dir, use_symlink)?;
+    for subdir in ["constraints", "residue_constraints", "mols", "extra_mols"] {
+        let src = manifest_parent.join(subdir);
+        if src.is_dir() {
+            let dst = dest_dir.join(subdir);
+            fs::create_dir_all(&dst)?;
+            for entry in fs::read_dir(src)? {
+                let entry = entry?;
+                if entry.path().is_file() {
+                    copy_or_link(&entry.path(), &dst.join(entry.file_name()), use_symlink)?;
+                }
+            }
+        }
+    }
 
     Ok(())
 }
@@ -114,13 +131,20 @@ fn copy_msa_a3m_sidecars(manifest_parent: &Path, dest_dir: &Path, use_symlink: b
 }
 
 fn copy_or_link(src: &Path, dst: &Path, symlink: bool) -> Result<()> {
-    if dst.exists() {
-        fs::remove_file(dst).ok();
+    if src == dst {
+        bail!(
+            "source and destination bundle paths are identical: {}",
+            src.display()
+        );
+    }
+    if fs::symlink_metadata(dst).is_ok() {
+        fs::remove_file(dst)
+            .with_context(|| format!("replace bundle artifact {}", dst.display()))?;
     }
     if symlink {
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink(src, dst)
+            std::os::unix::fs::symlink(src.canonicalize()?, dst)
                 .with_context(|| format!("symlink {} -> {}", src.display(), dst.display()))?;
         }
         #[cfg(not(unix))]

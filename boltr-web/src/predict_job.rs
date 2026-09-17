@@ -487,7 +487,7 @@ pub fn apply_quality_preset(opts: &mut PredictCliOptions) {
         opts.max_parallel_samples = Some(1);
     }
     if opts.step_scale.is_none() {
-        opts.step_scale = Some(1.638);
+        opts.step_scale = Some(1.5);
     }
     if opts.preprocess == PreprocessMode::Auto {
         opts.preprocess = PreprocessMode::HighFidelity;
@@ -1487,7 +1487,7 @@ mod tests {
         assert_eq!(opts.sampling_steps, Some(200));
         assert_eq!(opts.diffusion_samples, Some(2));
         assert_eq!(opts.max_parallel_samples, Some(1));
-        assert_eq!(opts.step_scale, Some(1.638));
+        assert_eq!(opts.step_scale, Some(1.5));
         assert_eq!(opts.preprocess, PreprocessMode::HighFidelity);
     }
 

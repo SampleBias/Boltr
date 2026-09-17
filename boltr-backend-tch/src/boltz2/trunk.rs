@@ -76,8 +76,25 @@ impl TrunkV2 {
     ) -> Self {
         let token_s = token_s.unwrap_or(384);
         let token_z = token_z.unwrap_or(128);
-        let num_blocks = num_blocks.unwrap_or(4);
+        let mut settings = crate::architecture::NativeArchitecture::default();
+        settings.pairformer.num_blocks = num_blocks.unwrap_or(4);
+        settings.template = template_args.map(|(template_dim, template_blocks)| {
+            crate::architecture::TemplateSettings {
+                template_dim,
+                template_blocks,
+                ..Default::default()
+            }
+        });
+        Self::with_architecture(vs, token_s, token_z, &settings, device)
+    }
 
+    pub fn with_architecture(
+        vs: &VarStore,
+        token_s: i64,
+        token_z: i64,
+        settings: &crate::architecture::NativeArchitecture,
+        device: Device,
+    ) -> Self {
         let root = vs.root();
 
         // Initialization layers (for first iteration)
@@ -147,13 +164,13 @@ impl TrunkV2 {
             root.sub("pairformer_module"),
             token_s,
             token_z,
-            num_blocks,
-            None,       // num_heads (default 16)
-            None,       // dropout (default 0.25)
-            None,       // pairwise_head_width (default 32)
-            None,       // pairwise_num_heads (default 4)
-            None,       // post_layer_norm (default false)
-            None,       // activation_checkpointing (default false)
+            settings.pairformer.num_blocks,
+            Some(settings.pairformer.num_heads),
+            Some(settings.pairformer.dropout),
+            Some(settings.pairformer.pairwise_head_width),
+            Some(settings.pairformer.pairwise_num_heads),
+            Some(settings.pairformer.post_layer_norm),
+            Some(settings.pairformer.activation_checkpointing),
             Some(true), // v2 (use Boltz2 variant)
             device,
         );
@@ -162,30 +179,30 @@ impl TrunkV2 {
             root.sub("msa_module"),
             token_s,
             token_z,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+            Some(settings.msa.msa_s),
+            Some(settings.msa.msa_blocks),
+            Some(settings.msa.msa_dropout),
+            Some(settings.msa.z_dropout),
+            Some(settings.msa.use_paired_feature),
+            Some(settings.msa.pairwise_head_width),
+            Some(settings.msa.pairwise_num_heads),
             device,
         );
 
-        let template = template_args.map(|(template_dim, template_blocks)| {
+        let template = settings.template.as_ref().map(|t| {
             TemplateV2Module::new(
                 root.sub("template_module"),
                 token_z,
-                template_dim,
-                template_blocks,
-                None, // dropout
-                None, // pairwise_head_width
-                None, // pairwise_num_heads
-                None, // post_layer_norm
-                None, // activation_checkpointing
-                None, // min_dist
-                None, // max_dist
-                None, // num_bins
+                t.template_dim,
+                t.template_blocks,
+                Some(t.dropout),
+                Some(t.pairwise_head_width),
+                Some(t.pairwise_num_heads),
+                Some(t.post_layer_norm),
+                Some(t.activation_checkpointing),
+                Some(t.min_dist),
+                Some(t.max_dist),
+                Some(t.num_bins),
                 device,
             )
         });
@@ -313,52 +330,23 @@ impl TrunkV2 {
         msa_feats: Option<&MsaFeatures<'_>>,
         template_feats: Option<&TemplateFeatures<'_>>,
     ) -> anyhow::Result<(Tensor, Tensor)> {
-        let recycling_steps = recycling_steps.unwrap_or(0);
-        let batch_size = s_inputs.size()[0];
-        let num_tokens = s_inputs.size()[1];
-
-        // Initialize from input embeddings
         let (s_init, z_init) = self.initialize(s_inputs);
-
-        // Python: `mask = feats["token_pad_mask"].float()`, `pair_mask = mask[:,:,None]*mask[:,None,:]`
-        let mask = token_pad_mask.to_kind(tch::Kind::Float);
-        let pair_mask = mask.unsqueeze(1) * mask.unsqueeze(2); // [B, N, N]
-
-        // Initialize recycled embeddings as zeros
-        let mut s = Tensor::zeros(
-            &[batch_size, num_tokens, self.token_s],
-            (s_init.kind(), self.device),
-        );
-        let mut z = Tensor::zeros(
-            &[batch_size, num_tokens, num_tokens, self.token_z],
-            (s_init.kind(), self.device),
-        );
-
-        // Recycling loop (order matches Python: recycling → template → MSA → pairformer)
-        for _i in 0..=recycling_steps {
-            let (s_recycled, z_recycled) = self.apply_recycling(&s_init, &z_init, &s, &z);
-            s = s_recycled;
-            z = z_recycled;
-
-            if let (Some(tmpl), Some(feats)) = (&self.template, template_feats) {
-                z = &z + tmpl.forward(&z, feats, &pair_mask, false);
-            }
-            z = self
-                .msa
-                .forward_trunk_step(&z, &s, msa_feats, false, None, false);
-
-            let (s_new, z_new) = self.forward_pairformer(&s, &z, &pair_mask, &pair_mask);
-            s = s_new;
-            z = z_new;
-        }
-
-        Ok((s, z))
+        self.forward_from_init(
+            s_inputs,
+            &s_init,
+            &z_init,
+            token_pad_mask,
+            recycling_steps,
+            msa_feats,
+            template_feats,
+        )
     }
 
     /// Recycling + pairformer from precomputed `s_init` / `z_init` (e.g. `z_init` already includes
     /// relative position bias). Matches Python trunk loop after `z_init += rel_pos(...)`.
     pub fn forward_from_init(
         &self,
+        s_inputs: &Tensor,
         s_init: &Tensor,
         z_init: &Tensor,
         token_pad_mask: &Tensor,
@@ -367,6 +355,7 @@ impl TrunkV2 {
         template_feats: Option<&TemplateFeatures<'_>>,
     ) -> anyhow::Result<(Tensor, Tensor)> {
         let recycling_steps = recycling_steps.unwrap_or(0);
+        anyhow::ensure!(recycling_steps >= 0, "recycling_steps must be nonnegative");
         let batch_size = s_init.size()[0];
         let num_tokens = s_init.size()[1];
 
@@ -390,9 +379,19 @@ impl TrunkV2 {
             if let (Some(tmpl), Some(feats)) = (&self.template, template_feats) {
                 z = &z + tmpl.forward(&z, feats, &pair_mask, false);
             }
-            z = self
-                .msa
-                .forward_trunk_step(&z, &s, msa_feats, false, None, false);
+            if msa_feats.is_some() {
+                // Python adds the complete MSA result to recycled z and conditions
+                // MSA on the original input embedding, not recycled/projected s.
+                let chunk = if num_tokens > 256 {
+                    Some(128)
+                } else {
+                    Some(512)
+                };
+                z = &z
+                    + self
+                        .msa
+                        .forward_trunk_step(&z, s_inputs, msa_feats, false, chunk, false);
+            }
 
             let (s_new, z_new) = self.forward_pairformer(&s, &z, &pair_mask, &pair_mask);
             s = s_new;
@@ -450,6 +449,69 @@ impl TrunkV2 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recycling_matches_reference_msa_composition() {
+        tch::no_grad(|| {
+            let vs = VarStore::new(Device::Cpu);
+            let trunk = TrunkV2::new(&vs, Some(16), Some(8), Some(0), None, Device::Cpu);
+            for (_, mut weight) in vs.variables() {
+                weight.copy_(&(Tensor::randn_like(&weight) * 0.1));
+            }
+            let s_inputs = Tensor::randn(&[1, 3, 16], (tch::Kind::Float, Device::Cpu));
+            let (s_init, z_init) = trunk.initialize(&s_inputs);
+            let mask = Tensor::ones(&[1, 3], (tch::Kind::Float, Device::Cpu));
+            let msa = Tensor::zeros(&[1, 2, 3], (tch::Kind::Int64, Device::Cpu));
+            let msa_mask = Tensor::ones(&[1, 2, 3], (tch::Kind::Float, Device::Cpu));
+            let deletion = Tensor::zeros_like(&msa_mask);
+            let feats = MsaFeatures {
+                msa: &msa,
+                msa_mask: &msa_mask,
+                has_deletion: &msa,
+                deletion_value: &deletion,
+                msa_paired: &msa,
+                token_pad_mask: &mask,
+            };
+            let mut s = Tensor::zeros_like(&s_init);
+            let mut z = Tensor::zeros_like(&z_init);
+            for recycle in 0..3 {
+                (s, z) = trunk.apply_recycling(&s_init, &z_init, &s, &z);
+                z = &z
+                    + trunk
+                        .msa
+                        .forward_trunk_step(&z, &s_inputs, Some(&feats), false, None, false);
+                let (actual_s, actual_z) = trunk
+                    .forward_from_init(
+                        &s_inputs,
+                        &s_init,
+                        &z_init,
+                        &mask,
+                        Some(recycle),
+                        Some(&feats),
+                        None,
+                    )
+                    .unwrap();
+                assert!(actual_s.allclose(&s, 1e-5, 1e-6, false));
+                assert!(actual_z.allclose(&z, 1e-5, 1e-6, false));
+            }
+            let wrong = trunk
+                .forward_from_init(
+                    &s_init,
+                    &s_init,
+                    &z_init,
+                    &mask,
+                    Some(2),
+                    Some(&feats),
+                    None,
+                )
+                .unwrap()
+                .1;
+            assert!(
+                !wrong.allclose(&z, 1e-5, 1e-6, false),
+                "fixture must distinguish s_inputs from s_init"
+            );
+        });
+    }
 
     /// Test that TrunkV2 owns PairformerModule and exposes proper API
     #[test]

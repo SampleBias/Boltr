@@ -28,13 +28,32 @@ pub fn canonical_yaml_parent(yaml_path: &Path) -> Result<PathBuf> {
 /// When `affinity` is true, checks for `{target_dir}/{id}/pre_affinity_{id}.npz` instead of a flat
 /// `{id}.npz`.
 pub fn preprocess_bundle_ready(yaml_path: &Path, affinity: bool) -> Result<bool> {
+    preprocess_bundle_ready_with_msa_limit(yaml_path, affinity, None)
+}
+
+pub fn preprocess_bundle_ready_with_msa_limit(
+    yaml_path: &Path,
+    affinity: bool,
+    max_msa_seqs: Option<usize>,
+) -> Result<bool> {
     let dir = canonical_yaml_parent(yaml_path)?;
     let manifest_path = dir.join("manifest.json");
     if !manifest_path.is_file() {
         return Ok(false);
     }
+    let record_id = match super::identity::verified_bundle_record_id_with_msa_limit(
+        yaml_path,
+        &dir,
+        max_msa_seqs,
+    ) {
+        Ok(id) => id,
+        Err(error) => {
+            tracing::debug!(%error, "preprocess bundle requires regeneration");
+            return Ok(false);
+        }
+    };
     let manifest = parse_manifest_path(&manifest_path)?;
-    let Some(rec) = manifest.records.first() else {
+    let Some(rec) = manifest.records.iter().find(|r| r.id == record_id) else {
         return Ok(false);
     };
 

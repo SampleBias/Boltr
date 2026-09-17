@@ -7,6 +7,7 @@ use tch::{Device, Kind, Tensor};
 #[test]
 fn predict_step_random_smoke() {
     tch::maybe_init_cuda();
+    tch::manual_seed(20260916);
     let device = Device::Cpu;
     let token_s = 64_i64;
     let token_z = 32_i64;
@@ -125,4 +126,47 @@ fn predict_step_random_smoke() {
     let sz = out.diffusion.sample_atom_coords.size();
     assert_eq!(sz.len(), 3, "coords rank");
     assert_eq!(sz[2], 3, "xyz");
+
+    // Only one test in this binary: reseeding cannot race another test's RNG.
+    let _guard = tch::no_grad_guard();
+    for steering in [
+        boltr_backend_tch::SteeringParams::fast_path(),
+        boltr_backend_tch::SteeringParams::default(),
+    ] {
+        let mut expected = None;
+        for cap in [None, Some(1), Some(2), Some(3)] {
+            tch::manual_seed(1234);
+            let output = m
+                .predict_step(
+                    &s_inputs,
+                    &rel,
+                    None,
+                    None,
+                    None,
+                    Some(0),
+                    None,
+                    None,
+                    &feats,
+                    Some(3),
+                    5,
+                    Some(steering),
+                    None,
+                    cap,
+                    None,
+                    false,
+                )
+                .expect("bounded predict_step");
+            let coords = output.diffusion.sample_atom_coords;
+            assert_eq!(coords.size(), vec![5, n_atoms, 3]);
+            if let Some(ref full) = expected {
+                assert!(
+                    coords.allclose(full, 1e-4, 1e-5, false),
+                    "sample cap {cap:?}, steering {steering:?}, max error {}",
+                    (&coords - full).abs().max().double_value(&[])
+                );
+            } else {
+                expected = Some(coords);
+            }
+        }
+    }
 }

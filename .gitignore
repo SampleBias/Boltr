@@ -5,7 +5,7 @@ third_party/libtorch/
 /target/
 **/*.rs.bk
 *.pdb
-Cargo.lock
+# Commit Cargo.lock: this workspace ships CLI/server applications.
 
 # IDEs
 .vscode/
@@ -23,6 +23,7 @@ __pycache__/
 venv/
 .venv/
 .venv-golden/
+.venv-validation/
 env/
 ENV/
 build/

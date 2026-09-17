@@ -12,6 +12,8 @@ use anyhow::{bail, Context, Result};
 use clap::Parser;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
+#[cfg(any(feature = "tch", test))]
+mod checkpoint_bundle;
 mod doctor;
 
 #[cfg(feature = "tch")]
@@ -21,6 +23,7 @@ mod predict_tch;
 
 mod device_resolve;
 mod gpu_mem;
+mod prediction_output;
 mod preprocess_cmd;
 
 // ---------------------------------------------------------------------------
@@ -163,8 +166,8 @@ enum Commands {
         #[arg(long)]
         quality_preset: bool,
 
-        /// Diffusion step scale (temperature). Recommended range [1, 2]. Default 1.638.
-        #[arg(long, default_value_t = 1.638)]
+        /// Boltz2 diffusion step scale (temperature). Default 1.5.
+        #[arg(long, default_value_t = 1.5)]
         step_scale: f64,
 
         /// Output structure format (`both` writes PDB and mmCIF).
@@ -275,7 +278,7 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         preprocess_auto_boltz_gpu: bool,
 
-        /// After Boltz preprocess, run `torch.cuda.empty_cache()` via a Python that can `import torch` (see `BOLTR_PYTHON`, venv next to `--bolt-command`, or `BOLTR_REPO/.venv`). On by default when `--device` resolves to CUDA; set `BOLTR_PREPROCESS_POST_BOLTZ_EMPTY_CACHE=0` to disable.
+        /// Deprecated compatibility option: ignored with a warning. A new process cannot clear another process's CUDA allocator.
         #[arg(long, default_value_t = false)]
         preprocess_post_boltz_empty_cache: bool,
     },
@@ -296,6 +299,9 @@ enum Commands {
         /// Print JSON (for boltr-web and scripts).
         #[arg(long)]
         json: bool,
+        /// Fail unless this device can run native inference (cpu, cuda, or cuda:N).
+        #[arg(long)]
+        require_device: Option<String>,
     },
 
     /// Structure benchmark evaluation (not implemented; see boltz-reference docs).
@@ -543,8 +549,11 @@ async fn main() -> Result<()> {
             }
         }
 
-        Commands::Doctor { json } => {
-            doctor::run(json)?;
+        Commands::Doctor {
+            json,
+            require_device,
+        } => {
+            doctor::run(json, require_device.as_deref())?;
         }
 
         // =======================================================================
@@ -742,6 +751,18 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         preprocess_post_boltz_empty_cache,
     } = args;
 
+    if num_samples == Some(0)
+        || max_msa_seqs == 0
+        || diffusion_samples.is_some_and(|n| n < 1)
+        || max_parallel_samples.is_some_and(|n| n < 1)
+        || recycling_steps.is_some_and(|n| n < 0)
+        || sampling_steps.is_some_and(|n| n < 2)
+        || !step_scale.is_finite()
+        || step_scale <= 0.0
+    {
+        bail!("invalid prediction settings: sample/MSA caps must be positive, steps >= 2, recycles >= 0, and step scale finite and positive");
+    }
+
     let (device, device_requested) = device_resolve::resolve_predict_device(&device_in)?;
     if let Some(ref req) = device_requested {
         tracing::info!(requested = %req, resolved = %device, "device resolution");
@@ -789,11 +810,31 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
 
     // 2. Create output directory
     tokio::fs::create_dir_all(&out_dir).await?;
+    prediction_output::retire_completion_markers(&out_dir)?;
+
+    #[cfg(feature = "tch")]
+    if !spike_only {
+        if affinity || write_full_pde {
+            bail!("native affinity and full PDE export are not production-supported yet; use upstream Boltz for these requests");
+        }
+        if use_potentials
+            || constraints_dir.is_some()
+            || parsed.constraints.as_ref().is_some_and(|v| !v.is_empty())
+            || parsed.templates.iter().flatten().any(|t| t.force)
+        {
+            bail!("native constraint/potential gradients are not implemented; use upstream Boltz for constrained requests");
+        }
+    }
 
     // Canonical YAML parent matches preprocess writers (`canonicalize`); relative CLI paths
     // still resolve to the same `manifest.json` + `.npz` directory as the predict bridge.
     let yaml_parent = boltr_io::canonical_yaml_parent(input_path)?;
-    let bundle_ready = boltr_io::preprocess_bundle_ready(input_path, affinity)?;
+    let bundle_ready = !override_flag
+        && boltr_io::preprocess_bundle_ready_with_msa_limit(
+            input_path,
+            affinity,
+            Some(max_msa_seqs),
+        )?;
     let upstream_predictions_missing = !yaml_parent
         .join(".boltr_upstream_predictions")
         .join(format!(
@@ -848,7 +889,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
     };
 
     // 3. Optional MSA server fetch
-    if use_msa_server {
+    if msa_under_yaml_for_native {
         let need = parsed.protein_sequences_for_msa();
         if !need.is_empty() {
             let proc = boltr_io::MsaProcessor::new(msa_server_url.clone());
@@ -1119,9 +1160,10 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
                 "rebuild with `cargo build --release -p boltr-cli --features tch` or `cargo build-boltr` for model execution"
             );
         }
-        tracing::info!("predict pipeline complete (no tch backend linked)");
+        bail!("no tch backend linked: preprocessing/summary artifacts are diagnostics, not a prediction; rebuild with --features tch");
     }
 
+    #[cfg(feature = "tch")]
     Ok(())
 }
 

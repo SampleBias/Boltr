@@ -1,0 +1,47 @@
+{
+  "atom_s": 32,
+  "atom_z": 8,
+  "token_s": 64,
+  "token_z": 32,
+  "num_bins": 16,
+  "use_no_atom_char": true,
+  "atom_feature_dim": 132,
+  "atoms_per_window_queries": 4,
+  "atoms_per_window_keys": 8,
+  "pairformer_args": {
+    "num_blocks": 2, "num_heads": 4, "pairwise_head_width": 8,
+    "pairwise_num_heads": 2, "post_layer_norm": true
+  },
+  "embedder_args": {"atom_encoder_depth": 2, "atom_encoder_heads": 2},
+  "msa_args": {
+    "msa_s": 16, "msa_blocks": 2, "msa_dropout": 0.1, "z_dropout": 0.15,
+    "pairwise_head_width": 8, "pairwise_num_heads": 2, "use_paired_feature": false
+  },
+  "score_model_args": {
+    "atom_encoder_depth": 1, "atom_encoder_heads": 8,
+    "atom_decoder_depth": 1, "atom_decoder_heads": 4,
+    "token_transformer_depth": 1, "token_transformer_heads": 4,
+    "conditioning_transition_layers": 1, "dim_fourier": 16
+  },
+  "diffusion_process_args": {"num_sampling_steps": 3},
+  "fix_sym_check": true,
+  "cyclic_pos_enc": true,
+  "conditioning_cutoff_min": 5.0,
+  "conditioning_cutoff_max": 18.0,
+  "use_templates": true,
+  "use_templates_v2": true,
+  "template_args": {
+    "template_dim": 16, "template_blocks": 1, "num_bins": 8,
+    "pairwise_head_width": 4, "pairwise_num_heads": 2,
+    "min_dist": 4.0, "max_dist": 30.0
+  },
+  "confidence_prediction": true,
+  "confidence_model_args": {
+    "num_dist_bins": 8, "max_dist": 24.0,
+    "pairformer_args": {
+      "num_blocks": 1, "num_heads": 4, "pairwise_head_width": 8,
+      "pairwise_num_heads": 2, "post_layer_norm": true
+    },
+    "confidence_args": {"num_plddt_bins": 10, "num_pde_bins": 8, "num_pae_bins": 12}
+  }
+}

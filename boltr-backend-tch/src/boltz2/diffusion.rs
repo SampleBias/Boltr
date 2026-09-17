@@ -206,6 +206,8 @@ impl DiffusionModule {
 /// EDM-style diffusion sampler wrapping the score model.
 pub struct AtomDiffusion {
     pub score_model: DiffusionModule,
+    #[cfg(test)]
+    pub(crate) largest_denoiser_batch: std::sync::atomic::AtomicI64,
     sigma_min: f64,
     sigma_max: f64,
     sigma_data: f64,
@@ -255,12 +257,18 @@ impl AtomDiffusionConfig {
     /// Overlay `diffusion_process_args` from [`crate::boltz_hparams::Boltz2Hparams`] when present.
     pub fn from_boltz2_hparams(h: &crate::boltz_hparams::Boltz2Hparams) -> Self {
         let mut c = Self::default();
+        // The reference constructor defaults to false; CLI-specific defaults must
+        // not override a checkpoint that omits this option.
+        c.alignment_reverse_diff = false;
         let Some(v) = &h.diffusion_process_args else {
             return c;
         };
         let Some(obj) = v.as_object() else {
             return c;
         };
+        if let Some(x) = obj.get("num_sampling_steps").and_then(|x| x.as_i64()) {
+            c.num_sampling_steps = x;
+        }
         if let Some(x) = obj.get("sigma_min").and_then(|x| x.as_f64()) {
             c.sigma_min = x;
         }
@@ -338,6 +346,8 @@ impl AtomDiffusion {
 
         Self {
             score_model,
+            #[cfg(test)]
+            largest_denoiser_batch: std::sync::atomic::AtomicI64::new(0),
             sigma_min: config.sigma_min,
             sigma_max: config.sigma_max,
             sigma_data: config.sigma_data,
@@ -385,7 +395,49 @@ impl AtomDiffusion {
         atom_pad_mask: &Tensor,
         atom_to_token: &Tensor,
         multiplicity: i64,
+        max_parallel_samples: Option<i64>,
     ) -> Tensor {
+        let total = noised_atom_coords.size()[0];
+        let cap = max_parallel_samples.unwrap_or(total);
+        assert!(
+            cap > 0 && multiplicity > 0,
+            "sample counts must be positive"
+        );
+        assert_eq!(
+            total,
+            s_inputs.size()[0] * multiplicity,
+            "sample batch/multiplicity mismatch"
+        );
+        if total > cap {
+            let mut outputs = Vec::new();
+            // Chunk only denoiser evaluations: noise generation and FK resampling
+            // remain global, preserving the particle population and RNG ordering.
+            for batch in 0..s_inputs.size()[0] {
+                let conditioning = cond.select_batch(batch);
+                let mut sample = 0;
+                while sample < multiplicity {
+                    let count = cap.min(multiplicity - sample);
+                    let offset = batch * multiplicity + sample;
+                    outputs.push(self.preconditioned_network_forward(
+                        &noised_atom_coords.narrow(0, offset, count),
+                        &sigma.narrow(0, offset, count),
+                        &s_inputs.narrow(0, batch, 1),
+                        &s_trunk.narrow(0, batch, 1),
+                        &conditioning,
+                        &token_pad_mask.narrow(0, batch, 1),
+                        &atom_pad_mask.narrow(0, batch, 1),
+                        &atom_to_token.narrow(0, batch, 1),
+                        count,
+                        None,
+                    ));
+                    sample += count;
+                }
+            }
+            return Tensor::cat(&outputs, 0);
+        }
+        #[cfg(test)]
+        self.largest_denoiser_batch
+            .fetch_max(total, std::sync::atomic::Ordering::Relaxed);
         let padded_sigma = sigma.unsqueeze(-1).unsqueeze(-1); // [B, 1, 1]
 
         let r_noisy = &self.c_in(&padded_sigma) * noised_atom_coords;
@@ -503,6 +555,7 @@ impl AtomDiffusion {
                 atom_to_token,
                 num_sampling_steps,
                 multiplicity,
+                max_parallel_samples,
             ),
             Some(s) if !s.uses_extended_sampler() => self.sample_fast(
                 s_inputs,
@@ -513,6 +566,7 @@ impl AtomDiffusion {
                 atom_to_token,
                 num_sampling_steps,
                 multiplicity,
+                max_parallel_samples,
             ),
             Some(s) => self.sample_extended(
                 s_inputs,
@@ -542,6 +596,7 @@ impl AtomDiffusion {
         atom_to_token: &Tensor,
         num_sampling_steps: Option<i64>,
         multiplicity: i64,
+        max_parallel_samples: Option<i64>,
     ) -> DiffusionSampleOutput {
         let device = s_trunk.device();
         let num_steps = num_sampling_steps.unwrap_or(self.num_sampling_steps);
@@ -588,6 +643,7 @@ impl AtomDiffusion {
                 atom_pad_mask,
                 atom_to_token,
                 multiplicity,
+                max_parallel_samples,
             ));
 
             let acd = atom_coords_denoised.as_ref().unwrap();
@@ -628,7 +684,6 @@ impl AtomDiffusion {
         if steering.fk_steering {
             mult_eff *= steering.num_particles;
         }
-        let _max_parallel = max_parallel_samples.unwrap_or(mult_eff).max(1);
 
         let potentials = get_potentials_boltz2(steering);
 
@@ -713,7 +768,8 @@ impl AtomDiffusion {
                 token_pad_mask,
                 atom_pad_mask,
                 atom_to_token,
-                atom_coords.size()[0],
+                mult_eff,
+                max_parallel_samples,
             );
 
             let fk_resample_now = steering.fk_steering
@@ -842,6 +898,89 @@ fn fk_resample_indices(resample_weights: &Tensor, num_draw: i64, device: Device)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_denoiser_matches_full_for_multiple_inputs() {
+        tch::no_grad(|| {
+            let device = Device::Cpu;
+            let vs = tch::nn::VarStore::new(device);
+            let ad = AtomDiffusion::new(
+                vs.root(),
+                16,
+                16,
+                4,
+                8,
+                8,
+                1,
+                2,
+                1,
+                2,
+                1,
+                2,
+                1,
+                AtomDiffusionConfig::default(),
+                device,
+            );
+            // Exercise nonzero learned updates, not just zero-initialized output heads.
+            for (_, mut weight) in vs.variables() {
+                weight.copy_(&(Tensor::randn_like(&weight) * 0.1));
+            }
+            let random = |shape: &[i64]| Tensor::randn(shape, (Kind::Float, device));
+            let cond = DiffusionConditioningOutput {
+                q: random(&[2, 8, 16]),
+                c: random(&[2, 8, 16]),
+                p: random(&[2, 2, 4, 8, 4]),
+                indexing_matrix: super::super::atom_window_keys::get_indexing_matrix(
+                    2, 4, 8, device,
+                ),
+                atom_enc_bias: random(&[2, 2, 4, 8, 2]),
+                atom_dec_bias: random(&[2, 2, 4, 8, 2]),
+                token_trans_bias: random(&[2, 3, 3, 2]),
+            };
+            let input = random(&[2, 3, 16]);
+            let trunk = random(&[2, 3, 16]);
+            let xyz = random(&[10, 8, 3]);
+            let sigma = Tensor::full(&[10], 2.5, (Kind::Float, device));
+            let token_mask = Tensor::ones(&[2, 3], (Kind::Float, device));
+            let atom_mask = Tensor::ones(&[2, 8], (Kind::Float, device));
+            let atom_token = Tensor::zeros(&[2, 8], (Kind::Int64, device))
+                .one_hot(3)
+                .to_kind(Kind::Float);
+            let expected = ad.preconditioned_network_forward(
+                &xyz,
+                &sigma,
+                &input,
+                &trunk,
+                &cond,
+                &token_mask,
+                &atom_mask,
+                &atom_token,
+                5,
+                None,
+            );
+            let skip_only = ad.c_skip(&sigma.unsqueeze(-1).unsqueeze(-1)) * &xyz;
+            assert!((&expected - skip_only).abs().max().double_value(&[]) > 1e-4);
+            for cap in [1, 2, 3, 7] {
+                let actual = ad.preconditioned_network_forward(
+                    &xyz,
+                    &sigma,
+                    &input,
+                    &trunk,
+                    &cond,
+                    &token_mask,
+                    &atom_mask,
+                    &atom_token,
+                    5,
+                    Some(cap),
+                );
+                assert!(
+                    actual.allclose(&expected, 1e-4, 1e-5, false),
+                    "cap={cap}, max error={}",
+                    (&actual - &expected).abs().max().double_value(&[])
+                );
+            }
+        });
+    }
     use tch::nn::VarStore;
 
     #[test]
