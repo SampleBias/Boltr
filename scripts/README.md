@@ -26,6 +26,7 @@ LibTorch tests: use [`cargo-tch`](cargo-tch) so `torch-sys` finds Python’s tor
 | [`export_hparams_from_ckpt.py`](export_hparams_from_ckpt.py) | Hyperparameters JSON from checkpoint |
 | [`compare_ckpt_safetensors_counts.py`](compare_ckpt_safetensors_counts.py) | Diff key counts ckpt vs safetensors (Makefile helper) |
 | [`export_pairformer_golden.py`](export_pairformer_golden.py) | PairformerLayer weights + I/O golden |
+| [`export_confidence_frames_golden.py`](export_confidence_frames_golden.py) | Predicted frame validity and pTM/ipTM scores from the bundled Boltz reference |
 | [`export_msa_module_golden.py`](export_msa_module_golden.py) | MSAModule golden |
 | [`export_trunk_init_golden.py`](export_trunk_init_golden.py) | Trunk init (`rel_pos`, `s_init`) golden |
 | [`export_input_embedder_golden.py`](export_input_embedder_golden.py) | Input embedder forward golden |

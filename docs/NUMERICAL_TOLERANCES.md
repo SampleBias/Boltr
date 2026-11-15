@@ -41,6 +41,14 @@ All use `rtol = 1e-4`, `atol = 1e-5` unless a test file says otherwise:
 
 Run with `BOLTR_RUN_*_GOLDEN=1` and [`scripts/cargo-tch`](../scripts/cargo-tch) (see [scripts/README.md](../scripts/README.md)).
 
+The confidence frame fixture runs by default in backend library tests:
+
+| Quantity | rtol | atol | Location |
+|----------|------|------|----------|
+| Predicted frame indices and validity masks | exact | exact | [`confidence_utils.rs`](../boltr-backend-tch/src/boltz2/confidence_utils.rs) vs [`confidence_frames_golden/`](../boltr-backend-tch/tests/fixtures/confidence_frames_golden/) |
+| pTM, ipTM, ligand/protein ipTM and directional chain-pair ipTM | `1e-5` | `1e-7` | Same reference fixture; sampled geometry includes invalid frames and padding |
+| Confidence sample chunking | `1e-4` | `1e-5` | [`confidence.rs`](../boltr-backend-tch/src/boltz2/confidence.rs), mixed protein/ligand inputs |
+
 ## End-to-end regression (`boltr` vs `boltz`)
 
 Default env-based tolerances in [`scripts/regression_compare_predict.sh`](../scripts/regression_compare_predict.sh) and [`scripts/regression_tol.env.example`](../scripts/regression_tol.env.example). These are **looser** than layer goldens: full-pipeline outputs vary with dtype, ordering, and writer details.

@@ -279,7 +279,7 @@ impl ConfidenceModule {
         }
     }
 
-    /// Algorithm 31 — `ConfidenceModule.forward` (single multiplicity or already expanded).
+    /// Evaluate confidence in sample chunks while retaining the original atom/token mappings.
     #[allow(clippy::too_many_arguments)]
     pub fn forward_bounded(
         &self,
@@ -292,6 +292,8 @@ impl ConfidenceModule {
         mol_type: &Tensor,
         token_to_rep_atom: &Tensor,
         frames_idx: &Tensor,
+        atom_pad_mask: &Tensor,
+        atom_to_token: &Tensor,
         pred_distogram_logits: &Tensor,
         multiplicity: i64,
         max_parallel_samples: Option<i64>,
@@ -309,6 +311,8 @@ impl ConfidenceModule {
                 mol_type,
                 token_to_rep_atom,
                 frames_idx,
+                atom_pad_mask,
+                atom_to_token,
                 pred_distogram_logits,
                 multiplicity,
             );
@@ -339,6 +343,8 @@ impl ConfidenceModule {
                 mol_type,
                 token_to_rep_atom,
                 frames_idx,
+                atom_pad_mask,
+                atom_to_token,
                 pred_distogram_logits,
                 count,
             ));
@@ -347,6 +353,9 @@ impl ConfidenceModule {
         ConfidenceOutput::concatenate(&outputs)
     }
 
+    /// Algorithm 31. Atom masks/mappings and frame indices describe the original `[B, ...]`
+    /// inputs; sampled coordinates may be `[B * mult, N_atom, 3]` or `[B, mult, N_atom, 3]`.
+    /// Coordinate-derived frame validity is applied when aggregating pTM / ipTM.
     #[allow(clippy::too_many_arguments)]
     pub fn forward(
         &self,
@@ -359,6 +368,8 @@ impl ConfidenceModule {
         mol_type: &Tensor,
         token_to_rep_atom: &Tensor,
         frames_idx: &Tensor,
+        atom_pad_mask: &Tensor,
+        atom_to_token: &Tensor,
         pred_distogram_logits: &Tensor,
         multiplicity: i64,
     ) -> ConfidenceOutput {
@@ -423,6 +434,8 @@ impl ConfidenceModule {
             pred_distogram_logits,
             multiplicity,
             &frames_idx,
+            atom_pad_mask,
+            atom_to_token,
         )
     }
 }
@@ -588,6 +601,8 @@ impl ConfidenceHeads {
         pred_distogram_logits: &Tensor,
         multiplicity: i64,
         frames_idx: &Tensor,
+        atom_pad_mask: &Tensor,
+        atom_to_token: &Tensor,
     ) -> ConfidenceOutput {
         assert!(
             self.token_level_confidence,
@@ -750,6 +765,8 @@ impl ConfidenceHeads {
             asym_id,
             mol_type,
             token_pad_mask,
+            atom_pad_mask,
+            atom_to_token,
             multiplicity,
         );
 
@@ -855,7 +872,7 @@ mod tests {
     }
 
     #[test]
-    fn confidence_forward_multiplicity2_separate_heads_smoke() {
+    fn confidence_chunking_preserves_mixed_protein_ligand_scores() {
         tch::maybe_init_cuda();
         let device = Device::Cpu;
         let b = 1_i64;
@@ -880,12 +897,37 @@ mod tests {
         let z = Tensor::randn(&[b, n, n, token_z], (Kind::Float, device));
         let x_pred = Tensor::randn(&[mult, n_atom, 3], (Kind::Float, device));
         let token_pad = Tensor::ones(&[b, n], (Kind::Float, device));
-        let asym_id = Tensor::zeros(&[b, n], (Kind::Int64, device));
-        let mol_type = Tensor::zeros(&[b, n], (Kind::Int64, device));
-        let token_to_rep = Tensor::eye(n_atom, (Kind::Float, device))
-            .narrow(0, 0, n)
+        let asym_id = Tensor::arange(n, (Kind::Int64, device))
+            .ge(8)
+            .to_kind(Kind::Int64)
             .unsqueeze(0);
+        let mol_type = Tensor::zeros(&[b, n], (Kind::Int64, device));
+        let _ = mol_type.narrow(1, 8, 8).fill_(CHAIN_TYPE_NONPOLYMER);
+        let atom_pad_mask = Tensor::zeros([b, n_atom], (Kind::Float, device));
+        let _ = atom_pad_mask.narrow(1, 0, 40).fill_(1.0);
+        let atom_to_token = Tensor::zeros([b, n_atom, n], (Kind::Float, device));
+        let token_to_rep = Tensor::zeros([b, n, n_atom], (Kind::Float, device));
         let frames_idx = Tensor::zeros(&[b, n, 3], (Kind::Int64, device));
+        for token in 0..n {
+            let (start, count) = if token < 8 {
+                (4 * token, 4)
+            } else {
+                (24 + token, 1)
+            };
+            let _ = atom_to_token
+                .narrow(1, start, count)
+                .narrow(2, token, 1)
+                .fill_(1.0);
+            let _ = token_to_rep
+                .narrow(1, token, 1)
+                .narrow(2, start, 1)
+                .fill_(1.0);
+            frames_idx.get(0).get(token).copy_(&Tensor::from_slice(&[
+                start,
+                start + (count > 1) as i64,
+                start + 2 * (count > 1) as i64,
+            ]));
+        }
         let pdistogram = Tensor::randn(&[b, n, n, 64], (Kind::Float, device));
 
         let expected = cm.forward(
@@ -898,20 +940,31 @@ mod tests {
             &mol_type,
             &token_to_rep,
             &frames_idx,
+            &atom_pad_mask,
+            &atom_to_token,
             &pdistogram,
             mult,
         );
+        assert!(expected.ptm.min().double_value(&[]) > 0.0);
+        assert!(expected.iptm.min().double_value(&[]) > 0.0);
         for cap in [1, 2, 3] {
+            let coords = if cap == 2 {
+                x_pred.unsqueeze(0)
+            } else {
+                x_pred.shallow_clone()
+            };
             let actual = cm.forward_bounded(
                 &s_inputs,
                 &s,
                 &z,
-                &x_pred,
+                &coords,
                 &token_pad,
                 &asym_id,
                 &mol_type,
                 &token_to_rep,
                 &frames_idx,
+                &atom_pad_mask,
+                &atom_to_token,
                 &pdistogram,
                 mult,
                 Some(cap),
@@ -922,11 +975,20 @@ mod tests {
                 (&actual.pde, &expected.pde),
                 (&actual.ptm, &expected.ptm),
                 (&actual.iptm, &expected.iptm),
+                (&actual.ligand_iptm, &expected.ligand_iptm),
+                (&actual.protein_iptm, &expected.protein_iptm),
             ] {
                 assert!(
                     left.allclose(right, 1e-4, 1e-5, false),
                     "confidence chunk {cap}"
                 );
+            }
+            for (chain1, others) in &expected.pair_chains_iptm {
+                for (chain2, score) in others {
+                    assert!(
+                        actual.pair_chains_iptm[chain1][chain2].allclose(score, 1e-4, 1e-5, false)
+                    );
+                }
             }
         }
     }

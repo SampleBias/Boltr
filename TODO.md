@@ -206,7 +206,7 @@ Single path for preprocess → features → batch. See also [`.cursor/plans/feat
 
 | Status | Task | Deliverables |
 |--------|------|--------------|
-| [x] | `ConfidenceModule` v2 | [confidence.rs](boltr-backend-tch/src/boltz2/confidence.rs) + [confidence_utils.rs](boltr-backend-tch/src/boltz2/confidence_utils.rs) (`ConfidenceModule`, `ConfidenceHeads`, `compute_ptms`, `compute_aggregated_metric`; ligand `compute_frame_pred` stub). Optional `confidence_module` on [`Boltz2Model`](boltr-backend-tch/src/boltz2/model.rs); **`predict_step`** runs trunk → diffusion → distogram → confidence when enabled. |
+| [x] | `ConfidenceModule` v2 | [confidence.rs](boltr-backend-tch/src/boltz2/confidence.rs) + [confidence_utils.rs](boltr-backend-tch/src/boltz2/confidence_utils.rs) (`ConfidenceModule`, `ConfidenceHeads`, `compute_ptms`, `compute_aggregated_metric`; coordinate-based frame validity and ligand frame construction, checked against the bundled Python reference). Optional `confidence_module` on [`Boltz2Model`](boltr-backend-tch/src/boltz2/model.rs); **`predict_step`** runs trunk → diffusion → distogram → confidence when enabled. |
 
 ### 5.8 Affinity
 

@@ -1097,6 +1097,8 @@ impl Boltz2Model {
                 feats.mol_type,
                 feats.token_to_rep_atom,
                 feats.frames_idx,
+                feats.atom_pad_mask,
+                feats.atom_to_token,
                 &pdistogram,
                 multiplicity,
                 max_parallel_samples,

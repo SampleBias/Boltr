@@ -12,6 +12,7 @@ Safetensors / JSON used by **LibTorch** (`tch`) tests. Run tests via [`scripts/c
 | [`hparams/`](hparams/) | Hyperparameter JSON samples for [`Boltz2Hparams`](../../src/boltz_hparams.rs). |
 | [`msa_module_golden/`](msa_module_golden/) | MSAModule I/O + weights golden — opt-in test. |
 | [`pairformer_golden/`](pairformer_golden/) | One `PairformerLayer` golden — opt-in test. |
+| [`confidence_frames_golden/`](confidence_frames_golden/) | Predicted frames, validity masks and pTM/ipTM scores from the bundled Python reference; default library test. |
 | [`trunk_init_golden/`](trunk_init_golden/) | `rel_pos` / `s_init` init golden — opt-in test. |
 | [`input_embedder_golden/`](input_embedder_golden/) | Full input embedder forward golden — opt-in test. |
 
