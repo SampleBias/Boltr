@@ -185,7 +185,7 @@ Single path for preprocess → features → batch. See also [`.cursor/plans/feat
 
 | Status | Task | Deliverables |
 |--------|------|--------------|
-| [x] | `MSAModule` | [msa_module.rs](boltr-backend-tch/src/boltz2/msa_module.rs); golden [export_msa_module_golden.py](scripts/export_msa_module_golden.py), opt-in test `BOLTR_RUN_MSA_GOLDEN=1`. |
+| [x] | `MSAModule` | [msa_module.rs](boltr-backend-tch/src/boltz2/msa_module.rs); golden [export_msa_module_golden.py](scripts/export_msa_module_golden.py), runs with `tch-backend`. |
 
 ### 5.5 Pairformer stack
 
@@ -193,13 +193,13 @@ Single path for preprocess → features → batch. See also [`.cursor/plans/feat
 |--------|------|--------------|
 | [x] | `PairformerModule` + attention + tri ops + transition + OPM | [layers/](boltr-backend-tch/src/layers/), [attention/](boltr-backend-tch/src/attention/) |
 | [x] | Dropout / mask audit | Training mode support, slice-based masks, correct comparison, comprehensive tests (see [PAIRFORMER_DROPOUT_FIX.md](docs/PAIRFORMER_DROPOUT_FIX.md)) |
-| [x] | Pairformer layer golden (opt-in) | `BOLTR_RUN_PAIRFORMER_GOLDEN=1`, [export_pairformer_golden.py](scripts/export_pairformer_golden.py) |
+| [x] | Padded Pairformer golden through recycling | Feature-enabled test, [export_pairformer_golden.py](scripts/export_pairformer_golden.py) |
 
 ### 5.6 Diffusion conditioning + structure
 
 | Status | Task | Deliverables |
 |--------|------|--------------|
-| [x] | `DiffusionConditioning` + `AtomDiffusion` (v2) + score model | Ported from [`diffusion_conditioning.py`](boltz-reference/src/boltz/model/modules/diffusion_conditioning.py) and [`diffusionv2.py`](boltz-reference/src/boltz/model/modules/diffusionv2.py). New files: [diffusion_conditioning.rs](boltr-backend-tch/src/boltz2/diffusion_conditioning.rs), [diffusion.rs](boltr-backend-tch/src/boltz2/diffusion.rs) (`DiffusionModule` score network + `AtomDiffusion` EDM sampler), [encoders.rs](boltr-backend-tch/src/boltz2/encoders.rs) (`FourierEmbedding`, `SingleConditioning`, `PairwiseConditioning`, `AtomEncoder`, `AtomAttentionEncoder`, `AtomAttentionDecoder`), [transformers.rs](boltr-backend-tch/src/boltz2/transformers.rs) (`AdaLN`, `ConditionedTransitionBlock`, `DiffusionTransformer`, `AtomTransformer`). Wired into [model.rs](boltr-backend-tch/src/boltz2/model.rs) with `forward_diffusion_conditioning`, `forward_diffusion_sample`, `predict_step_trunk`. **TBD:** golden test for one reverse-diffusion step vs Python on a tiny batch (needs LibTorch). |
+| [x] | `DiffusionConditioning` + `AtomDiffusion` (v2) + score model | Ported from [`diffusion_conditioning.py`](boltz-reference/src/boltz/model/modules/diffusion_conditioning.py) and [`diffusionv2.py`](boltz-reference/src/boltz/model/modules/diffusionv2.py). New files: [diffusion_conditioning.rs](boltr-backend-tch/src/boltz2/diffusion_conditioning.rs), [diffusion.rs](boltr-backend-tch/src/boltz2/diffusion.rs) (`DiffusionModule` score network + `AtomDiffusion` EDM sampler), [encoders.rs](boltr-backend-tch/src/boltz2/encoders.rs) (`FourierEmbedding`, `SingleConditioning`, `PairwiseConditioning`, `AtomEncoder`, `AtomAttentionEncoder`, `AtomAttentionDecoder`), [transformers.rs](boltr-backend-tch/src/boltz2/transformers.rs) (`AdaLN`, `ConditionedTransitionBlock`, `DiffusionTransformer`, `AtomTransformer`). Wired into [model.rs](boltr-backend-tch/src/boltz2/model.rs) with `forward_diffusion_conditioning`, `forward_diffusion_sample`, `predict_step_trunk`. The fixed-noise Python fixture checks both the preconditioned denoiser and the coordinates after one interior reverse-diffusion step. |
 | [x] | `DistogramModule`, optional `BFactorModule`, wiring | [distogram.rs](boltr-backend-tch/src/boltz2/distogram.rs): `DistogramModule(z + z^T → Linear → reshape)`, `BFactorModule(s → Linear)`. Wired into [model.rs](boltr-backend-tch/src/boltz2/model.rs) as `distogram_module` and optional `bfactor_module`; exposed via `forward_distogram()`, `forward_bfactor()`. Checkpoint keys added to [inference_keys.rs](boltr-backend-tch/src/inference_keys.rs). |
 
 ### 5.7 Confidence
@@ -238,7 +238,7 @@ Single path for preprocess → features → batch. See also [`.cursor/plans/feat
 | [x] | `download` | Checkpoints + ccd + mols URLs aligned with `main.py`. `--cache-dir` flag; `BOLTZ_CACHE` env var support. |
 | [x] | `predict` | Parses YAML, optional MSA, summary JSON, **`boltr_predict_args.json`** (tch), optional **`--spike-only`** trunk smoke; checkpoint resolution + model building + weight loading + output directory layout matching Boltz `predictions/`. Full `predict_step` when preprocess+I/O land. |
 | [x] | Flags parity | **`--recycling-steps`**, **`--sampling-steps`**, **`--diffusion-samples`**, **`--max-parallel-samples`**, **`--step-scale`** (default 1.638), **`--output-format`** (mmcif/pdb), **`--max-msa-seqs`** (default 8192), **`--spike-only`**; **`--checkpoint`**, **`--affinity-checkpoint`**, **`--affinity-mw-correction`**, **`--sampling-steps-affinity`**, **`--diffusion-samples-affinity`**, **`--preprocessing-threads`**, **`--override`**, **`--write-full-pae`**, **`--write-full-pde`**; potentials (`--use-potentials`), affinity (`--affinity`). **`BOLTR_DEVICE`** / **`BOLTR_CACHE`** env vars. |
-| [x] | `eval` | Stub with clear documentation pointing to [boltz-reference/docs/evaluation.md](boltz-reference/docs/evaluation.md). |
+| [x] | `eval` | Fixed two-structure CPU panel with Cα-lDDT, wall time, peak RSS, and per-case logs. [Usage and results](docs/ACCURACY_PANEL.md) |
 | [x] | Tests | 9/9 passing (`cargo test -p boltr-cli`): predict summary JSON, predict CLI with flags, help output verification, download help, MSA/tokens CLI roundtrips. |
 
 ---

@@ -393,7 +393,7 @@ impl TrunkV2 {
                         .forward_trunk_step(&z, s_inputs, msa_feats, false, chunk, false);
             }
 
-            let (s_new, z_new) = self.forward_pairformer(&s, &z, &pair_mask, &pair_mask);
+            let (s_new, z_new) = self.forward_pairformer(&s, &z, &mask, &pair_mask);
             s = s_new;
             z = z_new;
         }

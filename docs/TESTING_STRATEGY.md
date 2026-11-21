@@ -81,11 +81,11 @@ Cross-cutting testing strategy for the Boltr project. This document provides:
 | `collate_predict_trunk.rs` | 1 | Trunk predict with MSA | Yes | No | Shape only | `boltr-io/…/trunk_smoke_collate.safetensors` |
 | `embedder_trunk_predict.rs` | 1 | Embedder → trunk (random) | Yes | No | Shape only | — |
 | `predict_step_smoke.rs` | 1 | Full predict_step (random) | Yes | No | Shape only | — |
-| `msa_module_golden.rs` | 1 | MSA module vs Python | Yes | `BOLTR_RUN_MSA_GOLDEN=1` | `rtol=1e-4, atol=1e-5` | `fixtures/msa_module_golden/*.safetensors` |
-| `pairformer_golden.rs` | 1 | PairformerLayer vs Python | Yes | `BOLTR_RUN_PAIRFORMER_GOLDEN=1` | `rtol=1e-4, atol=1e-5` | `fixtures/pairformer_golden/*.safetensors` |
+| `msa_module_golden.rs` | 1 | MSA module vs Python | Yes | No | `rtol=1e-4, atol=1e-5` | `fixtures/msa_module_golden/*.safetensors` |
+| `pairformer_golden.rs` | 1 | PairformerLayer vs Python | Yes | Feature enabled | `rtol=1e-4, atol=1e-5` | `fixtures/pairformer_golden/*.safetensors` |
 | `trunk_init_golden.rs` | 1 | RelPos + s_init vs Python | Yes | `BOLTR_RUN_TRUNK_INIT_GOLDEN=1` | `rtol=1e-4, atol=1e-5` | `fixtures/trunk_init_golden/*.safetensors` |
 | `input_embedder_golden.rs` | 1 | InputEmbedder vs Python | Yes | `BOLTR_RUN_INPUT_EMBEDDER_GOLDEN=1` | `rtol=1e-4, atol=1e-5` | `fixtures/input_embedder_golden/*.safetensors` |
-| `template_diffusion_goldens.rs` | 2 | Template + diffusion (placeholder) | Yes | `BOLTR_RUN_TEMPLATE_GOLDEN=1` | — | Not generated yet |
+| `template_diffusion_goldens.rs` and `diffusion.rs` | 2 | Masked template bias and fixed-noise denoising vs Python | Yes | Feature enabled | `rtol=1e-4, atol=1e-5` | `fixtures/{template,diffusion}_golden/` |
 
 ---
 
@@ -151,21 +151,21 @@ fixtures/
 │   └── sample_full.json
 ├── msa_module_golden/
 │   ├── README.md
-│   └── msa_module_golden.safetensors  # (generated on demand)
+│   └── msa_module_golden.safetensors  # checked in
 ├── pairformer_golden/
 │   ├── README.md
-│   └── pairformer_layer_golden.safetensors  # (generated on demand)
+│   └── pairformer_layer_golden.safetensors  # checked in
 ├── trunk_init_golden/
 │   ├── README.md
 │   └── trunk_init_golden.safetensors  # (generated on demand)
 ├── input_embedder_golden/
 │   ├── README.md
 │   └── input_embedder_golden.safetensors  # (generated on demand)
-├── template_golden/                   # (placeholder, not yet generated)
-└── diffusion_golden/                  # (placeholder, not yet generated)
+├── template_golden/                   # checked in
+└── diffusion_golden/                  # checked in
 ```
 
-**Key:** `.safetensors` files in backend fixture dirs are **not checked in** — they require Python export scripts and are generated on demand. README files document the regeneration commands.
+The MSA, Pairformer, template, and denoiser fixtures are checked in. The regeneration commands below use the vendored Python reference.
 
 ---
 
@@ -177,7 +177,7 @@ fixtures/
 | Token features vs Python | `1e-5` | `1e-6` | `token_features_golden.rs` | Per-element allclose |
 | Atom features vs Python | `1e-4` | `1e-5` | `atom_features_golden.rs` | Per-element allclose |
 | MSA features vs Python | `1e-5` | `1e-6` | `msa_features_golden.rs` | Per-element allclose |
-| MSA module forward | `1e-4` | `1e-5` | `msa_module_golden.rs` | Max-abs-diff with scale |
+| MSA module forward | `1e-4` | `1e-5` | `msa_module_golden.rs` | Elementwise allclose |
 | Pairformer layer forward | `1e-4` | `1e-5` | `pairformer_golden.rs` | Max-abs-diff with scale |
 | Trunk init (rel_pos, s_init) | `1e-4` | `1e-5` | `trunk_init_golden.rs` | Max-abs-diff with scale |
 | Input embedder forward | `1e-4` | `1e-5` | `input_embedder_golden.rs` | Max-abs-diff with scale |
@@ -218,6 +218,7 @@ When adding new golden tests, use the tightest tolerance that passes consistentl
 | `hparams/*.json` | `python3 scripts/export_hparams_from_ckpt.py <ckpt> <out>` | Python + checkpoint |
 | `msa_module_golden/*.safetensors` | `PYTHONPATH=boltz-reference/src python3 scripts/export_msa_module_golden.py` | Python + torch + Boltz |
 | `pairformer_golden/*.safetensors` | `PYTHONPATH=boltz-reference/src python3 scripts/export_pairformer_golden.py` | Python + torch + Boltz |
+| `{template,diffusion}_golden/*.safetensors` | `PYTHONPATH=boltz-reference/src python3 scripts/export_template_diffusion_goldens.py` | Python + torch + Boltz |
 | `trunk_init_golden/*.safetensors` | `PYTHONPATH=boltz-reference/src python3 scripts/export_trunk_init_golden.py` | Python + torch + Boltz |
 | `input_embedder_golden/*.safetensors` | `PYTHONPATH=boltz-reference/src python3 scripts/export_input_embedder_golden.py` | Python + torch + Boltz |
 
@@ -259,8 +260,6 @@ PYTHONPATH=boltz-reference/src python3 scripts/export_trunk_init_golden.py
 PYTHONPATH=boltz-reference/src python3 scripts/export_input_embedder_golden.py
 
 # Run opt-in tests
-export BOLTR_RUN_MSA_GOLDEN=1
-export BOLTR_RUN_PAIRFORMER_GOLDEN=1
 export BOLTR_RUN_TRUNK_INIT_GOLDEN=1
 export BOLTR_RUN_INPUT_EMBEDDER_GOLDEN=1
 scripts/cargo-tch test -p boltr-backend-tch --features tch-backend

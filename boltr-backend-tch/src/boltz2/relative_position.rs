@@ -4,7 +4,7 @@
 //! Python parity for `rel_pos` + `s_init` weights: opt-in `BOLTR_RUN_TRUNK_INIT_GOLDEN=1` +
 //! [`tests/trunk_init_golden.rs`](../../tests/trunk_init_golden.rs).
 
-use tch::nn::{linear, LinearConfig, Module, Path};
+use tch::nn::{linear, LinearConfig, Path};
 use tch::{Device, Kind, Tensor};
 
 /// Index features required for [`RelativePositionEncoder::forward`], matching Boltz featurizer keys.
@@ -25,7 +25,6 @@ pub struct RelativePositionEncoder {
     s_max: i64,
     fix_sym_check: bool,
     cyclic_pos_enc: bool,
-    device: Device,
 }
 
 impl RelativePositionEncoder {
@@ -36,7 +35,7 @@ impl RelativePositionEncoder {
         s_max: Option<i64>,
         fix_sym_check: bool,
         cyclic_pos_enc: bool,
-        device: Device,
+        _device: Device,
     ) -> Self {
         let r_max = r_max.unwrap_or(32);
         let s_max = s_max.unwrap_or(2);
@@ -56,7 +55,6 @@ impl RelativePositionEncoder {
             s_max,
             fix_sym_check,
             cyclic_pos_enc,
-            device,
         }
     }
 
@@ -93,14 +91,12 @@ impl RelativePositionEncoder {
         let mut d_residue = (d_residue + self.r_max).clamp(0, r2);
         let off_chain = Tensor::full_like(&d_residue, r2 + 1);
         d_residue = d_residue.where_self(&b_same_chain, &off_chain);
-        let a_rel_pos = d_residue.one_hot(r2 + 2);
 
         let mut d_token =
             (token_index.unsqueeze(2) - token_index.unsqueeze(1) + self.r_max).clamp(0, r2);
         let same_res = b_same_chain.bitwise_and_tensor(&b_same_residue);
         let off_tok = Tensor::full_like(&d_token, r2 + 1);
         d_token = d_token.where_self(&same_res, &off_tok);
-        let a_rel_token = d_token.one_hot(r2 + 2);
 
         let mut d_chain =
             (sym_id.unsqueeze(2) - sym_id.unsqueeze(1) + self.s_max).clamp(0, 2 * self.s_max);
@@ -113,17 +109,37 @@ impl RelativePositionEncoder {
         let off_ch = Tensor::full_like(&d_chain, s2 + 1);
         // Match Python `torch.where(cond, off, d_chain)`: `off.where_self(cond, d_chain)`.
         d_chain = off_ch.where_self(&cond, &d_chain);
-        let a_rel_chain = d_chain.one_hot(s2 + 2);
+        self.project_categories(&d_residue, &d_token, &b_same_entity, &d_chain)
+    }
 
-        let b_ent_f = b_same_entity.unsqueeze(-1).to_kind(Kind::Float);
-        let pieces = vec![
-            a_rel_pos.to_kind(Kind::Float),
-            a_rel_token.to_kind(Kind::Float),
-            b_ent_f,
-            a_rel_chain.to_kind(Kind::Float),
-        ];
-        let cat = Tensor::cat(&pieces, -1);
-        self.linear_layer.forward(&cat)
+    fn project_categories(
+        &self,
+        residue: &Tensor,
+        token: &Tensor,
+        entity: &Tensor,
+        chain: &Tensor,
+    ) -> Tensor {
+        let weights = self.linear_layer.ws.transpose(0, 1).contiguous();
+        let width = 2 * self.r_max + 2;
+        let entity_column = weights.get(2 * width);
+        let (batch, n, _) = residue.size3().expect("pairwise index tensor");
+        let output = Tensor::empty(
+            [batch, n, n, weights.size()[1]],
+            (weights.kind(), weights.device()),
+        );
+        // Each one-hot projection selects one weight column. Limit the temporary
+        // embeddings to a strip of rows, writing directly into the final layout.
+        for start in (0..n).step_by(32) {
+            let len = (n - start).min(32);
+            let rows = |x: &Tensor| x.narrow(1, start, len);
+            let lookup = |indices: Tensor| Tensor::embedding(&weights, &indices, -1, false, false);
+            let mut strip = lookup(rows(residue));
+            strip += lookup(rows(token) + width);
+            strip += rows(entity).unsqueeze(-1).to_kind(weights.kind()) * &entity_column;
+            strip += lookup(rows(chain) + 2 * width + 1);
+            output.narrow(1, start, len).copy_(&strip);
+        }
+        output
     }
 }
 
@@ -131,6 +147,33 @@ impl RelativePositionEncoder {
 mod tests {
     use super::*;
     use tch::nn::VarStore;
+
+    #[test]
+    fn tiled_projection_matches_dense_one_hot_across_row_boundaries() {
+        use tch::nn::Module;
+        let vs = VarStore::new(Device::Cpu);
+        let enc =
+            RelativePositionEncoder::new(vs.root(), 13, Some(3), Some(2), true, false, Device::Cpu);
+        let options = (Kind::Int64, Device::Cpu);
+        let shape = [2, 35, 35];
+        let residue = Tensor::randint(8, shape, options);
+        let token = Tensor::randint(8, shape, options);
+        let entity = Tensor::randint(2, shape, options);
+        let chain = Tensor::randint(6, shape, options);
+        let dense = Tensor::cat(
+            &[
+                residue.one_hot(8),
+                token.one_hot(8),
+                entity.unsqueeze(-1),
+                chain.one_hot(6),
+            ],
+            -1,
+        )
+        .to_kind(Kind::Float);
+        let reference = enc.linear_layer.forward(&dense);
+        let projected = enc.project_categories(&residue, &token, &entity, &chain);
+        assert!(projected.allclose(&reference, 1e-5, 1e-6, false));
+    }
 
     #[test]
     fn forward_matches_expected_shape() {

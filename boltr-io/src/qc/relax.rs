@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use crate::qc::geometry::{add, distance, normalize, scale, sub};
-use crate::qc::protein::{heavy_atoms, protein_chains};
+use crate::qc::protein::{exported_atom_indices, heavy_atom_indices, protein_chains};
 use crate::qc::report::QcThresholds;
 use crate::structure_v2::StructureV2Tables;
 
@@ -87,13 +87,13 @@ fn bonded_pairs(
     out
 }
 
-fn sync_flat_coords(structure: &mut StructureV2Tables) {
+fn sync_flat_coords(structure: &mut StructureV2Tables, exported: &[usize]) {
     let base = structure.ensemble_base_offset(0);
     if base < 0 {
         return;
     }
     let base = base as usize;
-    for i in 0..structure.atoms.len() {
+    for &i in exported {
         let j = base + i;
         if j < structure.coords.len() {
             structure.coords[j] = structure.atoms[i].coords;
@@ -109,6 +109,15 @@ pub fn relax_structure(
     structure: &mut StructureV2Tables,
     thresholds: QcThresholds,
 ) -> RelaxationOutcome {
+    let exported = exported_atom_indices(structure);
+    if let Some(error) = super::coordinate_error(structure, &exported) {
+        return RelaxationOutcome {
+            attempted: false,
+            iterations: 0,
+            max_displacement: 0.0,
+            message: error.to_string(),
+        };
+    }
     let rs = restraints(structure);
     if rs.is_empty() {
         return RelaxationOutcome {
@@ -119,13 +128,18 @@ pub fn relax_structure(
         };
     }
     let bonded = bonded_pairs(&rs, structure);
-    let initial: Vec<_> = structure.atoms.iter().map(|a| a.coords).collect();
+    let initial: Vec<_> = exported
+        .iter()
+        .map(|&i| structure.atoms[i].coords)
+        .collect();
+    let heavy = heavy_atom_indices(structure, &exported);
     let iterations = 300;
     let step = 0.045_f32;
     let clash_target = thresholds.hard_overlap.max(1.05);
 
+    let mut delta = vec![[0.0_f32; 3]; structure.atoms.len()];
     for _ in 0..iterations {
-        let mut delta = vec![[0.0_f32; 3]; structure.atoms.len()];
+        delta.fill([0.0; 3]);
         for r in &rs {
             if r.a >= structure.atoms.len() || r.b >= structure.atoms.len() {
                 continue;
@@ -145,40 +159,24 @@ pub fn relax_structure(
             delta[r.b] = sub(delta[r.b], corr);
         }
 
-        let heavy = heavy_atoms(structure);
-        for i in 0..heavy.len() {
-            for j in (i + 1)..heavy.len() {
-                let a = &heavy[i];
-                let b = &heavy[j];
-                let key = (a.index.min(b.index), a.index.max(b.index));
-                if bonded.contains(&key) {
-                    continue;
-                }
-                let ab = sub(b.coords, a.coords);
-                let d = distance(a.coords, b.coords);
-                if d >= clash_target {
-                    continue;
-                }
+        super::spatial::for_each_close_pair(&structure.atoms, &heavy, clash_target, |i, j, d| {
+            if !bonded.contains(&(i, j)) {
+                let ab = sub(structure.atoms[j].coords, structure.atoms[i].coords);
                 let dir = normalize(ab).unwrap_or([1.0, 0.0, 0.0]);
                 let corr = scale(dir, 0.5 * step * (clash_target - d).clamp(0.0, 1.0));
-                delta[a.index] = sub(delta[a.index], corr);
-                delta[b.index] = add(delta[b.index], corr);
+                delta[i] = sub(delta[i], corr);
+                delta[j] = add(delta[j], corr);
             }
-        }
-
-        for (atom, d) in structure.atoms.iter_mut().zip(delta.iter()) {
-            if atom.is_present {
-                atom.coords = add(atom.coords, *d);
-            }
+        });
+        for &i in &exported {
+            structure.atoms[i].coords = add(structure.atoms[i].coords, delta[i]);
         }
     }
-    sync_flat_coords(structure);
+    sync_flat_coords(structure, &exported);
 
     let mut max_displacement = 0.0_f32;
-    for (atom, start) in structure.atoms.iter().zip(initial.iter()) {
-        if atom.is_present {
-            max_displacement = max_displacement.max(distance(atom.coords, *start));
-        }
+    for (&i, start) in exported.iter().zip(initial) {
+        max_displacement = max_displacement.max(distance(structure.atoms[i].coords, start));
     }
 
     RelaxationOutcome {

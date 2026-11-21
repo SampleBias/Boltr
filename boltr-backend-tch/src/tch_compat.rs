@@ -4,13 +4,15 @@ use std::borrow::Borrow;
 use tch::nn::{layer_norm, LayerNorm, LayerNormConfig, Module, Path};
 use tch::Tensor;
 
-/// LayerNorm over the last dimension: `normalized_shape = [dim]`, `eps = dim * 1e-5`, affine on.
+const LAYER_NORM_EPS: f64 = 1e-5;
+
+/// Affine LayerNorm over the last dimension, matching Boltz.
 pub(crate) fn layer_norm_1d<'a, P: Borrow<Path<'a>>>(path: P, dim: i64) -> LayerNorm {
     layer_norm(
         path,
         vec![dim],
         LayerNormConfig {
-            eps: dim as f64 * 1e-5,
+            eps: LAYER_NORM_EPS,
             elementwise_affine: true,
             ..Default::default()
         },
@@ -25,7 +27,6 @@ pub(crate) fn layer_norm_1d<'a, P: Borrow<Path<'a>>>(path: P, dim: i64) -> Layer
 pub(crate) struct LayerNormWeightOnly {
     weight: Tensor,
     normalized_shape: Vec<i64>,
-    eps: f64,
 }
 
 impl LayerNormWeightOnly {
@@ -35,7 +36,6 @@ impl LayerNormWeightOnly {
         Self {
             weight,
             normalized_shape: vec![dim],
-            eps: dim as f64 * 1e-5,
         }
     }
 }
@@ -47,7 +47,7 @@ impl Module for LayerNormWeightOnly {
             self.normalized_shape.as_slice(),
             Some(&self.weight),
             None,
-            self.eps,
+            LAYER_NORM_EPS,
             true,
         )
     }
@@ -70,4 +70,28 @@ pub(crate) fn linear_no_bias<'a, P: Borrow<tch::nn::Path<'a>>>(
             ..Default::default()
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tch::{nn::VarStore, Device};
+
+    #[test]
+    fn layer_norm_epsilon_is_independent_of_width() {
+        let vs = VarStore::new(Device::Cpu);
+        for width in [4, 32] {
+            let path = vs.root().sub(width.to_string());
+            let input = Tensor::from_slice(&[-0.001_f32, 0.001]).repeat([width / 2]);
+            let expected = &input / (1.0e-6_f64 + 1.0e-5).sqrt();
+            let affine = layer_norm_1d(path.sub("affine"), width);
+            let weight_only = LayerNormWeightOnly::new(path.sub("weight_only"), width);
+            assert!(affine
+                .forward(&input)
+                .allclose(&expected, 1e-5, 1e-6, false));
+            assert!(weight_only
+                .forward(&input)
+                .allclose(&expected, 1e-5, 1e-6, false));
+        }
+    }
 }

@@ -149,6 +149,10 @@ enum Commands {
         #[arg(long)]
         recycling_steps: Option<i64>,
 
+        /// LibTorch random seed for reproducible native model sampling.
+        #[arg(long)]
+        seed: Option<i64>,
+
         /// Diffusion sampler steps (Boltz CLI default: 200).
         #[arg(long)]
         sampling_steps: Option<i64>,
@@ -304,10 +308,25 @@ enum Commands {
         require_device: Option<String>,
     },
 
-    /// Structure benchmark evaluation (not implemented; see boltz-reference docs).
+    /// Benchmark the fixed experimental structure panel on CPU.
     Eval {
-        /// Test directory label (reserved for future use).
-        test_dir: String,
+        /// New directory for the report, predictions, and process logs.
+        output: PathBuf,
+        /// Structure checkpoint bound to this run (.safetensors for native, .ckpt for Boltz).
+        #[arg(long)]
+        checkpoint: PathBuf,
+        /// Native predictor or the upstream Boltz comparison.
+        #[arg(long, value_parser = ["native", "boltz"], default_value = "native")]
+        engine: String,
+        /// Upstream Boltz executable for --engine boltz.
+        #[arg(long, default_value = "boltz")]
+        bolt_command: PathBuf,
+        /// Validated CCD JSON for the native predictor.
+        #[arg(long)]
+        extra_mols_dir: Option<PathBuf>,
+        /// Model asset cache used by the selected predictor.
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
     },
 
     /// Convert an MSA file (`.a3m`, `.a3m.gz`, or Boltz `.csv`) to a Boltz `MSA` `.npz`.
@@ -450,6 +469,7 @@ async fn main() -> Result<()> {
             diffusion_samples,
             max_parallel_samples,
             quality_preset,
+            seed,
             step_scale,
             output_format,
             max_msa_seqs,
@@ -500,6 +520,7 @@ async fn main() -> Result<()> {
                 diffusion_samples,
                 max_parallel_samples,
                 quality_preset,
+                seed,
                 step_scale,
                 output_format,
                 max_msa_seqs,
@@ -559,15 +580,36 @@ async fn main() -> Result<()> {
         // =======================================================================
         // eval
         // =======================================================================
-        Commands::Eval { test_dir } => {
-            tracing::info!(test_dir = %test_dir, "boltr eval is not implemented");
-            eprintln!(
-                "boltr eval: native evaluation is not implemented.\n\
-                 Boltz benchmark metrics (lDDT, DockQ, etc.) use OpenStructure via Docker.\n\
-                 See: boltz-reference/docs/evaluation.md\n\
-                 Prerequisites: Docker and a compatible OpenStructure image."
+        Commands::Eval {
+            output,
+            checkpoint,
+            engine,
+            bolt_command,
+            extra_mols_dir,
+            cache_dir,
+        } => {
+            let predictor = if engine == "native" {
+                std::env::current_exe()?
+            } else {
+                which::which(bolt_command).context("locate upstream boltz executable")?
+            };
+            let config = serde_json::json!({
+                "engine": engine, "output": output, "checkpoint": checkpoint,
+                "predictor": predictor, "extra_mols_dir": extra_mols_dir, "cache_dir": cache_dir,
+            });
+            let status = std::process::Command::new("python3")
+                .args([
+                    "-c",
+                    include_str!("accuracy_panel.py"),
+                    &config.to_string(),
+                    include_str!("../fixtures/accuracy_panel.json"),
+                ])
+                .status()
+                .context("start accuracy evaluation with Python 3")?;
+            anyhow::ensure!(
+                status.success(),
+                "accuracy panel failed; see the report and case logs"
             );
-            std::process::exit(2);
         }
 
         // =======================================================================
@@ -673,6 +715,7 @@ struct PredictFlowArgs {
     diffusion_samples: Option<i64>,
     max_parallel_samples: Option<i64>,
     quality_preset: bool,
+    seed: Option<i64>,
     step_scale: f64,
     output_format: OutputFormat,
     max_msa_seqs: usize,
@@ -720,6 +763,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         diffusion_samples,
         max_parallel_samples,
         quality_preset,
+        seed,
         step_scale,
         output_format,
         max_msa_seqs,
@@ -1085,6 +1129,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
             affinity,
             use_potentials,
             quality_preset,
+            seed,
             overrides,
             step_scale,
             output_format,
@@ -1113,6 +1158,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
     #[cfg(not(feature = "tch"))]
     {
         let _ = (
+            seed,
             &cache,
             recycling_steps,
             sampling_steps,

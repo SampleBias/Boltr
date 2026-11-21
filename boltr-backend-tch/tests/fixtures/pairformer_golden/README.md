@@ -12,11 +12,10 @@ PYTHONPATH=boltz-reference/src python scripts/export_pairformer_golden.py
 
 Writes `pairformer_layer_golden.safetensors` (weights under `layers.0.*` + `golden.*` tensors).
 
-## Run Rust check (opt-in)
+## Run the Rust check
+
+The fixture uses seeded nonzero residual projections and two sequence lengths in a padded batch. The feature-enabled test compares outputs from both the layer and the trunk recycling path.
 
 ```bash
-BOLTR_RUN_PAIRFORMER_GOLDEN=1 LD_LIBRARY_PATH="$PWD/.venv/lib/python3.12/site-packages/torch/lib:$LD_LIBRARY_PATH" \
-  scripts/cargo-tch test -p boltr-backend-tch --features tch-backend pairformer_layer_allclose_python_golden
+scripts/cargo-tch test -p boltr-backend-tch --features tch-backend --test pairformer_golden
 ```
-
-Default `cargo test` skips the assertion so clones without LibTorch or without regenerating the file stay green.

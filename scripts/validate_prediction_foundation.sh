@@ -12,9 +12,7 @@ cargo test --workspace --locked --offline -j "${BOLTR_BUILD_JOBS:-1}"
 
 if [[ "${BOLTR_VALIDATE_TCH:-0}" == 1 ]]; then
     # Configure LIBTORCH and its runtime library path before invoking this script.
-    # Only these two backend Python-reference tensor fixtures are checked in.
     OMP_NUM_THREADS="${OMP_NUM_THREADS:-2}" \
-    BOLTR_RUN_MSA_GOLDEN=1 BOLTR_RUN_PAIRFORMER_GOLDEN=1 \
         cargo test --workspace --all-features --locked --offline -j "${BOLTR_BUILD_JOBS:-1}"
 else
     echo "Native backend not checked; set BOLTR_VALIDATE_TCH=1 with a compatible LibTorch installation."

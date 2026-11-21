@@ -1,54 +1,51 @@
-//! Opt-in LibTorch goldens for template + diffusion (`BOLTR_RUN_TEMPLATE_GOLDEN`, `BOLTR_RUN_DIFFUSION_GOLDEN`).
-//!
-//! Generate fixtures with `scripts/export_*_golden.py` when the Python Boltz tree is available.
-//! Default `cargo test` skips heavy assertions.
+#![cfg(feature = "tch-backend")]
 
-use std::path::Path;
-
-fn template_golden_requested() -> bool {
-    std::env::var("BOLTR_RUN_TEMPLATE_GOLDEN")
-        .map(|v| v == "1")
-        .unwrap_or(false)
-}
-
-fn diffusion_golden_requested() -> bool {
-    std::env::var("BOLTR_RUN_DIFFUSION_GOLDEN")
-        .map(|v| v == "1")
-        .unwrap_or(false)
-}
-
-fn template_fixture() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/template_golden/template_module_golden.safetensors")
-}
-
-fn diffusion_fixture() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/diffusion_golden/diffusion_step_golden.safetensors")
-}
+use boltr_backend_tch::boltz2::{TemplateFeatures, TemplateV2Module};
+use std::{collections::HashMap, path::Path};
+use tch::{nn::VarStore, Device, Tensor};
 
 #[test]
-fn template_module_golden_opt_in() {
-    if !template_golden_requested() {
-        return;
-    }
-    let p = template_fixture();
-    assert!(
-        p.is_file(),
-        "missing {}; generate with scripts/export_template_golden.py when present upstream",
-        p.display()
+fn template_matches_masked_python_reference() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/template_golden/template_module_golden.safetensors");
+    let mut vs = VarStore::new(Device::Cpu);
+    let model = TemplateV2Module::new(
+        vs.root(),
+        16,
+        8,
+        1,
+        Some(0.),
+        Some(4),
+        Some(2),
+        None,
+        None,
+        None,
+        None,
+        None,
+        Device::Cpu,
     );
-}
-
-#[test]
-fn diffusion_step_golden_opt_in() {
-    if !diffusion_golden_requested() {
-        return;
-    }
-    let p = diffusion_fixture();
+    vs.load(&path).unwrap();
+    let tensors: HashMap<_, _> = Tensor::read_safetensors(path)
+        .unwrap()
+        .into_iter()
+        .collect();
+    let get = |name: &str| &tensors[&format!("golden.{name}")];
+    let feats = TemplateFeatures {
+        template_restype: get("template_restype"),
+        template_frame_rot: get("template_frame_rot"),
+        template_frame_t: get("template_frame_t"),
+        template_mask_frame: get("template_mask_frame"),
+        template_cb: get("template_cb"),
+        template_ca: get("template_ca"),
+        template_mask_cb: get("template_mask_cb"),
+        visibility_ids: get("visibility_ids"),
+        template_mask: get("template_mask"),
+    };
+    let actual = model.forward(get("z"), &feats, get("pair"), false);
+    assert!(get("bias").abs().max().double_value(&[]) > 0.01);
     assert!(
-        p.is_file(),
-        "missing {}; generate with scripts/export_diffusion_golden.py when present upstream",
-        p.display()
+        actual.allclose(get("bias"), 1e-4, 1e-5, false),
+        "template max error {}",
+        (actual - get("bias")).abs().max().double_value(&[])
     );
 }

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use boltr_backend_tch::{
     resolve_predict_args, Boltz2DiffusionArgs, Boltz2Hparams, Boltz2Model, Boltz2PredictArgs,
-    ConfidenceOutput, PredictArgsCliOverrides, PredictStepOutput, RelPosFeatures, SteeringParams,
+    PredictArgsCliOverrides, PredictStepOutput, RelPosFeatures, SteeringParams,
 };
 use boltr_io::config::BoltzInput;
 use boltr_io::{
@@ -79,17 +79,10 @@ fn diffusion_sample_coords_to_xyz_vec(
         );
     };
 
-    let t = t.to_kind(Kind::Float).to_device(tch::Device::Cpu);
-    let n = t.size()[0] as usize;
-    let mut v = Vec::with_capacity(n);
-    for i in 0..n {
-        v.push([
-            t.double_value(&[i as i64, 0]) as f32,
-            t.double_value(&[i as i64, 1]) as f32,
-            t.double_value(&[i as i64, 2]) as f32,
-        ]);
-    }
-    Ok(v)
+    let t = t.to_kind(Kind::Float).to_device(Device::Cpu).contiguous();
+    let mut coords = vec![[0.0_f32; 3]; t.size()[0] as usize];
+    t.f_copy_data(coords.as_flattened_mut(), t.numel())?;
+    Ok(coords)
 }
 
 fn diffusion_sample_count(coord_tensor: &Tensor) -> i64 {
@@ -128,15 +121,7 @@ fn tensor_scalar_at(t: &Tensor, idx: i64) -> Option<f64> {
 }
 
 /// Expected-value PAE matrix `[N, N]` (Å) for one diffusion sample index.
-fn confidence_pae_matrix_for_sample(
-    conf: &ConfidenceOutput,
-    sample_idx: i64,
-) -> Result<Array2<f32>> {
-    let pae = conf
-        .pae
-        .to_kind(Kind::Float)
-        .to_device(Device::Cpu)
-        .contiguous();
+fn confidence_pae_matrix_for_sample(pae: &Tensor, sample_idx: i64) -> Result<Array2<f32>> {
     let matrix = match pae.dim() {
         2 => {
             if sample_idx != 0 {
@@ -144,7 +129,7 @@ fn confidence_pae_matrix_for_sample(
                     "PAE tensor is 2D but sample_idx={sample_idx} (expected 0 for single-sample output)"
                 );
             }
-            pae
+            pae.shallow_clone()
         }
         3 => {
             let batch = pae.size()[0];
@@ -155,6 +140,10 @@ fn confidence_pae_matrix_for_sample(
         }
         d => bail!("unexpected PAE tensor rank {d} (expected 2 or 3)"),
     };
+    let matrix = matrix
+        .to_kind(Kind::Float)
+        .to_device(Device::Cpu)
+        .contiguous();
     let shape = matrix.size();
     if shape.len() != 2 {
         bail!(
@@ -184,7 +173,7 @@ fn maybe_write_full_pae_npz(
         .confidence
         .as_ref()
         .ok_or_else(|| anyhow!("--write-full-pae requested but confidence output is missing"))?;
-    let pae = confidence_pae_matrix_for_sample(conf, ranking.selected_sample)
+    let pae = confidence_pae_matrix_for_sample(&conf.pae, ranking.selected_sample)
         .context("extract PAE matrix from confidence head")?;
     let path =
         boltr_io::write_pae_npz_path(out_dir, record_id, 0, pae.view()).context("write PAE npz")?;
@@ -377,29 +366,47 @@ fn coord_stats_json(xyz: &[[f32; 3]]) -> serde_json::Value {
     })
 }
 
-fn qc_dry_run_report(
-    structure: &boltr_io::StructureV2Tables,
-    model_filename: String,
-) -> boltr_io::QcReport {
-    let thresholds = boltr_io::QcThresholds::default();
-    let initial = boltr_io::validate_structure_qc(
-        structure,
-        model_filename.clone(),
-        thresholds,
-        false,
-        false,
-    );
-    if initial.passed {
-        return initial;
+struct QcCandidate {
+    structure: boltr_io::StructureV2Tables,
+    report: boltr_io::QcReport,
+}
+
+impl QcCandidate {
+    fn evaluate(structure: boltr_io::StructureV2Tables, model_filename: &str) -> Self {
+        let thresholds = boltr_io::QcThresholds::default();
+        let initial =
+            boltr_io::validate_structure_qc(&structure, model_filename, thresholds, false, false);
+        if initial.passed || initial.coordinate_error.is_some() {
+            return Self {
+                structure,
+                report: initial,
+            };
+        }
+        let mut relaxed = structure.clone();
+        let outcome = boltr_io::relax_structure(&mut relaxed, thresholds);
+        if !outcome.attempted {
+            return Self {
+                structure,
+                report: initial,
+            };
+        }
+        let mut report =
+            boltr_io::validate_structure_qc(&relaxed, model_filename, thresholds, true, false);
+        if report.passed {
+            report.relaxation_fixed = true;
+            tracing::debug!(
+                max_displacement = outcome.max_displacement,
+                iterations = outcome.iterations,
+                "QC relaxation fixed structure geometry"
+            );
+            Self {
+                structure: relaxed,
+                report,
+            }
+        } else {
+            Self { structure, report }
+        }
     }
-    let mut relaxed = structure.clone();
-    boltr_io::relax_structure(&mut relaxed, thresholds);
-    let mut relaxed_report =
-        boltr_io::validate_structure_qc(&relaxed, model_filename, thresholds, true, false);
-    if relaxed_report.passed {
-        relaxed_report.relaxation_fixed = true;
-    }
-    relaxed_report
 }
 
 fn first_failed_geometry_json(report: &boltr_io::QcReport) -> serde_json::Value {
@@ -615,7 +622,7 @@ fn try_predict_from_preprocess(
         .and_then(|s| s.to_str())
         .unwrap_or("prediction_model_0.cif")
         .to_string();
-    let mut selected: Option<(SampleRanking, boltr_io::StructureV2Tables)> = None;
+    let mut selected = None;
     let mut sample_summaries = Vec::new();
 
     for ranking in rankings {
@@ -645,7 +652,8 @@ fn try_predict_from_preprocess(
 
         let mut candidate = inference_input.structure.clone();
         let applied = apply_mapped_predicted_coords(&mut candidate, &xyz, &crop_atom_indices)?;
-        let qc_report = qc_dry_run_report(&candidate, model_filename.clone());
+        let candidate = QcCandidate::evaluate(candidate, &model_filename);
+        let qc_report = &candidate.report;
         let passed_qc = qc_report.passed;
         sample_summaries.push(serde_json::json!({
             "sample": ranking.selected_sample,
@@ -657,7 +665,7 @@ fn try_predict_from_preprocess(
             "qc_passed_after_relax": passed_qc,
             "fail_reasons": &qc_report.fail_reasons,
             "steric_clashes": qc_report.steric_clashes.len(),
-            "first_failed_geometry": first_failed_geometry_json(&qc_report),
+            "first_failed_geometry": first_failed_geometry_json(qc_report),
         }));
         if passed_qc && selected.is_none() {
             selected = Some((ranking, candidate));
@@ -682,7 +690,7 @@ fn try_predict_from_preprocess(
     std::fs::write(&debug_path, serde_json::to_vec_pretty(&debug_json)?)
         .with_context(|| format!("write {}", debug_path.display()))?;
 
-    let (ranking, mut selected_structure) = selected
+    let (ranking, mut candidate) = selected
         .context("all native samples failed geometry QC; see native_predict_debug.json (no fallback prediction was substituted)")?;
     let source_note = "Structure written from native Rust diffusion after QC passed.".to_string();
     if let Some(conf) = out.confidence.as_ref() {
@@ -701,7 +709,7 @@ fn try_predict_from_preprocess(
             if !value.is_finite() {
                 bail!("nonfinite pLDDT for exported sample");
             }
-            for atom in &mut selected_structure.atoms
+            for atom in &mut candidate.structure.atoms
                 [token.atom_idx as usize..(token.atom_idx + token.atom_num) as usize]
             {
                 atom.plddt = value as f32;
@@ -721,7 +729,7 @@ fn try_predict_from_preprocess(
             serde_json::to_vec_pretty(&confidence)?,
         )?;
     }
-    write_structure_file(out_dir, &record_id, 0, output_format, &selected_structure)?;
+    write_structure_file(out_dir, &record_id, 0, output_format, &candidate)?;
     if let Some(ref aff) = out.affinity {
         let pred = tensor_scalar_at(&aff.affinity_pred_value, 0).unwrap_or(f64::NAN);
         let prob = tensor_scalar_at(&aff.affinity_logits_binary.sigmoid(), 0).unwrap_or(f64::NAN);
@@ -765,6 +773,7 @@ pub struct PredictTchArgs<'a> {
     pub affinity: bool,
     pub use_potentials: bool,
     pub quality_preset: bool,
+    pub seed: Option<i64>,
     pub overrides: PredictArgsCliOverrides,
     pub step_scale: f64,
     pub output_format: OutputFormat,
@@ -891,15 +900,6 @@ fn resolve_conf_checkpoint(checkpoint: Option<&Path>, cache: &Path) -> Result<Pa
 // Output writers
 // ===========================================================================
 
-fn warn_if_all_present_coords_zero(structure: &boltr_io::StructureV2Tables, context: &'static str) {
-    if structure.present_atoms_all_coords_near_zero(1e-12) {
-        tracing::warn!(
-            context,
-            "all Cartesian coordinates for present atoms are zero; may be preprocess placeholders or a failed coordinate write"
-        );
-    }
-}
-
 fn structure_primary_path(
     out_dir: &Path,
     record_id: &str,
@@ -945,66 +945,39 @@ fn write_qc_reports(record_dir: &Path, base: &str, report: &boltr_io::QcReport) 
     Ok(())
 }
 
-/// Write structure files only after universal QC passes. Failed structures are emitted with
-/// `.failed.*` suffixes and never become the canonical final `.cif`/`.pdb`.
-#[allow(clippy::too_many_arguments)]
 fn write_structure_file(
     out_dir: &Path,
     record_id: &str,
     model_rank: usize,
     output_format: OutputFormat,
-    structure: &boltr_io::StructureV2Tables,
+    candidate: &QcCandidate,
 ) -> Result<PathBuf> {
     let record_dir = out_dir.join(record_id);
     std::fs::create_dir_all(&record_dir)
         .with_context(|| format!("mkdir {}", record_dir.display()))?;
-
     let base = format!("{record_id}_model_{model_rank}");
-    if structure.present_atoms_all_coords_near_zero(1e-12) {
-        warn_if_all_present_coords_zero(structure, "write_structure_file");
-        bail!(
-            "structure export aborted for {record_id} model {model_rank}: all present atom coordinates are zero. This is a placeholder/reference bundle, not a usable predicted structure; check preprocess bundle completeness and predict_step logs before QC."
-        );
+    let report = &candidate.report;
+    let structure = &candidate.structure;
+    if let Some(error) = &report.coordinate_error {
+        bail!("structure export aborted for {record_id} model {model_rank}: {error}");
     }
-    let primary_path = structure_primary_path(out_dir, record_id, model_rank, output_format);
-    let primary_name = primary_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("prediction_model_0.cif")
-        .to_string();
-    let thresholds = boltr_io::QcThresholds::default();
-    let initial_report =
-        boltr_io::validate_structure_qc(structure, primary_name.clone(), thresholds, false, false);
-
-    if initial_report.passed {
-        let (_pdb, cif) = write_structure_pair(&record_dir, &base, None, structure)?;
-        write_qc_reports(&record_dir, &base, &initial_report)?;
-        tracing::debug!(path = %cif.display(), "wrote QC-passed structure files");
-        return Ok(primary_path);
+    if report.passed {
+        if report.relaxation_fixed {
+            write_structure_pair(&record_dir, &base, Some("relaxed"), structure)?;
+        }
+        write_structure_pair(&record_dir, &base, None, structure)?;
+        write_qc_reports(&record_dir, &base, report)?;
+        return Ok(structure_primary_path(
+            out_dir,
+            record_id,
+            model_rank,
+            output_format,
+        ));
     }
-
-    let mut relaxed = structure.clone();
-    let relax_outcome = boltr_io::relax_structure(&mut relaxed, thresholds);
-    let relaxed_report =
-        boltr_io::validate_structure_qc(&relaxed, primary_name, thresholds, true, false);
-    if relaxed_report.passed {
-        write_structure_pair(&record_dir, &base, Some("relaxed"), &relaxed)?;
-        write_structure_pair(&record_dir, &base, None, &relaxed)?;
-        let mut final_report = relaxed_report;
-        final_report.relaxation_fixed = true;
-        write_qc_reports(&record_dir, &base, &final_report)?;
-        tracing::info!(
-            max_displacement = relax_outcome.max_displacement,
-            iterations = relax_outcome.iterations,
-            "QC relaxation fixed structure geometry"
-        );
-        return Ok(primary_path);
-    }
-
     write_structure_pair(&record_dir, &base, Some("failed"), structure)?;
-    write_qc_reports(&record_dir, &base, &relaxed_report)?;
-    let severe_geometry = relaxed_report.steric_clashes.len() >= 1000
-        || relaxed_report.fail_reasons.iter().any(|r| {
+    write_qc_reports(&record_dir, &base, report)?;
+    let severe_geometry = report.steric_clashes.len() >= 1000
+        || report.fail_reasons.iter().any(|r| {
             let r = r.to_ascii_lowercase();
             r.contains("hard steric overlap") || r.contains("ca-ca distance")
         });
@@ -1012,8 +985,8 @@ fn write_structure_file(
         tracing::warn!(
             record_id,
             model_rank,
-            steric_clashes = relaxed_report.steric_clashes.len(),
-            reasons = %relaxed_report.fail_reasons.join("; "),
+            steric_clashes = report.steric_clashes.len(),
+            reasons = %report.fail_reasons.join("; "),
             "structure QC detected severe geometry collapse; failed structure files are debug artifacts"
         );
     }
@@ -1023,9 +996,9 @@ fn write_structure_file(
         " See the `.qc.txt` / `.qc.json` report and `.failed.*` files for diagnostics."
     };
     bail!(
-        "structure QC failed after relaxation for {record_id} model {model_rank}: {}. Steric clashes: {}.{guidance}",
-        relaxed_report.fail_reasons.join("; "),
-        relaxed_report.steric_clashes.len()
+        "structure QC failed for {record_id} model {model_rank}: {}. Steric clashes: {}.{guidance}",
+        report.fail_reasons.join("; "),
+        report.steric_clashes.len()
     )
 }
 
@@ -1034,6 +1007,29 @@ mod qc_export_tests {
     use super::*;
     use boltr_io::boltz_const::{chain_type_id, token_id};
     use boltr_io::{AtomV2Row, ChainRow, EnsembleRow, ResidueRow, StructureV2Tables};
+
+    #[test]
+    fn bulk_export_preserves_transposed_coordinates_and_selected_pae() {
+        let t = Tensor::arange(12, (Kind::Double, Device::Cpu)).reshape([3, 4]);
+        assert_eq!(
+            diffusion_sample_coords_to_xyz_vec(&t, 0).unwrap(),
+            vec![[0., 4., 8.], [1., 5., 9.], [2., 6., 10.], [3., 7., 11.]]
+        );
+        let samples = Tensor::stack(&[t.transpose(0, 1), t.transpose(0, 1) + 20.], 0);
+        assert_eq!(
+            diffusion_sample_coords_to_xyz_vec(&samples, 1).unwrap()[3],
+            [23., 27., 31.]
+        );
+        let matrices = Tensor::arange(18, (Kind::Double, Device::Cpu))
+            .reshape([2, 3, 3])
+            .transpose(1, 2);
+        let selected = confidence_pae_matrix_for_sample(&matrices, 1).unwrap();
+        assert_eq!(
+            selected.as_slice().unwrap(),
+            &[9., 12., 15., 10., 13., 16., 11., 14., 17.]
+        );
+        assert!(confidence_pae_matrix_for_sample(&matrices, 2).is_err());
+    }
 
     #[test]
     fn monomer_and_complex_scores_match_reference() {
@@ -1148,7 +1144,7 @@ mod qc_export_tests {
             "prediction",
             0,
             OutputFormat::Mmcif,
-            &two_ala_structure(),
+            &QcCandidate::evaluate(two_ala_structure(), "prediction_model_0.cif"),
         )
         .expect("QC-passed export");
         let dir = tmp.path().join("prediction");
@@ -1161,12 +1157,61 @@ mod qc_export_tests {
     }
 
     #[test]
+    fn export_reuses_the_relaxed_coordinates_and_report() {
+        let mut structure = two_ala_structure();
+        structure.atoms[5].coords = [4.05, 1.65, 0.0];
+        let before = structure.atoms[5].coords;
+        let mut candidate = QcCandidate::evaluate(structure, "prediction_model_0.cif");
+        assert!(candidate.report.passed && candidate.report.relaxation_fixed);
+        assert_ne!(candidate.structure.atoms[5].coords, before);
+        // Confidence comes from the selected diffusion sample after geometry selection.
+        candidate.structure.atoms[5].plddt = 0.625;
+        let expected_cif = boltr_io::structure_v2_to_mmcif(&candidate.structure);
+        let tmp = tempfile::tempdir().unwrap();
+        let primary =
+            write_structure_file(tmp.path(), "prediction", 0, OutputFormat::Both, &candidate)
+                .unwrap();
+        assert_eq!(std::fs::read_to_string(&primary).unwrap(), expected_cif);
+        assert_eq!(
+            std::fs::read_to_string(primary.with_extension("relaxed.cif")).unwrap(),
+            expected_cif
+        );
+        assert_eq!(
+            std::fs::read(primary.with_extension("pdb")).unwrap(),
+            std::fs::read(primary.with_extension("relaxed.pdb")).unwrap()
+        );
+        assert_eq!(
+            std::fs::read(primary.with_extension("qc.json")).unwrap(),
+            serde_json::to_vec_pretty(&candidate.report).unwrap()
+        );
+    }
+
+    #[test]
+    fn nonfinite_sample_is_rejected_before_structure_output() {
+        let mut structure = two_ala_structure();
+        structure.atoms[4].coords[1] = f32::NAN;
+        let candidate = QcCandidate::evaluate(structure, "prediction_model_0.cif");
+        assert!(!candidate.report.passed && !candidate.report.relaxation_attempted);
+        let tmp = tempfile::tempdir().unwrap();
+        let err = write_structure_file(tmp.path(), "prediction", 0, OutputFormat::Both, &candidate)
+            .unwrap_err();
+        assert!(err.to_string().contains("atom 4 (CB)"));
+        assert_eq!(tmp.path().join("prediction").read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
     fn qc_export_fails_closed_for_missing_backbone() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let mut s = two_ala_structure();
         s.atoms[1].is_present = false;
-        let err = write_structure_file(tmp.path(), "prediction", 0, OutputFormat::Both, &s)
-            .expect_err("missing CA must fail");
+        let err = write_structure_file(
+            tmp.path(),
+            "prediction",
+            0,
+            OutputFormat::Both,
+            &QcCandidate::evaluate(s, "prediction_model_0.cif"),
+        )
+        .expect_err("missing CA must fail");
         assert!(err.to_string().contains("structure QC failed"));
         let dir = tmp.path().join("prediction");
         assert!(!dir.join("prediction_model_0.cif").exists());
@@ -1184,8 +1229,14 @@ mod qc_export_tests {
         for atom in &mut s.atoms {
             atom.coords = [0.0, 0.0, 0.0];
         }
-        let err = write_structure_file(tmp.path(), "prediction", 0, OutputFormat::Both, &s)
-            .expect_err("all-zero placeholder must fail before file export");
+        let err = write_structure_file(
+            tmp.path(),
+            "prediction",
+            0,
+            OutputFormat::Both,
+            &QcCandidate::evaluate(s, "prediction_model_0.cif"),
+        )
+        .expect_err("all-zero placeholder must fail before file export");
         assert!(err
             .to_string()
             .contains("all present atom coordinates are zero"));
@@ -1252,20 +1303,20 @@ mod qc_export_tests {
     }
 
     #[test]
-    fn qc_dry_run_identifies_passing_sample_after_failed_sample() {
+    fn qc_identifies_passing_sample_after_failed_sample() {
         let crop_atoms: Vec<_> = (0..two_ala_structure().atoms.len()).collect();
         let mut failed = two_ala_structure();
         let collapsed = vec![[0.0_f32, 0.0, 0.0]; crop_atoms.len()];
         apply_mapped_predicted_coords(&mut failed, &collapsed, &crop_atoms)
             .expect("apply collapsed sample");
-        let failed_report = qc_dry_run_report(&failed, "prediction_model_0.cif".to_string());
+        let failed_report = QcCandidate::evaluate(failed, "prediction_model_0.cif").report;
         assert!(!failed_report.passed);
 
         let mut passing = two_ala_structure();
         let coords: Vec<_> = two_ala_structure().atoms.iter().map(|a| a.coords).collect();
         apply_mapped_predicted_coords(&mut passing, &coords, &crop_atoms)
             .expect("apply passing sample");
-        let passing_report = qc_dry_run_report(&passing, "prediction_model_0.cif".to_string());
+        let passing_report = QcCandidate::evaluate(passing, "prediction_model_0.cif").report;
         assert!(passing_report.passed);
     }
 }
@@ -1458,6 +1509,7 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         affinity,
         use_potentials,
         quality_preset,
+        seed,
         overrides,
         step_scale,
         output_format,
@@ -1597,6 +1649,9 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         .as_ref()
         .map_err(|e| anyhow!("resolve prediction settings: {e:#}"))?;
 
+    if let Some(seed) = seed {
+        tch::manual_seed(seed);
+    }
     let predict_result = try_predict_from_preprocess(
         &input_path,
         &out_dir,
@@ -1627,6 +1682,7 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         "affinity": affinity,
         "use_potentials": use_potentials,
         "quality_preset": quality_preset,
+        "seed": seed,
         "predict_args": pargs,
         "step_scale": step_scale,
         "checkpoint_sha256": boltr_io::sha256_file(&conf_path)?,

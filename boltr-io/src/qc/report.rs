@@ -92,9 +92,22 @@ pub struct TorsionMeasure {
     pub passed: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, thiserror::Error)]
+pub enum CoordinateError {
+    #[error("nonfinite coordinate at atom {atom_index} ({atom_name})")]
+    NonFinite {
+        atom_index: usize,
+        atom_name: String,
+    },
+    #[error("all present atom coordinates are zero")]
+    AllZero,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct QcReport {
     pub model_filename: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coordinate_error: Option<CoordinateError>,
     pub chain_count: usize,
     pub residue_count: usize,
     pub missing_backbone_atoms: Vec<MissingBackboneAtom>,

@@ -286,7 +286,7 @@ This mirrors `[TODO.md](TODO.md)` at a glance. For authoritative per-row status,
 
 - **Boltz2Model**: `InputEmbedder`, `RelativePositionEncoder`, trunk (MSA, **TemplateV2**, pairformer), **diffusion** + score model, **distogram**, **confidence** v2, **affinity** module, **potentials** / steering hooks.
 - `**predict_step`** / `**predict_step_trunk**` (see `[model.rs](boltr-backend-tch/src/boltz2/model.rs)`).
-- **Opt-in Python goldens**: MSA module, pairformer layer, trunk init, input embedder (`BOLTR_RUN_*_GOLDEN=1` — see `[boltr-backend-tch/tests/fixtures/README.md](boltr-backend-tch/tests/fixtures/README.md)`).
+- The LibTorch tests compare MSA, padded Pairformer, template, and denoiser outputs to Python fixtures. Trunk initialization and the input embedder have additional opt-in comparisons. [Fixture guide](boltr-backend-tch/tests/fixtures/README.md)
 - **VarStore** / **hparams**: smoke fixtures, `[inference_keys](boltr-backend-tch/src/inference_keys.rs)` taxonomy, `[Boltz2Hparams](boltr-backend-tch/src/boltz_hparams.rs)` + Lightning JSON export; strict pairing via `[verify_boltz2_safetensors --reject-unused-file-keys](boltr-backend-tch/src/bin/verify_boltz2_safetensors.rs)` when you need no-extra-keys checks.
 - **Z-init** (`rel_pos`, `s_init`, `token_bonds`, `contact`): `[forward_trunk_with_z_init_terms](boltr-backend-tch/src/boltz2/model.rs)`, unit tests + `[trunk_init_golden.rs](boltr-backend-tch/tests/trunk_init_golden.rs)` for `rel_pos`/`s_init`.
 
@@ -295,7 +295,7 @@ This mirrors `[TODO.md](TODO.md)` at a glance. For authoritative per-row status,
 - `**download`**, `**predict**` (YAML, MSA options, summary JSON, `boltr_predict_args.json`, `--spike-only` trunk smoke with `tch`).
 - `**predict` (tch):** with preprocess `**manifest.json` + `.npz`** next to the YAML → `**load_input` → collate → `predict_step` → PDB/mmCIF** (`[collate_predict_bridge.rs](boltr-cli/src/collate_predict_bridge.rs)`). Confidence / PAE npz from the CLI still depend on loading the confidence stack and wiring tensors (`[TODO.md` §5.10](TODO.md)).
 - **Flags parity** — see `[TODO.md` §6](TODO.md) (`--recycling-steps`, `--sampling-steps`, diffusion samples, potentials, affinity, …).
-- `**eval`** — stub with pointer to [upstream evaluation docs](boltz-reference/docs/evaluation.md) (full benchmark tooling not ported).
+- `boltr eval` runs the fixed CPU panel and reports Cα-lDDT, elapsed time, and peak memory for each structure. [Panel usage](docs/ACCURACY_PANEL.md)
 
 ### Tooling, testing, CI
 

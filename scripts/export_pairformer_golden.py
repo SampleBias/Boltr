@@ -48,16 +48,19 @@ def main() -> int:
         print(e, file=sys.stderr)
         return 1
 
+    import numpy as np
     import torch
 
+    np.random.seed(0)  # SciPy initializes the reference model's truncated-normal weights.
     torch.manual_seed(0)
+    torch.set_num_threads(1)
     # Small shapes; token_s divisible by num_heads (AttentionPairBiasV2).
     token_s = 32
     token_z = 24
     num_heads = 4
     pairwise_head_width = 32
     pairwise_num_heads = 4
-    b, n = 1, 5
+    b, n = 2, 5
 
     layer = PairformerLayer(
         token_s=token_s,
@@ -70,11 +73,14 @@ def main() -> int:
         v2=True,
     )
     layer.eval()
+    for module in layer.modules():
+        if isinstance(module, torch.nn.Linear) and module.weight.count_nonzero() == 0:
+            torch.nn.init.xavier_uniform_(module.weight, gain=0.5)
 
     s = torch.randn(b, n, token_s, dtype=torch.float32)
     z = torch.randn(b, n, n, token_z, dtype=torch.float32)
-    mask = torch.ones(b, n, n, dtype=torch.float32)
-    pair_mask = torch.ones(b, n, n, dtype=torch.float32)
+    mask = torch.tensor([[1, 1, 1, 0, 0], [1, 1, 1, 1, 1]], dtype=torch.float32)
+    pair_mask = mask[:, :, None] * mask[:, None, :]
 
     with torch.no_grad():
         s_out, z_out = layer(

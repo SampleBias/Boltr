@@ -382,6 +382,17 @@ impl AtomDiffusion {
         (sigma / self.sigma_data).clamp_min(1e-20).log() * 0.25
     }
 
+    fn advance_coords(
+        &self,
+        noisy: &Tensor,
+        denoised: &Tensor,
+        t_hat: f64,
+        sigma_t: f64,
+    ) -> Tensor {
+        let derivative = (noisy - denoised) / t_hat;
+        noisy + self.step_scale * (sigma_t - t_hat) * derivative
+    }
+
     /// Preconditioned network forward: scale input → run score model → scale output.
     #[allow(clippy::too_many_arguments)]
     fn preconditioned_network_forward(
@@ -609,8 +620,6 @@ impl AtomDiffusion {
         let init_sigma =
             f64::try_from(sigmas.select(0, 0)).unwrap_or(self.sigma_max * self.sigma_data);
         let mut atom_coords = Tensor::randn(&shape, (Kind::Float, device)) * init_sigma;
-        let mut atom_coords_denoised: Option<Tensor> = None;
-
         for step_idx in 0..(num_steps as usize) {
             let sigma_tm = f64::try_from(sigmas.select(0, step_idx as i64)).unwrap();
             let sigma_t = f64::try_from(sigmas.select(0, (step_idx + 1) as i64)).unwrap();
@@ -633,7 +642,7 @@ impl AtomDiffusion {
                 Tensor::full(&[atom_coords_noisy.size()[0]], t_hat, (Kind::Float, device));
 
             let _no_grad = tch::no_grad_guard();
-            atom_coords_denoised = Some(self.preconditioned_network_forward(
+            let denoised = self.preconditioned_network_forward(
                 &atom_coords_noisy,
                 &t_hat_tensor,
                 s_inputs,
@@ -644,12 +653,8 @@ impl AtomDiffusion {
                 atom_to_token,
                 multiplicity,
                 max_parallel_samples,
-            ));
-
-            let acd = atom_coords_denoised.as_ref().unwrap();
-            let denoised_over_sigma = (&atom_coords_noisy - acd) / t_hat;
-            atom_coords =
-                &atom_coords_noisy + self.step_scale * (sigma_t - t_hat) * denoised_over_sigma;
+            );
+            atom_coords = self.advance_coords(&atom_coords_noisy, &denoised, t_hat, sigma_t);
         }
 
         DiffusionSampleOutput {
@@ -876,8 +881,7 @@ impl AtomDiffusion {
             }
 
             let acd = atom_coords_denoised.as_ref().unwrap();
-            let denoised_over_sigma = (&coords_noisy - acd) / t_hat;
-            atom_coords = &coords_noisy + self.step_scale * (sigma_t - t_hat) * denoised_over_sigma;
+            atom_coords = self.advance_coords(&coords_noisy, acd, t_hat, sigma_t);
         }
 
         DiffusionSampleOutput {
@@ -898,6 +902,76 @@ fn fk_resample_indices(resample_weights: &Tensor, num_draw: i64, device: Device)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn denoiser_matches_fixed_noise_python_reference() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/diffusion_golden/diffusion_step_golden.safetensors");
+        let mut vs = tch::nn::VarStore::new(Device::Cpu);
+        let model = AtomDiffusion::new(
+            vs.root(),
+            16,
+            16,
+            4,
+            8,
+            8,
+            1,
+            2,
+            1,
+            2,
+            1,
+            2,
+            1,
+            AtomDiffusionConfig::default(),
+            Device::Cpu,
+        );
+        vs.load(&path).unwrap();
+        let tensors: std::collections::HashMap<_, _> = Tensor::read_safetensors(path)
+            .unwrap()
+            .into_iter()
+            .collect();
+        let get = |name: &str| &tensors[&format!("golden.{name}")];
+        let conditioning = DiffusionConditioningOutput {
+            q: get("q").shallow_clone(),
+            c: get("c").shallow_clone(),
+            p: Tensor::new(),
+            indexing_matrix: get("indexing_matrix").shallow_clone(),
+            atom_enc_bias: get("atom_enc_bias").shallow_clone(),
+            atom_dec_bias: get("atom_dec_bias").shallow_clone(),
+            token_trans_bias: get("token_trans_bias").shallow_clone(),
+        };
+        let expected = get("denoised");
+        assert!(!expected.allclose(
+            &(get("coords") * model.c_skip(get("sigma"))),
+            1e-4,
+            1e-5,
+            false
+        ));
+        let actual = model.preconditioned_network_forward(
+            get("coords"),
+            get("sigma"),
+            get("inputs"),
+            get("trunk"),
+            &conditioning,
+            get("token_pad_mask"),
+            get("atom_pad_mask"),
+            get("atom_to_token"),
+            1,
+            None,
+        );
+        assert!(
+            actual.allclose(expected, 1e-4, 1e-5, false),
+            "denoiser max error {}",
+            (&actual - expected).abs().max().double_value(&[])
+        );
+        let next = model.advance_coords(
+            get("coords"),
+            &actual,
+            get("sigma").double_value(&[0]),
+            get("next_sigma").double_value(&[]),
+        );
+        assert!(next.allclose(get("next_coords"), 1e-4, 1e-5, false));
+    }
 
     #[test]
     fn bounded_denoiser_matches_full_for_multiple_inputs() {

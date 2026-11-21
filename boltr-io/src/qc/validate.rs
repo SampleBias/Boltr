@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
 use crate::qc::geometry::{dihedral_degrees, distance, radius_of_gyration};
-use crate::qc::protein::{display_chain_name, heavy_atoms, protein_chains};
+use crate::qc::protein::{
+    display_chain_name, exported_atom_indices, heavy_atom_indices, protein_chains, QcChain,
+};
 use crate::qc::report::{
     BackboneBondDistance, ChainBreak, MissingBackboneAtom, PeptideBondDistance, QcReport,
     QcThresholds, StericClash, TorsionMeasure,
@@ -160,6 +162,84 @@ mod tests {
     }
 
     #[test]
+    fn nonfinite_exported_atoms_fail_before_measurement_or_relaxation() {
+        for (name, value) in [
+            ("CB", f32::NAN),
+            ("H", f32::INFINITY),
+            ("CB", f32::NEG_INFINITY),
+        ] {
+            let mut s = two_ala_structure();
+            s.atoms[4].name = name.into();
+            s.atoms[4].coords[1] = value;
+            let report = validate_structure_qc(&s, "test", QcThresholds::default(), false, false);
+            assert!(!report.passed);
+            assert!(report.fail_reasons[0].contains(&format!("atom 4 ({name})")));
+            assert!(
+                report.radius_of_gyration.is_none() && report.backbone_bond_distances.is_empty()
+            );
+            let before = s.atoms[1].coords;
+            assert!(!relax_structure(&mut s, QcThresholds::default()).attempted);
+            assert_eq!(s.atoms[1].coords, before);
+            s.atoms[4].is_present = false;
+            assert!(
+                validate_structure_qc(&s, "test", QcThresholds::default(), false, false).passed
+            );
+        }
+    }
+
+    #[test]
+    fn masked_chain_does_not_change_qc_or_relaxed_coordinates() {
+        let mut visible = two_ala_structure();
+        let mut masked = visible.clone();
+        let mut residue = masked.residues[0].clone();
+        residue.atom_idx = 10;
+        residue.atom_num = 2;
+        masked.residues.push(residue);
+        let mut chain = masked.chains[0].clone();
+        chain.name = "B".into();
+        chain.mol_type = chain_type_id("NONPOLYMER").unwrap() as i8;
+        chain.atom_idx = 10;
+        chain.atom_num = 2;
+        chain.res_idx = 2;
+        chain.res_num = 1;
+        masked.chains.push(chain);
+        masked.chain_mask.push(false);
+        masked
+            .atoms
+            .extend([visible.atoms[4].clone(), visible.atoms[9].clone()]);
+        masked.atoms[11].coords[0] = f32::INFINITY;
+        masked.coords.extend([[42.0; 3]; 2]);
+        masked.ensemble[0].atom_num += 2;
+
+        let qc = |s: &StructureV2Tables| {
+            validate_structure_qc(s, "test", QcThresholds::default(), false, false)
+        };
+        assert_eq!(
+            serde_json::to_value(qc(&visible)).unwrap(),
+            serde_json::to_value(qc(&masked)).unwrap()
+        );
+        visible.atoms[5].coords = [4.05, 1.65, 0.0];
+        masked.atoms[5].coords = visible.atoms[5].coords;
+        let hidden = masked.atoms[10..].to_vec();
+        for s in [&mut visible, &mut masked] {
+            assert!(relax_structure(s, QcThresholds::default()).attempted);
+            assert!(qc(s).passed);
+        }
+        assert_eq!(visible.atoms, masked.atoms[..10]);
+        assert_eq!(visible.coords, masked.coords[..10]);
+        assert_eq!(&hidden, &masked.atoms[10..]);
+        assert_eq!(masked.coords[10..], [[42.0; 3]; 2]);
+        masked.chain_mask[1] = true;
+        assert!(qc(&masked).fail_reasons[0].contains("atom 11"));
+        masked.atoms[11].is_present = false;
+        masked.atoms[10].coords = masked.atoms[4].coords;
+        assert!(qc(&masked)
+            .steric_clashes
+            .iter()
+            .any(|p| (p.atom_1_index, p.atom_2_index) == (4, 10)));
+    }
+
+    #[test]
     fn relaxation_can_fix_mild_peptide_distance_error() {
         let mut s = two_ala_structure();
         s.atoms[5].coords = [4.05, 1.65, 0.0];
@@ -190,7 +270,7 @@ fn push_fail_once(fail_reasons: &mut Vec<String>, reason: &str) {
     }
 }
 
-fn bonded_pair_set(structure: &StructureV2Tables) -> HashSet<(usize, usize)> {
+fn bonded_pair_set(structure: &StructureV2Tables, chains: &[QcChain]) -> HashSet<(usize, usize)> {
     let mut set = HashSet::new();
     for b in &structure.bonds {
         let Ok(a1) = usize::try_from(b.atom_1) else {
@@ -207,7 +287,7 @@ fn bonded_pair_set(structure: &StructureV2Tables) -> HashSet<(usize, usize)> {
         set.insert((lo, hi));
     }
 
-    for chain in protein_chains(structure) {
+    for chain in chains {
         for r in &chain.residues {
             for pair in [("N", "CA"), ("CA", "C"), ("C", "O")] {
                 if let (Some(a), Some(b)) = (r.atoms.get(pair.0), r.atoms.get(pair.1)) {
@@ -242,6 +322,20 @@ pub fn validate_structure_qc(
     let chains = protein_chains(structure);
     let chain_count = chains.len();
     let residue_count = chains.iter().map(|c| c.residues.len()).sum();
+    let exported = exported_atom_indices(structure);
+    let mut report = QcReport {
+        model_filename,
+        chain_count,
+        residue_count,
+        relaxation_attempted,
+        relaxation_fixed,
+        ..QcReport::default()
+    };
+    if let Some(error) = super::coordinate_error(structure, &exported) {
+        report.fail_reasons.push(error.to_string());
+        report.coordinate_error = Some(error);
+        return report;
+    }
     let mut missing_backbone_atoms = Vec::new();
     let mut backbone_bond_distances = Vec::new();
     let mut peptide_bond_distances = Vec::new();
@@ -392,34 +486,30 @@ pub fn validate_structure_qc(
         }
     }
 
-    let bonded = bonded_pair_set(structure);
-    let heavy = heavy_atoms(structure);
+    let bonded = bonded_pair_set(structure, &chains);
+    let heavy = heavy_atom_indices(structure, &exported);
     let mut steric_clashes = Vec::new();
-    for i in 0..heavy.len() {
-        for j in (i + 1)..heavy.len() {
-            let a = &heavy[i];
-            let b = &heavy[j];
-            let key = (a.index.min(b.index), a.index.max(b.index));
-            if bonded.contains(&key) {
-                continue;
-            }
-            let d = distance(a.coords, b.coords);
-            if d < thresholds.hard_overlap {
+    super::spatial::for_each_close_pair(
+        &structure.atoms,
+        &heavy,
+        thresholds.hard_overlap,
+        |i, j, d| {
+            if !bonded.contains(&(i, j)) {
                 steric_clashes.push(StericClash {
-                    atom_1_index: a.index,
-                    atom_2_index: b.index,
-                    atom_1: a.name.clone(),
-                    atom_2: b.name.clone(),
+                    atom_1_index: i,
+                    atom_2_index: j,
+                    atom_1: structure.atoms[i].name.trim().to_owned(),
+                    atom_2: structure.atoms[j].name.trim().to_owned(),
                     distance_angstrom: d,
                 });
             }
-        }
-    }
+        },
+    );
     if !steric_clashes.is_empty() {
         push_fail_once(&mut fail_reasons, "hard steric overlap detected");
     }
 
-    let rg_coords: Vec<_> = heavy.iter().map(|a| a.coords).collect();
+    let rg_coords: Vec<_> = heavy.iter().map(|&i| structure.atoms[i].coords).collect();
     let radius_of_gyration = radius_of_gyration(&rg_coords);
     if chain_count == 0 || residue_count == 0 {
         push_fail_once(&mut fail_reasons, "no visible protein residues found");
@@ -427,9 +517,6 @@ pub fn validate_structure_qc(
 
     let passed = fail_reasons.is_empty();
     QcReport {
-        model_filename,
-        chain_count,
-        residue_count,
         missing_backbone_atoms,
         backbone_bond_distances,
         peptide_bond_distances,
@@ -440,7 +527,6 @@ pub fn validate_structure_qc(
         radius_of_gyration,
         passed,
         fail_reasons,
-        relaxation_attempted,
-        relaxation_fixed,
+        ..report
     }
 }

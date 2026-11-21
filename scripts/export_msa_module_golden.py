@@ -18,6 +18,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import numpy as np
 import torch
 
 
@@ -48,7 +49,9 @@ def main() -> int:
         print(e, file=sys.stderr)
         return 1
 
+    np.random.seed(0)  # Boltz uses SciPy to initialize truncated-normal weights.
     torch.manual_seed(0)
+    torch.set_num_threads(1)
     token_s = 32
     token_z = 24
     msa_s = 16
@@ -68,20 +71,31 @@ def main() -> int:
         subsample_msa=False,
     )
     module.eval()
+    # Boltz initializes the residual output projections to zero. Exercise each
+    # branch with reproducible weights, preserving layer norms and gate biases.
+    with torch.no_grad():
+        for layer in module.modules():
+            if isinstance(layer, torch.nn.Linear) and torch.count_nonzero(layer.weight) == 0:
+                torch.nn.init.xavier_uniform_(layer.weight, gain=0.5)
 
     z = torch.randn(b, n, n, token_z, dtype=torch.float32)
     emb = torch.randn(b, n, token_s, dtype=torch.float32)
+    has_deletion = torch.randint(0, 2, (b, s_msa, n))
     feats = {
-        "msa": torch.zeros(b, s_msa, n, dtype=torch.long),
-        "msa_mask": torch.ones(b, s_msa, n, dtype=torch.float32),
-        "has_deletion": torch.zeros(b, s_msa, n, dtype=torch.long),
-        "deletion_value": torch.zeros(b, s_msa, n, dtype=torch.float32),
-        "msa_paired": torch.zeros(b, s_msa, n, dtype=torch.long),
-        "token_pad_mask": torch.ones(b, n, dtype=torch.float32),
+        "msa": torch.randint(0, 20, (b, s_msa, n)),
+        "msa_mask": torch.tensor(
+            [[[1, 1, 1, 0], [1, 0, 1, 0], [0, 1, 1, 0]]], dtype=torch.float32
+        ),
+        "has_deletion": has_deletion,
+        "deletion_value": has_deletion * torch.rand(b, s_msa, n),
+        "msa_paired": torch.randint(0, 2, (b, s_msa, n)),
+        "token_pad_mask": torch.tensor([[1, 1, 1, 0]], dtype=torch.float32),
     }
 
     with torch.no_grad():
         z_out = module(z, emb, feats, use_kernels=False)
+        if not torch.isfinite(z_out).all() or torch.allclose(z_out, z, rtol=1e-4, atol=1e-5):
+            raise ValueError("MSA reference must produce a finite residual above test tolerance")
 
     sd = {}
     prefix = "msa_module."

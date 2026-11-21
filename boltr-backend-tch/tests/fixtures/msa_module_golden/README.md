@@ -1,6 +1,6 @@
 # MSAModule golden (`§5.4`)
 
-Regenerate `msa_module_golden.safetensors` after changing `MSAModule` / layer code:
+The fixture uses seeded nonzero output projections, varied MSA inputs and padding. Both Rust construction paths must match the Python output element by element. Regenerate it when the Python reference or the fixture inputs change.
 
 ```bash
 # From repo root; needs a Python with torch + safetensors (see DEVELOPMENT.md if pip/torch missing).
@@ -12,8 +12,6 @@ Rust tests only need LibTorch (CPU zip + `LIBTORCH` is enough — PyTorch in Pyt
 ```bash
 scripts/cargo-tch test -p boltr-backend-tch --features tch-backend msa_module_allclose_python_golden
 ```
-
-The committed `msa_module_golden.safetensors` is checked in; regenerate it with the export command above after changing Python `MSAModule` or Rust `MsaModule` so numerics stay aligned.
 
 **Python export deps:** Boltz pulls `numpy`, `scipy`, `einops`, etc. A minimal venv can use:
 

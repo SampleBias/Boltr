@@ -10,7 +10,7 @@ For float tensors we use the usual bound:
 |a - b| \le \mathrm{atol} + \mathrm{rtol} \cdot \max(|a|, |b|, \epsilon)
 \]
 
-Backend goldens (`tch`) compare using the same scale-based check as `tch` tests (`scale = max(|a|,|b|)`). Featurizer tests in `boltr-io` use elementwise `atol + rtol * |b|` unless noted.
+MSA, Pairformer, template, and denoiser tests use elementwise `Tensor::allclose` with the Python tensor as the reference. The input embedder and trunk initialization tests compare maximum errors. Featurizer tests in `boltr-io` use elementwise `atol + rtol * |b|` unless noted.
 
 ## `boltr-io` — featurizer goldens
 
@@ -28,7 +28,7 @@ Backend goldens (`tch`) compare using the same scale-based check as `tch` tests 
 
 Argument order in [`compare_inference_collate_to_safetensors`](../boltr-io/src/inference_collate_serialize.rs): `(coll, golden_bytes, f32_atol, f32_rtol)`.
 
-## `boltr-backend-tch` — opt-in module goldens (LibTorch)
+## `boltr-backend-tch` module goldens (LibTorch)
 
 All use `rtol = 1e-4`, `atol = 1e-5` unless a test file says otherwise:
 
@@ -36,10 +36,12 @@ All use `rtol = 1e-4`, `atol = 1e-5` unless a test file says otherwise:
 |--------|-----------|
 | MSAModule | [`msa_module_golden.rs`](../boltr-backend-tch/tests/msa_module_golden.rs) |
 | PairformerLayer | [`pairformer_golden.rs`](../boltr-backend-tch/tests/pairformer_golden.rs) |
+| Masked template pair bias | [`template_diffusion_goldens.rs`](../boltr-backend-tch/tests/template_diffusion_goldens.rs) |
+| Preconditioned denoiser and one reverse-diffusion update | [`diffusion.rs`](../boltr-backend-tch/src/boltz2/diffusion.rs) |
 | Trunk init (`rel_pos`, `s_init`) | [`trunk_init_golden.rs`](../boltr-backend-tch/tests/trunk_init_golden.rs) |
 | Input embedder | [`input_embedder_golden.rs`](../boltr-backend-tch/tests/input_embedder_golden.rs) |
 
-Run with `BOLTR_RUN_*_GOLDEN=1` and [`scripts/cargo-tch`](../scripts/cargo-tch) (see [scripts/README.md](../scripts/README.md)).
+Run `scripts/cargo-tch test -p boltr-backend-tch --features tch-backend`. For the optional trunk initialization and input embedder comparisons, generate the fixtures and set their respective environment flags. [Fixture guide](../boltr-backend-tch/tests/fixtures/README.md)
 
 The confidence frame fixture runs by default in backend library tests:
 

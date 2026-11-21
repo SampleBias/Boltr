@@ -38,10 +38,28 @@ mod tests {
                 let outer = Tensor::einsum("bsic,bsjd->bijcd", &[&a, &b], None::<i64>)
                     .reshape(&[2, 7, 7, 9]);
                 let expected = layer.proj_o.forward(&(outer / count));
-                assert!(layer
-                    .forward(&m, &mask)
-                    .allclose(&expected, 1e-5, 1e-6, false));
+                for chunk in [1, 3, 7, 10] {
+                    assert!(layer
+                        .forward_chunked(&m, &mask, chunk)
+                        .allclose(&expected, 1e-5, 1e-6, false));
+                }
             }
+        });
+    }
+
+    #[test]
+    fn default_chunking_crosses_boundary() {
+        tch::no_grad(|| {
+            let vs = tch::nn::VarStore::new(Device::Cpu);
+            let layer = OuterProductMeanMsa::new(vs.root(), 4, 2, 3, Device::Cpu);
+            let m = Tensor::randn(&[1, 3, 129, 4], (Kind::Float, Device::Cpu));
+            let mask = Tensor::rand(&[1, 3, 129], (Kind::Float, Device::Cpu));
+            assert!(layer.forward(&m, &mask).allclose(
+                &layer.forward_chunked(&m, &mask, 129),
+                1e-5,
+                1e-6,
+                false,
+            ));
         });
     }
 }
@@ -88,29 +106,47 @@ impl OuterProductMeanMsa {
 
     /// `m`: `[B, S, N, c_in]`, `msa_mask`: `[B, S, N]` (numeric mask, same dtype as m after norm).
     pub fn forward(&self, m: &Tensor, msa_mask: &Tensor) -> Tensor {
+        self.forward_chunked(m, msa_mask, 128)
+    }
+
+    fn forward_chunked(&self, m: &Tensor, msa_mask: &Tensor, chunk_size: i64) -> Tensor {
         let mask_4 = msa_mask.unsqueeze(-1).to_kind(m.kind());
         let m = self.norm.forward(m);
         let a = self.proj_a.forward(&m) * &mask_4;
         let b = self.proj_b.forward(&m) * &mask_4;
 
-        // Sum_s mask[s,i] * mask[s,j] without materializing [B,S,N,N,1].
         let mask_f = msa_mask.to_kind(Kind::Float);
-        let num_mask = mask_f
-            .transpose(1, 2)
-            .matmul(&mask_f)
-            .unsqueeze(-1)
-            .clamp_min(1.0);
-
         let a_f = a.to_kind(Kind::Float);
         let b_f = b.to_kind(Kind::Float);
-        let z = Tensor::einsum("bsic,bsjd->bijcd", &[&a_f, &b_f], None::<i64>);
-        let z = z.reshape(&[
-            z.size()[0],
-            z.size()[1],
-            z.size()[2],
-            self.c_hidden * self.c_hidden,
-        ]);
-        let z = z / &num_mask;
-        self.proj_o.forward(&z.to_kind(m.kind()))
+        let n = m.size()[2];
+        if n == 0 {
+            let empty = Tensor::einsum("bsic,bsjd->bijcd", &[&a_f, &b_f], None::<i64>).reshape(&[
+                m.size()[0],
+                0,
+                0,
+                self.c_hidden * self.c_hidden,
+            ]);
+            return self.proj_o.forward(&empty.to_kind(m.kind()));
+        }
+        let mut chunks = Vec::new();
+        let mut start = 0;
+        while start < n {
+            let len = chunk_size.min(n - start);
+            let count = mask_f
+                .narrow(2, start, len)
+                .transpose(1, 2)
+                .matmul(&mask_f)
+                .unsqueeze(-1)
+                .clamp_min(1.0);
+            let z = Tensor::einsum(
+                "bsic,bsjd->bijcd",
+                &[&a_f.narrow(2, start, len), &b_f],
+                None::<i64>,
+            )
+            .reshape(&[m.size()[0], len, n, self.c_hidden * self.c_hidden]);
+            chunks.push(self.proj_o.forward(&(z / count).to_kind(m.kind())));
+            start += len;
+        }
+        Tensor::cat(&chunks, 1)
     }
 }

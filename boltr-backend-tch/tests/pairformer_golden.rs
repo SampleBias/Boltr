@@ -1,9 +1,4 @@
-//! Numerical golden vs Python `PairformerLayer` (Boltz2 / v2 attention, §5.5 / §7).
-//!
-//! 1. Generate fixture: `PYTHONPATH=boltz-reference/src python scripts/export_pairformer_golden.py`
-//! 2. Opt-in: `BOLTR_RUN_PAIRFORMER_GOLDEN=1 scripts/cargo-tch test -p boltr-backend-tch --features tch-backend pairformer_layer_allclose_python_golden`
-//!
-//! Default `cargo test` skips the assertion (LibTorch + fixture + numeric tolerance).
+//! Numerical regression against the padded Python Pairformer fixture.
 
 use std::path::Path;
 
@@ -17,17 +12,8 @@ fn fixture_path() -> std::path::PathBuf {
         .join("tests/fixtures/pairformer_golden/pairformer_layer_golden.safetensors")
 }
 
-fn pairformer_golden_requested() -> bool {
-    std::env::var("BOLTR_RUN_PAIRFORMER_GOLDEN")
-        .map(|v| v == "1")
-        .unwrap_or(false)
-}
-
 #[test]
 fn pairformer_layer_allclose_python_golden() {
-    if !pairformer_golden_requested() {
-        return;
-    }
     tch::maybe_init_cuda();
     let path = fixture_path();
     assert!(
@@ -55,8 +41,14 @@ fn pairformer_layer_allclose_python_golden() {
         device,
     );
 
-    vs.load_partial(&path)
+    let missing = vs
+        .load_partial(&path)
         .unwrap_or_else(|e| panic!("VarStore::load_partial {}: {e}", path.display()));
+
+    assert!(
+        missing.is_empty(),
+        "missing Pairformer weights: {missing:?}"
+    );
 
     let s = load_tensor_from_safetensors(&path, "golden.in_s", device).unwrap();
     let z = load_tensor_from_safetensors(&path, "golden.in_z", device).unwrap();
@@ -69,13 +61,13 @@ fn pairformer_layer_allclose_python_golden() {
 
     let rtol = 1e-4_f64;
     let atol = 1e-5_f64;
-    for (name, a, b) in [("s_out", &s_rust, &s_ref), ("z_out", &z_rust, &z_ref)] {
-        let scale = b.abs().max().double_value(&[]).max(1.0);
-        let diff = (a - b).abs().max();
+    assert!(mask.eq(0).any().int64_value(&[]) != 0);
+    for (name, actual, expected, input) in [("s", s_rust, &s_ref, &s), ("z", z_rust, &z_ref, &z)] {
+        assert!(!expected.allclose(input, rtol, atol, false));
         assert!(
-            diff.double_value(&[]) < atol + rtol * scale,
-            "PairformerLayer golden mismatch ({name}): max_abs_diff={} (rtol={rtol} atol={atol} scale={scale})",
-            diff.double_value(&[]),
+            actual.allclose(expected, rtol, atol, false),
+            "{name} max error {}",
+            (actual - expected).abs().max().double_value(&[])
         );
     }
 
@@ -108,13 +100,15 @@ fn pairformer_layer_allclose_python_golden() {
         }
         assert!(count > 10);
     });
-    let (configured_s, configured_z) = model.trunk().forward_pairformer(&s, &z, &mask, &pair_mask);
+    let (configured_s, configured_z) = model
+        .trunk()
+        .forward_from_init(&s, &s, &z, &mask, Some(0), None, None)
+        .unwrap();
     for (name, actual, expected) in [("s", configured_s, s_ref), ("z", configured_z, z_ref)] {
-        let scale = expected.abs().max().double_value(&[]).max(1.0);
-        let difference = (actual - expected).abs().max().double_value(&[]);
         assert!(
-            difference < atol + rtol * scale,
-            "hparams-constructed Pairformer {name} golden mismatch: {difference}"
+            actual.allclose(&expected, rtol, atol, false),
+            "recycling path {name} max error {}",
+            (actual - expected).abs().max().double_value(&[])
         );
     }
 }

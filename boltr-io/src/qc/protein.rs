@@ -6,7 +6,6 @@ use crate::structure_v2::StructureV2Tables;
 #[derive(Debug, Clone)]
 pub(crate) struct QcAtom {
     pub index: usize,
-    pub name: String,
     pub coords: [f32; 3],
 }
 
@@ -89,7 +88,6 @@ pub(crate) fn protein_chains(structure: &StructureV2Tables) -> Vec<QcChain> {
                     atom.name.trim().to_ascii_uppercase(),
                     QcAtom {
                         index: atom_start + k,
-                        name: atom.name.trim().to_string(),
                         coords: atom.coords,
                     },
                 );
@@ -122,16 +120,47 @@ pub(crate) fn display_chain_name(name: &str, chain_idx: usize) -> String {
     }
 }
 
-pub(crate) fn heavy_atoms(structure: &StructureV2Tables) -> Vec<QcAtom> {
-    structure
-        .atoms
+/// Follow the writers' chain, residue range and atom presence rules, including nonpolymers.
+pub(super) fn exported_atom_indices(structure: &StructureV2Tables) -> Vec<usize> {
+    let mut indices = Vec::new();
+    for (chain, &visible) in structure.chains.iter().zip(&structure.chain_mask) {
+        if !visible {
+            continue;
+        }
+        let Some(residues) = table_range(chain.res_idx, chain.res_num, structure.residues.len())
+        else {
+            continue;
+        };
+        for residue in &structure.residues[residues] {
+            if let Some(atoms) =
+                table_range(residue.atom_idx, residue.atom_num, structure.atoms.len())
+            {
+                indices.extend(atoms.filter(|&i| structure.atoms[i].is_present));
+            }
+        }
+    }
+    indices.sort_unstable();
+    indices.dedup();
+    indices
+}
+
+fn table_range(start: i32, count: i32, len: usize) -> Option<std::ops::Range<usize>> {
+    let start = usize::try_from(start).ok()?;
+    let end = start.checked_add(usize::try_from(count).ok()?)?;
+    (end <= len).then_some(start..end)
+}
+
+pub(super) fn heavy_atom_indices(structure: &StructureV2Tables, exported: &[usize]) -> Vec<usize> {
+    exported
         .iter()
-        .enumerate()
-        .filter(|(_, a)| a.is_present && !a.name.trim().to_ascii_uppercase().starts_with('H'))
-        .map(|(index, a)| QcAtom {
-            index,
-            name: a.name.trim().to_string(),
-            coords: a.coords,
+        .copied()
+        .filter(|&i| {
+            !structure.atoms[i]
+                .name
+                .trim()
+                .as_bytes()
+                .first()
+                .is_some_and(|c| c.eq_ignore_ascii_case(&b'H'))
         })
         .collect()
 }

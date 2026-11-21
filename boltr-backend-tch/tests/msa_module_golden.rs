@@ -1,10 +1,7 @@
 //! Numerical golden vs Python `MSAModule` (TODO §5.4 / §7).
 //!
 //! 1. Generate fixture: `PYTHONPATH=boltz-reference/src python scripts/export_msa_module_golden.py`
-//! 2. Opt-in (MSA / `TriangleAttention` numerics still being aligned with Boltz):  
-//!    `BOLTR_RUN_MSA_GOLDEN=1 scripts/cargo-tch test -p boltr-backend-tch --features tch-backend msa_module_allclose_python_golden`
-//!
-//! Default `cargo test` skips the assertion so CI and Path A clones stay green.
+//! 2. Run: `scripts/cargo-tch test -p boltr-backend-tch --features tch-backend --test msa_module_golden`
 
 use std::path::Path;
 
@@ -18,17 +15,8 @@ fn fixture_path() -> std::path::PathBuf {
         .join("tests/fixtures/msa_module_golden/msa_module_golden.safetensors")
 }
 
-fn msa_golden_requested() -> bool {
-    std::env::var("BOLTR_RUN_MSA_GOLDEN")
-        .map(|v| v == "1")
-        .unwrap_or(false)
-}
-
 #[test]
 fn msa_module_allclose_python_golden() {
-    if !msa_golden_requested() {
-        return;
-    }
     tch::maybe_init_cuda();
     let path = fixture_path();
     assert!(
@@ -58,8 +46,11 @@ fn msa_module_allclose_python_golden() {
         device,
     );
 
-    vs.load_partial(&path)
+    let missing = vs
+        .load_partial(&path)
         .unwrap_or_else(|e| panic!("VarStore::load_partial {}: {e}", path.display()));
+
+    assert!(missing.is_empty(), "missing MSA weights: {missing:?}");
 
     let z = load_tensor_from_safetensors(&path, "golden.in_z", device).unwrap();
     let s = load_tensor_from_safetensors(&path, "golden.in_s", device).unwrap();
@@ -86,12 +77,14 @@ fn msa_module_allclose_python_golden() {
 
     let rtol = 1e-4_f64;
     let atol = 1e-5_f64;
-    let scale = z_ref.abs().max().double_value(&[]).max(1.0);
-    let diff = (z_rust - &z_ref).abs().max();
     assert!(
-        diff.double_value(&[]) < atol + rtol * scale,
-        "MSAModule golden mismatch: max_abs_diff={} (rtol={rtol} atol={atol} scale={scale})",
-        diff.double_value(&[]),
+        !z_ref.allclose(&z, rtol, atol, false),
+        "golden must distinguish an identity result"
+    );
+    assert!(
+        z_rust.allclose(&z_ref, rtol, atol, false),
+        "MSA max absolute error {}",
+        (&z_rust - &z_ref).abs().max().double_value(&[])
     );
 
     // Also exercise the checkpoint-configured model route. Previously this route
@@ -112,9 +105,9 @@ fn msa_module_allclose_python_golden() {
             .trunk()
             .msa()
             .forward_trunk_step(&z, &s, Some(&feats), false, None, false);
-    let difference = (configured - &z_ref).abs().max().double_value(&[]);
     assert!(
-        difference < atol + rtol * scale,
-        "hparams-constructed MSA golden mismatch: {difference}"
+        configured.allclose(&z_ref, rtol, atol, false),
+        "checkpoint-configured MSA max absolute error {}",
+        (&configured - &z_ref).abs().max().double_value(&[])
     );
 }
