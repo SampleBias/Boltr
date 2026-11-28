@@ -691,6 +691,11 @@ impl AtomDiffusion {
         }
 
         let potentials = get_potentials_boltz2(steering);
+        // The CLI enables contact guidance even without restraints. Keep augmentation
+        // and alignment in this sampler, but skip gradient steps that can only add zero.
+        let run_guidance = steering.physical_guidance_update
+            || (steering.contact_guidance_update
+                && (steering.fk_steering || feats.has_contact_or_template_restraints()));
 
         let mut atom_mask = atom_pad_mask.repeat_interleave_self_int(mult_eff, Some(0), None);
         let shape = [atom_mask.size()[0], atom_mask.size()[1], 3i64];
@@ -712,7 +717,7 @@ impl AtomDiffusion {
             );
         }
 
-        if steering.physical_guidance_update || steering.contact_guidance_update {
+        if run_guidance {
             scaled_guidance_update = Some(Tensor::zeros(
                 &[atom_coords.size()[0], atom_coords.size()[1], 3],
                 (Kind::Float, device),
@@ -818,7 +823,7 @@ impl AtomDiffusion {
                 }
             }
 
-            if steering.physical_guidance_update || steering.contact_guidance_update {
+            if run_guidance {
                 if step_idx + 1 < num_steps as usize {
                     let mut guidance_update = Tensor::zeros_like(&acd);
                     for gd in 0..steering.num_gd_steps {

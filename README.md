@@ -216,7 +216,7 @@ For local reliability, keep `max_parallel_samples=1` until you have measured fre
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `**--preprocess off**`    | No bundle generation. Unless you **manually** place `manifest.json` + npz next to the YAML, you will **not** get main-line structure files from the Rust bridge.                                                     |
 | `**--preprocess native`** | Rust-only **protein-only** bundle (no ligands/DNA/RNA; templates/constraints must be empty/absent per validation). Does **not** use the Python `boltz` CLI.                                                          |
-| `**--preprocess boltz`**  | Runs upstream `**boltz predict**` into a staging dir, then copies the bundle next to your YAML. Requires the `**boltz**` executable (`pip install boltz` or conda; use `**--bolt-command**` if it is not on `PATH`). |
+| `--preprocess boltz` or `high-fidelity` | Prepare the bundle with the installed Boltz 2.2.1 Python API, then run inference in Boltr. Use `--bolt-command` to select a Boltz installation. For a custom launcher, set `BOLTR_BOLTZ_PYTHON` to its Python interpreter. |
 | `**--preprocess auto**`   | Tries **native** when eligible, otherwise `**boltz`** if runnable.                                                                                                                                                   |
 
 
@@ -224,7 +224,9 @@ For local reliability, keep `max_parallel_samples=1` until you have measured fre
 
 By default Boltr adds upstream Boltz’s `--no_kernels` flag. This avoids `ModuleNotFoundError: cuequivariance_torch` and kernel-image mismatches. If you intentionally install compatible cuEquivariance wheels, set `BOLTR_BOLTZ_USE_KERNELS=1` or pass explicit upstream Boltz args.
 
-Upstream Boltz writes preprocess artifacts under a `**boltz_results_<yaml_stem>/**` directory; Boltr discovers `**manifest.json**` under `processed/` and copies structure/MSA npz from `**structures/**`, `**msa/**`, etc., into the flat layout next to your YAML.
+Boltr copies the prepared structure and MSA files next to the input YAML. The bundle receipt records which preprocessor produced them. High-fidelity runs (including `--quality-preset` with automatic preprocessing) reuse verified upstream features. Regenerate bundles created by earlier versions once to pick up the native index corrections and the new receipt format.
+
+To generate an upstream reference prediction as well as its features, use `boltr preprocess input.yaml --mode boltz`.
 
 ### What gets written on success
 

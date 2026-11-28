@@ -15,11 +15,20 @@ use sha2::{Digest, Sha256};
 use crate::inference_dataset::{msa_id_for_path, msa_id_is_active, parse_manifest_path};
 
 const RECEIPT: &str = ".boltr_bundle_identity.json";
-const VERSION: u32 = 1;
+// Version 1 cannot identify the producer and native receipts may contain incorrect atom indices.
+const VERSION: u32 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BundleSource {
+    Native,
+    Upstream,
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct BundleIdentity {
     version: u32,
+    source: BundleSource,
     input_path: PathBuf,
     input_sha256: String,
     record_id: String,
@@ -67,6 +76,7 @@ fn snapshot(
     dir: &Path,
     record_id: &str,
     max_msa_seqs: Option<usize>,
+    source: BundleSource,
 ) -> Result<BundleIdentity> {
     let yaml = yaml.canonicalize()?;
     let manifest = parse_manifest_path(&dir.join("manifest.json"))?;
@@ -99,7 +109,6 @@ fn snapshot(
         "extra_mols",
         "constraints",
         "residue_constraints",
-        ".boltr_upstream_predictions",
     ] {
         let base = dir.join(subdir);
         if base.is_dir() {
@@ -121,6 +130,7 @@ fn snapshot(
         .collect::<Result<_>>()?;
     Ok(BundleIdentity {
         version: VERSION,
+        source,
         input_sha256: sha256_file(&yaml)?,
         dependencies: dependencies(&yaml)?,
         input_path: yaml,
@@ -137,7 +147,27 @@ pub fn write_bundle_identity(
     record_id: &str,
     max_msa_seqs: Option<usize>,
 ) -> Result<()> {
-    let identity = snapshot(yaml, dir, record_id, max_msa_seqs)?;
+    publish_identity(yaml, dir, record_id, max_msa_seqs, BundleSource::Native)
+}
+
+/// Record preprocessing performed by the upstream Boltz implementation.
+pub fn write_upstream_bundle_identity(
+    yaml: &Path,
+    dir: &Path,
+    record_id: &str,
+    max_msa_seqs: Option<usize>,
+) -> Result<()> {
+    publish_identity(yaml, dir, record_id, max_msa_seqs, BundleSource::Upstream)
+}
+
+fn publish_identity(
+    yaml: &Path,
+    dir: &Path,
+    record_id: &str,
+    max_msa_seqs: Option<usize>,
+    source: BundleSource,
+) -> Result<()> {
+    let identity = snapshot(yaml, dir, record_id, max_msa_seqs, source)?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     file.write_all(&serde_json::to_vec_pretty(&identity)?)?;
     file.as_file().sync_all()?;
@@ -158,6 +188,15 @@ pub fn verified_bundle_record_id_with_msa_limit(
     dir: &Path,
     requested_max_msa_seqs: Option<usize>,
 ) -> Result<String> {
+    verify_bundle(yaml, dir, requested_max_msa_seqs, None)
+}
+
+pub(super) fn verify_bundle(
+    yaml: &Path,
+    dir: &Path,
+    requested_max_msa_seqs: Option<usize>,
+    required_source: Option<BundleSource>,
+) -> Result<String> {
     let stored: BundleIdentity =
         serde_json::from_slice(&std::fs::read(dir.join(RECEIPT)).context(
             "preprocess bundle has no identity receipt; regenerate with boltr preprocess",
@@ -165,12 +204,21 @@ pub fn verified_bundle_record_id_with_msa_limit(
     if stored.version != VERSION || stored.input_path != yaml.canonicalize()? {
         bail!("preprocess bundle belongs to another input or an unsupported version");
     }
+    if required_source.is_some_and(|required| required != stored.source) {
+        bail!("preprocess bundle was produced by a different preprocessing mode");
+    }
     if let (Some(stored_cap), Some(requested_cap)) = (stored.max_msa_seqs, requested_max_msa_seqs) {
         if requested_cap > stored_cap {
             bail!("preprocess MSA cap {stored_cap} is below requested {requested_cap}; regenerate preprocessing");
         }
     }
-    let actual = snapshot(yaml, dir, &stored.record_id, stored.max_msa_seqs)?;
+    let actual = snapshot(
+        yaml,
+        dir,
+        &stored.record_id,
+        stored.max_msa_seqs,
+        stored.source,
+    )?;
     if actual.input_sha256 != stored.input_sha256
         || actual.dependencies != stored.dependencies
         || actual.artifacts != stored.artifacts

@@ -375,7 +375,67 @@ fn copy_upstream_prediction_structures(staging: &Path, dest_dir: &Path) -> Resul
     Ok(copied)
 }
 
-/// Run upstream `boltz predict` and copy preprocess artifacts next to `yaml_path`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoltzPreprocessMode {
+    FeaturesOnly,
+    ReferencePrediction,
+}
+
+/// Select the Python used by an upstream console script, preserving its virtual environment.
+/// Opaque launchers (e.g. shell wrappers) can select their interpreter explicitly.
+fn upstream_python(bolt_command: &str) -> Result<PathBuf> {
+    if let Some(python) = std::env::var_os("BOLTR_BOLTZ_PYTHON").filter(|p| !p.is_empty()) {
+        return which::which(python).context("locate BOLTR_BOLTZ_PYTHON");
+    }
+    let launcher = which::which(bolt_command)
+        .with_context(|| format!("locate upstream Boltz executable {bolt_command}"))?;
+    // The bundled scripts/boltz-gpu selects its repo venv, then python3 on PATH.
+    if launcher.file_name().is_some_and(|n| n == "boltz-gpu")
+        && launcher.with_file_name("boltz_gpu_wrapper.py").is_file()
+    {
+        if let Some(root) = launcher.parent().and_then(Path::parent) {
+            if let Ok(python) = which::which(root.join(".venv/bin/python")) {
+                return Ok(python);
+            }
+        }
+        return which::which("python3").context("locate Python used by scripts/boltz-gpu");
+    }
+    let file = fs::File::open(&launcher)?;
+    // Windows pip console scripts are native launchers beside the environment's python.exe.
+    if cfg!(windows) && launcher.extension().is_some_and(|ext| ext == "exe") {
+        let python = launcher.with_file_name("python.exe");
+        if python.is_file() {
+            return Ok(python);
+        }
+    }
+    use std::io::{BufRead, BufReader, Read};
+    let mut line = String::new();
+    BufReader::new(file.take(4096))
+        .read_line(&mut line)
+        .context("read Boltz launcher shebang; set BOLTR_BOLTZ_PYTHON for a custom launcher")?;
+    let shebang = line.trim().strip_prefix("#!").unwrap_or("");
+    let mut words = shebang.split_whitespace();
+    let first = Path::new(words.next().unwrap_or(""));
+    let python = if first.file_name().is_some_and(|n| n == "env") {
+        words.next().map(Path::new)
+    } else {
+        Some(first)
+    };
+    if let Some(python) = python.filter(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| name.starts_with("python"))
+            && words.next().is_none()
+    }) {
+        return which::which(python).context("locate interpreter from Boltz console script");
+    }
+    bail!(
+        "cannot determine the Python environment used by {}; set BOLTR_BOLTZ_PYTHON to the Python executable with Boltz installed",
+        launcher.display()
+    )
+}
+
+/// Run upstream input preparation, optionally including its reference prediction.
 pub fn run_boltz_preprocess(
     yaml_path: &Path,
     bolt_command: &str,
@@ -385,6 +445,7 @@ pub fn run_boltz_preprocess(
     use_symlink: bool,
     keep_staging: bool,
     child_env: &BoltzChildEnv,
+    mode: BoltzPreprocessMode,
 ) -> Result<()> {
     let yaml_path = yaml_path
         .canonicalize()
@@ -420,7 +481,21 @@ pub fn run_boltz_preprocess(
     }
     fs::create_dir_all(&staging)?;
 
-    let mut cmd = Command::new(bolt_command);
+    let cap_receipt = staging.join(".boltr_msa_cap.json");
+    let mut cmd = match mode {
+        BoltzPreprocessMode::FeaturesOnly => {
+            let mut cmd = Command::new(upstream_python(bolt_command)?);
+            cmd.arg("-c")
+                .arg(include_str!("upstream_features.py"))
+                .arg(&cap_receipt);
+            cmd
+        }
+        BoltzPreprocessMode::ReferencePrediction => {
+            let mut cmd = Command::new(bolt_command);
+            cmd.arg("predict");
+            cmd
+        }
+    };
     if let Some(ref vis) = child_env.cuda_visible_devices {
         cmd.env("CUDA_VISIBLE_DEVICES", vis);
         tracing::info!(
@@ -449,7 +524,6 @@ pub fn run_boltz_preprocess(
         cmd.env("BOLTR_BOLTZ_MATMUL_PRECISION", precision);
         tracing::info!(%precision, "Boltz subprocess matmul precision");
     }
-    cmd.arg("predict");
     cmd.arg(&yaml_path);
     cmd.arg("--out_dir");
     cmd.arg(&staging);
@@ -461,29 +535,66 @@ pub fn run_boltz_preprocess(
         cmd.arg(a);
     }
 
-    info!(?cmd, "spawning Boltz preprocess");
+    info!(?mode, %bolt_command, "spawning Boltz preprocess");
     let status = cmd
         .status()
         .with_context(|| format!(
             "failed to spawn {bolt_command} — install Boltz on PATH or pass --bolt-command with the full path to the boltz executable"
         ))?;
     if !status.success() {
-        bail!("{bolt_command} predict exited with {status}");
+        bail!("{bolt_command} preprocessing ({mode:?}) exited with {status}");
     }
 
-    let manifest_path =
-        boltr_io::find_boltz_manifest_path(&staging, yaml_stem).with_context(|| {
-            format!(
-                "find manifest under {} (check Boltz version / output layout)",
-                staging.display()
-            )
-        })?;
+    let manifest_path = match mode {
+        BoltzPreprocessMode::FeaturesOnly => staging
+            .join(format!("boltz_results_{yaml_stem}"))
+            .join("processed/manifest.json"),
+        BoltzPreprocessMode::ReferencePrediction => {
+            boltr_io::find_boltz_manifest_path(&staging, yaml_stem).with_context(|| {
+                format!(
+                    "find manifest under {} (check Boltz version / output layout)",
+                    staging.display()
+                )
+            })?
+        }
+    };
 
+    let cap = match mode {
+        BoltzPreprocessMode::ReferencePrediction => {
+            // Custom CLI wrappers can change their default; retain an explicit override.
+            let mut cap = None;
+            let mut args = bolt_extra.iter();
+            while let Some(arg) = args.next() {
+                let value = if arg == "--max_msa_seqs" {
+                    Some(
+                        args.next()
+                            .context("missing upstream --max_msa_seqs value")?
+                            .as_str(),
+                    )
+                } else {
+                    arg.strip_prefix("--max_msa_seqs=")
+                };
+                if let Some(value) = value {
+                    cap = Some(value.parse::<usize>().context("invalid upstream MSA cap")?);
+                }
+            }
+            cap
+        }
+        BoltzPreprocessMode::FeaturesOnly => {
+            let cap: usize = serde_json::from_slice(&fs::read(&cap_receipt)?)
+                .context("read MSA cap from upstream preprocessing")?;
+            Some(cap)
+        }
+    };
     boltr_io::copy_flat_preprocess_bundle(&manifest_path, &dest_dir, use_symlink)
         .context("copy preprocess bundle")?;
-    let copied_predictions = copy_upstream_prediction_structures(&staging, &dest_dir)
-        .context("copy upstream Boltz prediction structures")?;
-    boltr_io::write_bundle_identity(&yaml_path, &dest_dir, yaml_stem, None)
+    let copied_predictions = if mode == BoltzPreprocessMode::ReferencePrediction {
+        copy_upstream_prediction_structures(&staging, &dest_dir)
+            .context("copy upstream Boltz prediction structures")?
+    } else {
+        0
+    };
+    boltr_io::write_upstream_bundle_identity(&yaml_path, &dest_dir, yaml_stem, cap)
         .context("bind upstream preprocess bundle to input")?;
 
     info!(

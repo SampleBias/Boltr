@@ -15,7 +15,7 @@ use crate::config::{BoltzInput, SequenceEntry};
 use crate::inference_dataset::{Boltz2ChainInfo, Boltz2Manifest, Boltz2Record, StructureInfo};
 use crate::msa_npz::write_msa_npz_compressed;
 use crate::parser::parse_input_path;
-use crate::ref_atoms::ref_atom_names;
+use crate::ref_atoms::{center_atom_index, disto_atom_index, ref_atom_names};
 use crate::structure_v2::{AtomV2Row, ChainRow, EnsembleRow, ResidueRow, StructureV2Tables};
 use crate::structure_v2_npz::write_structure_v2_npz_compressed;
 
@@ -289,7 +289,6 @@ fn build_placeholder_protein_structure_v2(input: &BoltzInput) -> Result<Structur
     let mut chains_out: Vec<ChainRow> = Vec::new();
     let mut chain_mask: Vec<bool> = Vec::new();
 
-    let mut global_res = 0i32;
     let mut asym = 0i32;
 
     for entry in &input.sequences {
@@ -309,19 +308,18 @@ fn build_placeholder_protein_structure_v2(input: &BoltzInput) -> Result<Structur
                 .cloned()
                 .unwrap_or_else(|| "A".to_string());
             let chain_atom_start = atoms.len() as i32;
-            let res_start = global_res;
+            let res_start = residues.len() as i32;
             let mut res_local = 0i32;
             for ch in seq.chars() {
                 let tid = prot_letter_to_token_id(ch).unwrap_or(unk);
                 let res_name = token_name(tid).unwrap_or("UNK");
-                let ref_key = match res_name {
-                    "UNK" => "UNK",
-                    other => other,
-                };
-                let atom_names = ref_atom_names(ref_key).unwrap_or(ref_atom_names("UNK").unwrap());
+                let atom_names = ref_atom_names(res_name)
+                    .with_context(|| format!("missing reference atoms for {res_name}"))?;
                 let n_atom = atom_names.len() as i32;
-                let center = 1_i32;
-                let disto = (n_atom - 1).max(1);
+                let center = center_atom_index(res_name)
+                    .with_context(|| format!("missing center atom for {res_name}"))?;
+                let disto = disto_atom_index(res_name)
+                    .with_context(|| format!("missing distogram atom for {res_name}"))?;
                 let base_x = asym as f32 * 500.0 + res_local as f32 * 3.8;
                 let atom_base = atoms.len() as i32;
                 for (i, aname) in atom_names.iter().enumerate() {
@@ -336,15 +334,14 @@ fn build_placeholder_protein_structure_v2(input: &BoltzInput) -> Result<Structur
                 residues.push(ResidueRow {
                     name: res_name.to_string(),
                     res_type: tid as i8,
-                    res_idx: global_res,
+                    res_idx: res_local,
                     atom_idx: atom_base,
                     atom_num: n_atom,
-                    atom_center: center,
-                    atom_disto: disto,
+                    atom_center: atom_base + center as i32,
+                    atom_disto: atom_base + disto as i32,
                     is_standard: true,
                     is_present: true,
                 });
-                global_res += 1;
                 res_local += 1;
             }
             let chain_atom_num = atoms.len() as i32 - chain_atom_start;

@@ -1,7 +1,9 @@
 //! Full [`Boltz2Model::predict_step`] smoke (random tensors, no checkpoint).
 
 use boltr_backend_tch::boltz2::{AtomDiffusionConfig, Boltz2DiffusionArgs};
-use boltr_backend_tch::{Boltz2Model, InputEmbedderFeats, PredictStepFeats, RelPosFeatures};
+use boltr_backend_tch::{
+    Boltz2Model, InputEmbedderFeats, PredictStepFeats, RelPosFeatures, SteeringParams,
+};
 use tch::{Device, Kind, Tensor};
 
 #[test]
@@ -129,34 +131,34 @@ fn predict_step_random_smoke() {
 
     // Only one test in this binary: reseeding cannot race another test's RNG.
     let _guard = tch::no_grad_guard();
-    for steering in [
-        boltr_backend_tch::SteeringParams::fast_path(),
-        boltr_backend_tch::SteeringParams::default(),
-    ] {
+    let sample = |steering, cap| {
+        tch::manual_seed(1234);
+        m.predict_step(
+            &s_inputs,
+            &rel,
+            None,
+            None,
+            None,
+            Some(0),
+            None,
+            None,
+            &feats,
+            Some(3),
+            5,
+            Some(steering),
+            None,
+            cap,
+            None,
+            false,
+        )
+        .expect("bounded predict_step")
+        .diffusion
+        .sample_atom_coords
+    };
+    for steering in [SteeringParams::fast_path(), SteeringParams::default()] {
         let mut expected = None;
         for cap in [None, Some(1), Some(2), Some(3)] {
-            tch::manual_seed(1234);
-            let output = m
-                .predict_step(
-                    &s_inputs,
-                    &rel,
-                    None,
-                    None,
-                    None,
-                    Some(0),
-                    None,
-                    None,
-                    &feats,
-                    Some(3),
-                    5,
-                    Some(steering),
-                    None,
-                    cap,
-                    None,
-                    false,
-                )
-                .expect("bounded predict_step");
-            let coords = output.diffusion.sample_atom_coords;
+            let coords = sample(steering, cap);
             assert_eq!(coords.size(), vec![5, n_atoms, 3]);
             if let Some(ref full) = expected {
                 assert!(
@@ -165,6 +167,20 @@ fn predict_step_random_smoke() {
                     (&coords - full).abs().max().double_value(&[])
                 );
             } else {
+                if steering.contact_guidance_update {
+                    let next_noise = Tensor::randn([8], (Kind::Float, device));
+                    // With no restraint inputs the physical guidance loop also adds
+                    // zero, giving an independent full-loop reference on the same seed.
+                    let full_loop = sample(
+                        SteeringParams {
+                            physical_guidance_update: true,
+                            ..steering
+                        },
+                        cap,
+                    );
+                    assert!(coords.equal(&full_loop));
+                    assert!(next_noise.equal(&Tensor::randn([8], (Kind::Float, device))));
+                }
                 expected = Some(coords);
             }
         }
