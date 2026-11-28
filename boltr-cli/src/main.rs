@@ -80,7 +80,7 @@ enum PreprocessCli {
     /// Prefer Rust native bundle for protein-only YAML; else try upstream Boltz if on `PATH`.
     #[default]
     Auto,
-    /// Run upstream `boltz predict` in a staging dir and copy `manifest.json` + `.npz` next to the YAML.
+    /// Prepare native inference inputs with upstream Boltz in a staging directory.
     Boltz,
     /// Quality-focused mode: force upstream Boltz preprocess and never use native placeholder geometry.
     HighFidelity,
@@ -246,7 +246,7 @@ enum Commands {
         #[arg(long, default_value_t = false)]
         preprocess_symlink: bool,
 
-        /// Extra arguments forwarded to `boltz predict` (repeat flag for multiple args).
+        /// Upstream Boltz options for input preparation (repeat for multiple arguments).
         #[arg(long = "preprocess-bolt-arg")]
         preprocess_bolt_arg: Vec<String>,
 
@@ -501,6 +501,14 @@ async fn main() -> Result<()> {
             preprocess_post_boltz_empty_cache,
         } => {
             let cache = resolve_cache_dir(cache_dir.as_deref());
+            let mut preprocess_bolt_arg = preprocess_bolt_arg;
+            if let Some(dir) = cache_dir {
+                upstream_default_arg(
+                    &mut preprocess_bolt_arg,
+                    "--cache",
+                    dir.to_string_lossy().into_owned(),
+                );
+            }
             let out_dir = Path::new(&output).to_path_buf();
             // `BOLTR_DEVICE` replaces CLI `--device` when set (may be `auto`, `cuda:1`, …).
             let device_str = std::env::var("BOLTR_DEVICE").unwrap_or(device);
@@ -672,6 +680,7 @@ async fn main() -> Result<()> {
                     symlink,
                     keep_staging,
                     &child,
+                    preprocess_cmd::BoltzPreprocessMode::ReferencePrediction,
                 )?;
             }
             PreprocessBundleMode::Native => preprocess_cmd::run_native_preprocess(
@@ -697,6 +706,14 @@ fn command_is_runnable(cmd: &str) -> bool {
         return p.is_file();
     }
     which::which(cmd).is_ok()
+}
+
+/// Forward a Boltr input setting unless the user supplied the corresponding upstream option.
+fn upstream_default_arg(args: &mut Vec<String>, name: &str, value: String) {
+    if !args.iter().any(|arg| arg.split('=').next() == Some(name)) {
+        args.push(name.to_string());
+        args.push(value);
+    }
 }
 
 /// All arguments for the predict flow, collected into a single struct for clarity.
@@ -873,27 +890,20 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
     // Canonical YAML parent matches preprocess writers (`canonicalize`); relative CLI paths
     // still resolve to the same `manifest.json` + `.npz` directory as the predict bridge.
     let yaml_parent = boltr_io::canonical_yaml_parent(input_path)?;
-    let bundle_ready = !override_flag
-        && boltr_io::preprocess_bundle_ready_with_msa_limit(
+    let required_source = match effective_preprocess {
+        PreprocessCli::Boltz | PreprocessCli::HighFidelity => {
+            Some(boltr_io::BundleSource::Upstream)
+        }
+        PreprocessCli::Native => Some(boltr_io::BundleSource::Native),
+        PreprocessCli::Auto | PreprocessCli::Off => None,
+    };
+    let manifest_missing = override_flag
+        || !boltr_io::preprocess_bundle_ready_for_source(
             input_path,
             affinity,
             Some(max_msa_seqs),
+            required_source,
         )?;
-    let upstream_predictions_missing = !yaml_parent
-        .join(".boltr_upstream_predictions")
-        .join(format!(
-            "{}_model_0.cif",
-            input_path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("prediction")
-        ))
-        .is_file();
-    let refresh_high_fidelity_preprocess = matches!(
-        preprocess,
-        PreprocessCli::HighFidelity | PreprocessCli::Boltz
-    ) && (override_flag || upstream_predictions_missing);
-    let manifest_missing = !bundle_ready || refresh_high_fidelity_preprocess;
     let msa_under_yaml_for_native = manifest_missing
         && matches!(
             effective_preprocess,
@@ -916,12 +926,36 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
             "preprocess: Boltz subprocess --accelerator cpu (--device auto, single visible GPU; use --preprocess-auto-boltz-gpu or BOLTR_AUTO_BOLTZ_GPU=1 for GPU Boltz)"
         );
     }
-    let bolt_preprocess_args = preprocess_cmd::bolt_preprocess_args_for_predict(
+    let mut bolt_preprocess_args = preprocess_cmd::bolt_preprocess_args_for_predict(
         &device,
         &preprocess_bolt_arg,
         force_boltz_cpu,
         auto_default_boltz_cpu,
     );
+    upstream_default_arg(
+        &mut bolt_preprocess_args,
+        "--max_msa_seqs",
+        max_msa_seqs.to_string(),
+    );
+    if use_msa_server {
+        upstream_default_arg(
+            &mut bolt_preprocess_args,
+            "--msa_server_url",
+            msa_server_url.clone(),
+        );
+        upstream_default_arg(
+            &mut bolt_preprocess_args,
+            "--msa_pairing_strategy",
+            msa_pairing_strategy.clone(),
+        );
+    }
+    if let Some(threads) = preprocessing_threads {
+        upstream_default_arg(
+            &mut bolt_preprocess_args,
+            "--preprocessing_threads",
+            threads.to_string(),
+        );
+    }
     let bolt_child_env = preprocess_cmd::BoltzChildEnv {
         cuda_visible_devices: preprocess_cmd::resolve_preprocess_cuda_visible_devices(
             preprocess_cuda_visible_devices.as_deref(),
@@ -991,6 +1025,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
                     preprocess_symlink,
                     preprocess_keep_staging,
                     &bolt_child_env,
+                    preprocess_cmd::BoltzPreprocessMode::FeaturesOnly,
                 )?;
             }
             PreprocessCli::Auto => {
@@ -1027,6 +1062,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
                         preprocess_symlink,
                         preprocess_keep_staging,
                         &bolt_child_env,
+                        preprocess_cmd::BoltzPreprocessMode::FeaturesOnly,
                     )?;
                 } else if boltr_io::validate_native_eligible(&parsed).is_ok()
                     && !boltr_io::native_msa_is_resolved(&parsed, fetched.as_deref())

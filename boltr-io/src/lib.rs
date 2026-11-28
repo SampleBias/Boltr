@@ -138,10 +138,11 @@ pub use parser::{parse_input_path, parse_input_str};
 pub use preprocess::{
     canonical_yaml_parent, copy_flat_preprocess_bundle, copy_msa_a3m_to_output,
     find_boltz_manifest_path, native_msa_is_resolved, preprocess_bundle_ready,
-    preprocess_bundle_ready_with_msa_limit, resolve_preprocess_load_dirs, sha256_file,
-    unresolved_native_msa_chains, validate_native_eligible, verified_bundle_record_id,
-    verified_bundle_record_id_with_msa_limit, write_bundle_identity,
-    write_native_preprocess_bundle, NativePreprocessError,
+    preprocess_bundle_ready_for_source, preprocess_bundle_ready_with_msa_limit,
+    resolve_preprocess_load_dirs, sha256_file, unresolved_native_msa_chains,
+    validate_native_eligible, verified_bundle_record_id, verified_bundle_record_id_with_msa_limit,
+    write_bundle_identity, write_native_preprocess_bundle, write_upstream_bundle_identity,
+    BundleSource, NativePreprocessError,
 };
 pub use qc::{
     relax_structure, render_qc_text, validate_structure_qc, QcReport, QcThresholds,

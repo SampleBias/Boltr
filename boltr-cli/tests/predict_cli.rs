@@ -30,6 +30,48 @@ fn minimal_yaml_path() -> PathBuf {
 }
 
 #[test]
+fn quality_preset_requires_upstream_features_and_reuses_them_without_a_reference_cif() {
+    let root = tempfile::tempdir_in(common::test_temp_root()).unwrap();
+    let dir = root.path();
+    let input = dir.join("case.yaml");
+    fs::write(
+        &input,
+        "sequences:\n  - protein:\n      id: A\n      sequence: AG\n      msa: empty\n",
+    )
+    .unwrap();
+    boltr_io::write_native_preprocess_bundle(&input, dir, None, None, None).unwrap();
+
+    let run = |name: &str| {
+        Command::new(boltr_bin())
+            .env_remove("BOLTR_DEVICE")
+            .env_remove("BOLTR_BOLTZ_PYTHON")
+            .arg("predict")
+            .arg(&input)
+            .args(["--quality-preset", "--device", "cpu", "--bolt-command"])
+            .arg(dir.join("unavailable-boltz"))
+            .arg("--checkpoint")
+            .arg(dir.join("missing.safetensors"))
+            .arg("--output")
+            .arg(dir.join(name))
+            .output()
+            .unwrap()
+    };
+    let native = run("native-receipt");
+    assert!(!native.status.success());
+    assert!(!dir.join("native-receipt/boltr_run_summary.json").exists());
+
+    // The same small fixture can stand in for a verified upstream bundle. Only
+    // its producer changes. No upstream predictor or checkpoint is installed.
+    boltr_io::write_upstream_bundle_identity(&input, dir, "case", None).unwrap();
+    let upstream = run("upstream-receipt");
+    assert!(
+        dir.join("upstream-receipt/boltr_run_summary.json").exists(),
+        "verified upstream features should get past preprocessing: {}",
+        String::from_utf8_lossy(&upstream.stderr)
+    );
+}
+
+#[test]
 fn predict_summary_json_no_tch() {
     let dir = tempfile::tempdir_in(common::test_temp_root()).unwrap();
     let out = dir.path().join("output");

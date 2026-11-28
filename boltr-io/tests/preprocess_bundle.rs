@@ -318,3 +318,51 @@ fn native_bundle_uses_fetched_a3m_when_msa_omitted() {
         .unwrap();
     assert!(tmp.path().join("0.npz").is_file());
 }
+
+#[test]
+fn native_bundle_preserves_atom_mappings_and_chain_local_msa_positions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let yaml = dir.join("complex.yaml");
+    fs::write(
+        &yaml,
+        "sequences:
+  - protein:
+      id: A
+      sequence: AG
+      msa: empty
+  - protein:
+      id: B
+      sequence: S
+      msa: empty
+",
+    )
+    .unwrap();
+    write_native_preprocess_bundle(&yaml, dir, None, None, None).unwrap();
+    let manifest = parse_manifest_path(&dir.join("manifest.json")).unwrap();
+    let input =
+        boltr_io::load_input(&manifest.records[0], dir, dir, None, None, None, false).unwrap();
+
+    // Every token must select an atom in its own residue. Gly uses CA for both mappings.
+    let features = boltr_io::atom_features_from_inference_input(&input);
+    for (row, (center, disto)) in [(1, 4), (6, 6), (10, 13)].into_iter().enumerate() {
+        assert_eq!(features.token_to_center_atom[[row, center]], 1.0);
+        assert_eq!(features.token_to_rep_atom[[row, disto]], 1.0);
+    }
+
+    let msa = boltr_io::msa_features_from_inference_input(&input);
+    let expected = ['A', 'G', 'S']
+        .map(|c| i64::from(boltr_io::boltz_const::prot_letter_to_token_id(c).unwrap()));
+    assert_eq!(msa.msa.row(0).to_vec(), expected.to_vec());
+}
+
+#[test]
+fn pre_index_fix_receipts_require_regeneration() {
+    let (dir, yaml) = native_test_bundle();
+    let path = dir.path().join(".boltr_bundle_identity.json");
+    let mut legacy: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    legacy["version"] = 1.into();
+    legacy.as_object_mut().unwrap().remove("source");
+    fs::write(path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
+}

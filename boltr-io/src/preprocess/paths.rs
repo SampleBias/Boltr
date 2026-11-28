@@ -36,22 +36,29 @@ pub fn preprocess_bundle_ready_with_msa_limit(
     affinity: bool,
     max_msa_seqs: Option<usize>,
 ) -> Result<bool> {
+    preprocess_bundle_ready_for_source(yaml_path, affinity, max_msa_seqs, None)
+}
+
+/// Check the bundle and, for explicitly selected preprocessors, its producer.
+pub fn preprocess_bundle_ready_for_source(
+    yaml_path: &Path,
+    affinity: bool,
+    max_msa_seqs: Option<usize>,
+    required_source: Option<super::identity::BundleSource>,
+) -> Result<bool> {
     let dir = canonical_yaml_parent(yaml_path)?;
     let manifest_path = dir.join("manifest.json");
     if !manifest_path.is_file() {
         return Ok(false);
     }
-    let record_id = match super::identity::verified_bundle_record_id_with_msa_limit(
-        yaml_path,
-        &dir,
-        max_msa_seqs,
-    ) {
-        Ok(id) => id,
-        Err(error) => {
-            tracing::debug!(%error, "preprocess bundle requires regeneration");
-            return Ok(false);
-        }
-    };
+    let record_id =
+        match super::identity::verify_bundle(yaml_path, &dir, max_msa_seqs, required_source) {
+            Ok(id) => id,
+            Err(error) => {
+                tracing::debug!(%error, "preprocess bundle requires regeneration");
+                return Ok(false);
+            }
+        };
     let manifest = parse_manifest_path(&manifest_path)?;
     let Some(rec) = manifest.records.iter().find(|r| r.id == record_id) else {
         return Ok(false);

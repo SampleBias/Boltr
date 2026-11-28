@@ -38,3 +38,42 @@ pub struct PotentialBatchFeats<'a> {
     pub contact_negation_mask: Option<&'a Tensor>,
     pub contact_thresholds: Option<&'a Tensor>,
 }
+
+impl PotentialBatchFeats<'_> {
+    pub(in crate::boltz2) fn has_contact_or_template_restraints(&self) -> bool {
+        self.contact_pair_index
+            .is_some_and(|pairs| pairs.numel() > 0)
+            || (self.template_mask_cb.is_some()
+                && self
+                    .template_force
+                    .is_some_and(|force| force.any().is_nonzero()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tch::{Device, Kind};
+
+    #[test]
+    fn distinguishes_unconstrained_batches_from_contacts_and_forced_templates() {
+        let mut feats = PotentialBatchFeats::default();
+        assert!(!feats.has_contact_or_template_restraints());
+        let empty_pairs = Tensor::zeros([1, 2, 0], (Kind::Int64, Device::Cpu));
+        let unforced = Tensor::from_slice(&[0.0_f32, 0.0]);
+        let forced = Tensor::from_slice(&[0.0_f32, 1.0]);
+        let template_mask = Tensor::ones([1, 2, 3], (Kind::Float, Device::Cpu));
+        let pairs = Tensor::from_slice(&[2_i64, 4]).view([1, 2, 1]);
+        feats.contact_pair_index = Some(&empty_pairs);
+        feats.template_force = Some(&forced);
+        assert!(!feats.has_contact_or_template_restraints());
+        feats.template_mask_cb = Some(&template_mask);
+        feats.template_force = Some(&unforced);
+        assert!(!feats.has_contact_or_template_restraints());
+        feats.template_force = Some(&forced);
+        assert!(feats.has_contact_or_template_restraints());
+        feats.template_force = Some(&unforced);
+        feats.contact_pair_index = Some(&pairs);
+        assert!(feats.has_contact_or_template_restraints());
+    }
+}
