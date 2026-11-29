@@ -538,7 +538,8 @@ impl Boltz2Model {
             architecture.embedder.atom_encoder_heads,
             diff_args.atom_encoder_flags.clone(),
             device,
-        );
+        )
+        .with_token_conditioning(root.sub("input_embedder"), &architecture.embedder);
 
         let diffusion_conditioning = DiffusionConditioning::new(
             root.sub("diffusion_conditioning"),
@@ -589,7 +590,12 @@ impl Boltz2Model {
             .predict_bfactor
             .then(|| BFactorModule::new(root.sub("bfactor_module"), token_s, diff_args.num_bins));
 
-        let confidence_module = confidence.map(|cfg| {
+        let confidence_module = confidence.map(|mut cfg| {
+            cfg.bond_type_feature = bond_type_feature;
+            cfg.fix_sym_check = architecture.fix_sym_check;
+            cfg.cyclic_pos_enc = architecture.cyclic_pos_enc;
+            cfg.conditioning_cutoff_min = architecture.conditioning_cutoff_min;
+            cfg.conditioning_cutoff_max = architecture.conditioning_cutoff_max;
             ConfidenceModule::new(
                 root.sub("confidence_module"),
                 device,
@@ -1042,6 +1048,7 @@ impl Boltz2Model {
         embedder_for_affinity: Option<&InputEmbedderFeats<'_>>,
         use_kernels: bool,
     ) -> Result<PredictStepOutput> {
+        let mut timer = crate::stage_timer::StageTimer::new(self.device);
         let (s_trunk, z_trunk) = self.forward_trunk_with_z_init_terms(
             s_inputs,
             rel,
@@ -1053,6 +1060,7 @@ impl Boltz2Model {
             msa_feats,
             template_feats,
         )?;
+        timer.finish("trunk");
         let rel_enc = self.forward_rel_pos(rel);
         let cond = self.forward_diffusion_conditioning(
             &s_trunk,
@@ -1072,6 +1080,7 @@ impl Boltz2Model {
         } else {
             None
         };
+        timer.finish("diffusion_conditioning");
         let diffusion = self.forward_diffusion_sample(
             s_inputs,
             &s_trunk,
@@ -1085,12 +1094,14 @@ impl Boltz2Model {
             potential_for_sample,
             max_parallel_samples,
         );
+        timer.finish("diffusion_sampling");
         let pdistogram = self.forward_distogram(&z_trunk);
-        let confidence = self.confidence_module.as_ref().map(|cm| {
-            cm.forward_bounded(
+        let confidence = if let Some(cm) = &self.confidence_module {
+            let pair = cm.prepare_pair(&z_trunk, rel, token_bonds, type_bonds, contact)?;
+            Some(cm.forward_bounded_prepared(
                 s_inputs,
                 &s_trunk,
-                &z_trunk,
+                &pair,
                 &diffusion.sample_atom_coords,
                 feats.token_pad_mask,
                 feats.asym_id,
@@ -1102,8 +1113,10 @@ impl Boltz2Model {
                 &pdistogram,
                 multiplicity,
                 max_parallel_samples,
-            )
-        });
+            ))
+        } else {
+            None
+        };
 
         let affinity = if let Some(am) = self.affinity_module.as_ref() {
             let aff_tok = feats.affinity_token_mask.ok_or_else(|| {
@@ -1147,6 +1160,7 @@ impl Boltz2Model {
             None
         };
 
+        timer.finish("output_heads");
         Ok(PredictStepOutput {
             s_trunk,
             z_trunk,
@@ -1233,10 +1247,17 @@ mod tests {
     use super::*;
     use crate::boltz2::contact_conditioning::{ContactFeatures, CONTACT_CONDITIONING_CHANNELS};
 
+    mod test_device {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/device.rs"
+        ));
+    }
+
     #[test]
     fn model_enforces_denoiser_cap_for_every_sampler_route() {
         tch::no_grad(|| {
-            let device = Device::Cpu;
+            let device = test_device::golden_device();
             let args = Boltz2DiffusionArgs {
                 atom_s: 16,
                 atom_z: 4,
@@ -1592,6 +1613,7 @@ mod tests {
         let deletion_mean = Tensor::randn(&[b, n], (Kind::Float, device));
 
         let feats = InputEmbedderFeats {
+            token_conditioning: None,
             ref_pos: &ref_pos,
             ref_charge: &ref_charge,
             ref_element: &ref_element,

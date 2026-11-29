@@ -42,28 +42,27 @@ pub struct SymmetryFeatures {
 }
 
 impl SymmetryFeatures {
-    /// Convert tensor fields into a [`FeatureBatch`].
-    ///
-    /// Note: `chain_symmetries`, `amino_acids_symmetries`, and `ligand_symmetries`
-    /// are ragged Python objects and cannot be stored as tensors. They go into
-    /// the "excluded" batch for per-example collation (not stacked).
+    /// Pack tensor fields for collation. Ragged symmetry assignments remain available on this struct.
     #[must_use]
     pub fn to_feature_batch(&self) -> FeatureBatch {
-        let mut b = FeatureBatch::new();
-        b.insert_f32("all_coords", self.all_coords.clone().into_dyn());
-        // all_resolved_mask: bool → i64
-        b.insert_i64(
-            "all_resolved_mask",
-            self.all_resolved_mask
-                .mapv(|v| if v { 1_i64 } else { 0 })
-                .into_dyn(),
-        );
-        b.insert_i64(
-            "crop_to_all_atom_map",
-            self.crop_to_all_atom_map.clone().into_dyn(),
-        );
-        b
+        pack_symmetry_tensors(
+            self.all_coords.clone(),
+            &self.all_resolved_mask,
+            self.crop_to_all_atom_map.clone(),
+        )
     }
+}
+
+fn pack_symmetry_tensors(
+    coords: Array2<f32>,
+    mask: &Array1<bool>,
+    crop_map: Array1<i64>,
+) -> FeatureBatch {
+    let mut batch = FeatureBatch::new();
+    batch.insert_f32("all_coords", coords.into_dyn());
+    batch.insert_i64("all_resolved_mask", mask.mapv(i64::from).into_dyn());
+    batch.insert_i64("crop_to_all_atom_map", crop_map.into_dyn());
+    batch
 }
 
 fn all_different_after_swap(combo: &[ChainSwap]) -> bool {
@@ -136,6 +135,58 @@ pub fn get_ligand_symmetries_for_tokens(
     out
 }
 
+fn chain_atom_offsets(structure: &StructureV2Tables) -> Vec<usize> {
+    let mut offsets = Vec::with_capacity(structure.chains.len() + 1);
+    offsets.push(0);
+    for chain in &structure.chains {
+        offsets.push(offsets.last().unwrap() + chain.atom_num as usize);
+    }
+    offsets
+}
+
+fn symmetry_tensors(
+    structure: &StructureV2Tables,
+    tokens: &[TokenData],
+    offsets: &[usize],
+) -> (Array2<f32>, Array1<bool>, Array1<i64>) {
+    let mut coords = Vec::new();
+    let mut resolved = Vec::new();
+    let mut delta_by_asym_id = HashMap::new();
+    for (chain, &offset) in structure.chains.iter().zip(offsets) {
+        let start = chain.atom_idx as usize;
+        for atom in structure
+            .atoms
+            .get(start..start + chain.atom_num as usize)
+            .unwrap_or_default()
+        {
+            coords.extend_from_slice(&atom.coords);
+            resolved.push(atom.is_present);
+        }
+        delta_by_asym_id
+            .entry(chain.asym_id)
+            .or_insert(offset as i64 - i64::from(chain.atom_idx));
+    }
+    let mut crop_map = Vec::new();
+    for token in tokens {
+        let start = delta_by_asym_id[&token.asym_id] + i64::from(token.atom_idx);
+        crop_map.extend(start..start + i64::from(token.atom_num));
+    }
+    let atom_count = *offsets.last().unwrap();
+    let coords =
+        Array2::from_shape_vec((atom_count, 3), coords).unwrap_or_else(|_| Array2::zeros((0, 3)));
+    (coords, resolved.into(), crop_map.into())
+}
+
+/// The prediction batch only consumes coordinates, resolution masks and atom indices.
+pub(crate) fn symmetry_feature_batch(
+    structure: &StructureV2Tables,
+    tokens: &[TokenData],
+) -> FeatureBatch {
+    let (coords, mask, crop_map) =
+        symmetry_tensors(structure, tokens, &chain_atom_offsets(structure));
+    pack_symmetry_tensors(coords, &mask, crop_map)
+}
+
 /// `get_chain_symmetries` from `symmetry.py` (structure + tokens only; uses first conformer coords).
 #[allow(clippy::cast_possible_wrap)]
 pub fn get_chain_symmetries(
@@ -144,70 +195,21 @@ pub fn get_chain_symmetries(
     max_n_symmetries: usize,
     rng: &mut impl Rng,
 ) -> SymmetryFeatures {
-    let mut all_coords: Vec<f32> = Vec::new();
-    let mut all_resolved_mask: Vec<bool> = Vec::new();
-    let mut original_atom_idx: Vec<i32> = Vec::new();
-    let mut chain_atom_idx: Vec<usize> = Vec::new();
-    let mut chain_atom_num: Vec<usize> = Vec::new();
-    let mut chain_in_crop: Vec<bool> = Vec::new();
-    let mut chain_asym_id: Vec<i32> = Vec::new();
-
-    let mut new_atom_idx: usize = 0;
-
-    for chain in &structure.chains {
-        let atom_idx = chain.atom_idx as usize;
-        let atom_num = chain.atom_num as usize;
-        let resolved_mask: Vec<bool> = structure
-            .atoms
-            .get(atom_idx..atom_idx + atom_num)
-            .map(|slice| slice.iter().map(|a| a.is_present).collect())
-            .unwrap_or_default();
-        let coords: Vec<[f32; 3]> = structure
-            .atoms
-            .get(atom_idx..atom_idx + atom_num)
-            .map(|slice| slice.iter().map(|a| a.coords).collect())
-            .unwrap_or_default();
-
-        let in_crop = tokens.iter().any(|t| t.asym_id == chain.asym_id);
-
-        for c in &coords {
-            all_coords.extend_from_slice(c);
-        }
-        all_resolved_mask.extend(resolved_mask);
-        original_atom_idx.push(chain.atom_idx);
-        chain_atom_idx.push(new_atom_idx);
-        chain_atom_num.push(atom_num);
-        chain_in_crop.push(in_crop);
-        chain_asym_id.push(chain.asym_id);
-
-        new_atom_idx += atom_num;
-    }
-
-    let mut crop_to_all_atom_map: Vec<i64> = Vec::new();
-    for token in tokens {
-        let chain_idx = chain_asym_id
-            .iter()
-            .position(|&a| a == token.asym_id)
-            .expect("token asym_id must match a structure chain");
-        let start = chain_atom_idx[chain_idx] as i64 - i64::from(original_atom_idx[chain_idx])
-            + i64::from(token.atom_idx);
-        let n = token.atom_num as usize;
-        for k in 0..n {
-            crop_to_all_atom_map.push(start + k as i64);
-        }
-    }
+    let offsets = chain_atom_offsets(structure);
+    let (all_coords, all_resolved_mask, crop_to_all_atom_map) =
+        symmetry_tensors(structure, tokens, &offsets);
 
     let mut swaps: Vec<Vec<ChainSwap>> = Vec::new();
     for (i, chain) in structure.chains.iter().enumerate() {
-        let start = chain_atom_idx[i];
-        let end = start + chain_atom_num[i];
-        if !chain_in_crop[i] {
+        let start = offsets[i];
+        let end = offsets[i + 1];
+        if !tokens.iter().any(|t| t.asym_id == chain.asym_id) {
             continue;
         }
         let mut possible_swaps: Vec<ChainSwap> = Vec::new();
         for (j, chain2) in structure.chains.iter().enumerate() {
-            let start2 = chain_atom_idx[j];
-            let end2 = start2 + chain_atom_num[j];
+            let start2 = offsets[j];
+            let end2 = offsets[j + 1];
             if chain.entity_id == chain2.entity_id && end - start == end2 - start2 {
                 possible_swaps.push((start, end, start2, end2, i, j));
             }
@@ -232,16 +234,10 @@ pub fn get_chain_symmetries(
         combinations.push(Vec::new());
     }
 
-    let n_atoms = new_atom_idx;
-    let all_coords_arr =
-        Array2::from_shape_vec((n_atoms, 3), all_coords).unwrap_or_else(|_| Array2::zeros((0, 3)));
-    let all_resolved_arr = Array1::from(all_resolved_mask);
-    let crop_map = Array1::from(crop_to_all_atom_map);
-
     SymmetryFeatures {
-        all_coords: all_coords_arr,
-        all_resolved_mask: all_resolved_arr,
-        crop_to_all_atom_map: crop_map,
+        all_coords,
+        all_resolved_mask,
+        crop_to_all_atom_map,
         chain_symmetries: combinations,
         amino_acids_symmetries: get_amino_acids_symmetries(tokens),
         ligand_symmetries: get_ligand_symmetries_empty(),

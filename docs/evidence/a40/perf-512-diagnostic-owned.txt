@@ -1,0 +1,17 @@
+warning: unused workspace dependency `numpy`
+  --> Cargo.toml:40:1
+   |
+40 | numpy = "0.20"
+   | ^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `numpy`
+warning: workspace (manifest) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 3.63s
+     Running tests/inference_correctness.rs (/workspace/boltr-runs/ut113/target/release/build/boltr-io/04856e0867a73af3/out/inference_correctness-04856e0867a73af3)
+
+running 1 test
+{"active_templates":0,"atoms":2560,"cold_ms":60.999006,"ensembles":1,"msa_depth":1,"path":"diagnostic-owned","process_peak_rss_kib":126896,"tokens":512,"warm_ms":[62.627523000000004,62.522511,63.394681999999996,63.0508,63.159763999999996],"warmup_ms":55.446234}
+test measure_feature_preparation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.49s

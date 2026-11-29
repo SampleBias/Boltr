@@ -4,6 +4,9 @@
 // This crate provides the core inference backend for the Boltz model,
 // implementing the neural network architecture and tensor operations.
 
+#[cfg(feature = "tch-backend")]
+pub mod stage_timer;
+
 pub mod architecture;
 pub mod boltz_hparams;
 pub mod inference_keys;
@@ -53,9 +56,9 @@ pub use boltz2::{
     DiffusionConditioningOutput, DiffusionModule, DiffusionSampleOutput, DistogramModule,
     InputEmbedder, InputEmbedderFeats, MsaFeatures, MsaModule, Potential, PotentialBatchFeats,
     PredictStepFeats, PredictStepOutput, RelPosFeatures, RelativePositionEncoder, SteeringParams,
-    TemplateFeatures, TemplateModule, TemplateV2Module, AFFINITY_MW_BIAS, AFFINITY_MW_COEF,
-    AFFINITY_MW_MODEL_COEF, BOLTZ_MSA_PROFILE_IN, BOLTZ_NUM_TOKENS, BOND_TYPE_EMBEDDING_NUM,
-    CONTACT_CONDITIONING_CHANNELS,
+    TemplateFeatures, TemplateModule, TemplateV2Module, TokenConditioningFeats, AFFINITY_MW_BIAS,
+    AFFINITY_MW_COEF, AFFINITY_MW_MODEL_COEF, BOLTZ_MSA_PROFILE_IN, BOLTZ_NUM_TOKENS,
+    BOND_TYPE_EMBEDDING_NUM, CONTACT_CONDITIONING_CHANNELS,
 };
 #[cfg(feature = "tch-backend")]
 pub use checkpoint::{

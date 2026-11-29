@@ -17,8 +17,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import sys
 import math
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -79,29 +79,43 @@ def remap_tensor_keys(names, prefix):
     return output_for_source
 
 
-def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("ckpt", type=Path, help="Path to boltz*.ckpt")
-    p.add_argument("out", type=Path, help="Output .safetensors path")
-    p.add_argument(
-        "--strip-prefix",
-        default="",
-        help="Prefix to remove from keys (e.g. 'model.')",
-    )
-    args = p.parse_args()
+def digest_file(file):
+    checksum = hashlib.sha256()
+    for block in iter(lambda: file.read(1 << 20), b""):
+        checksum.update(block)
+    return checksum.hexdigest()
 
+
+def digest(path):
+    with path.open("rb") as file:
+        return digest_file(file)
+
+
+def valid_export(out, source_sha, prefix):
+    hp = out.with_suffix(".hparams.json")
+    try:
+        manifest = json.loads(out.with_suffix(".manifest.json").read_text(encoding="utf-8"))
+        return (isinstance(manifest, dict) and manifest.get("schema_version") == 1
+                and manifest.get("source_checkpoint_sha256") == source_sha
+                and manifest.get("strip_prefix") == prefix
+                and manifest.get("hparams_file") == hp.name
+                and manifest.get("hparams_sha256") == digest(hp)
+                and manifest.get("checkpoint_sha256") == digest(out))
+    except (FileNotFoundError, ValueError, UnicodeError):
+        return False
+
+
+def write_export(source, out, prefix):
     try:
         import torch
         from safetensors.torch import save_file
     except ImportError:
-        print("Install safetensors: pip install safetensors", file=sys.stderr)
-        return 1
+        raise RuntimeError("the checkpoint exporter requires torch and safetensors")
 
-    ckpt = torch.load(args.ckpt, map_location="cpu", weights_only=False)
+    ckpt = torch.load(source, map_location="cpu", weights_only=False)
     hparams = ckpt.get("hyper_parameters") if isinstance(ckpt, dict) else None
     if not hparams:
-        print("Checkpoint has no hyper_parameters; refusing an architecture-unbound production export", file=sys.stderr)
-        return 1
+        raise ValueError("source checkpoint requires nonempty hyper_parameters")
     # Do not turn unknown architecture objects into strings: that hides lost settings.
     hparams_json = json.dumps(normalize_hparams(hparams), indent=2, sort_keys=True, allow_nan=False)
     if isinstance(ckpt, dict) and "state_dict" in ckpt:
@@ -110,10 +124,8 @@ def main() -> int:
         sd = ckpt
 
     if not isinstance(sd, dict):
-        print("Unexpected checkpoint format", file=sys.stderr)
-        return 1
+        raise ValueError("unexpected checkpoint format")
 
-    prefix = args.strip_prefix
     tensors = [(k, v) for k, v in sd.items() if isinstance(v, torch.Tensor)]
     key_map = remap_tensor_keys([k for k, _ in tensors], prefix)
     out_sd = {}
@@ -126,23 +138,82 @@ def main() -> int:
         # rejects shared storage; detach+clone gives each key its own buffer.
         out_sd[k] = v.detach().clone().contiguous()
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    save_file(out_sd, str(args.out))
-    hp_path = args.out.with_suffix(".hparams.json")
-    hp_path.write_text(hparams_json, encoding="utf-8")
-    def digest(path):
-        checksum = hashlib.sha256()
-        with path.open("rb") as file:
-            for block in iter(lambda: file.read(1 << 20), b""):
-                checksum.update(block)
-        return checksum.hexdigest()
-    manifest = {"schema_version": 1, "checkpoint_sha256": digest(args.out),
-                "hparams_sha256": digest(hp_path), "hparams_file": hp_path.name,
-                "source_checkpoint_sha256": digest(args.ckpt),
-                "export_torch_version": torch.__version__, "strip_prefix": prefix}
-    args.out.with_suffix(".manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print(f"Wrote {len(out_sd)} tensors to {args.out}")
+    save_file(out_sd, str(out))
+    out.with_suffix(".hparams.json").write_text(hparams_json, encoding="utf-8")
+    return len(out_sd), torch.__version__
+
+
+def lock_exclusively(file):
+    if sys.platform == "win32":
+        from msvcrt import locking, LK_NBLCK
+        from time import sleep
+        import errno
+        while True:
+            try:
+                locking(file.fileno(), LK_NBLCK, 1)
+                return
+            except OSError as exc:
+                if exc.errno != errno.EACCES:
+                    raise
+                sleep(0.2)
+    else:
+        from fcntl import flock, LOCK_EX
+        flock(file, LOCK_EX)
+
+
+def export_bundle(ckpt, out, prefix="", expected_source_sha=None):
+    from contextlib import ExitStack
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    hp = out.with_suffix(".hparams.json")
+    manifest = out.with_suffix(".manifest.json")
+    if len({ckpt.resolve(), out.resolve(), hp.resolve(), manifest.resolve()}) != 4:
+        raise ValueError("checkpoint source and export paths must be distinct")
+    with (out.parent / f".{out.name}.lock").open("a+b") as lock:
+        lock.seek(0)
+        lock_exclusively(lock)
+        with ckpt.open("rb") as source:
+            sha = digest_file(source)
+            if expected_source_sha is not None and sha != expected_source_sha:
+                raise ValueError(f"source checkpoint SHA-256 mismatch for {ckpt}")
+            if valid_export(out, sha, prefix):
+                print(f"Reused verified export {out}")
+                return
+            source.seek(0)
+            stage = out.parent / f".{out.name}.export-stage"
+            stage.mkdir(exist_ok=True)
+            with ExitStack() as cleanup:
+                cleanup.callback(stage.rmdir)
+                tmp_out, tmp_hp, tmp_manifest = (stage / p.name for p in (out, hp, manifest))
+                for file in (tmp_out, tmp_hp, tmp_manifest):
+                    cleanup.callback(file.unlink, missing_ok=True)
+                count, torch_version = write_export(source, tmp_out, prefix)
+                receipt = {"schema_version": 1, "checkpoint_sha256": digest(tmp_out),
+                           "hparams_sha256": digest(tmp_hp), "hparams_file": hp.name,
+                           "source_checkpoint_sha256": sha, "export_torch_version": torch_version,
+                           "strip_prefix": prefix}
+                tmp_manifest.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+                # The receipt commits the two verified files. Interrupted publication is retried.
+                tmp_out.replace(out)
+                tmp_hp.replace(hp)
+                tmp_manifest.replace(manifest)
+                print(f"Wrote {count} tensors to {out}")
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("ckpt", type=Path, help="Path to boltz*.ckpt")
+    p.add_argument("out", type=Path, help="Output .safetensors path")
+    p.add_argument(
+        "--strip-prefix",
+        default="",
+        help="Prefix to remove from keys (e.g. 'model.')",
+    )
+    p.add_argument("--expected-source-sha256", help="Published SHA-256 for the trusted source checkpoint")
+    args = p.parse_args()
+    export_bundle(args.ckpt, args.out, args.strip_prefix, args.expected_source_sha256)
     return 0
+
 
 
 if __name__ == "__main__":

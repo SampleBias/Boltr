@@ -16,6 +16,7 @@ pub struct PairformerSettings {
     pub pairwise_num_heads: i64,
     pub post_layer_norm: bool,
     pub activation_checkpointing: bool,
+    pub offload_to_cpu: bool,
     pub v2: bool,
     pub no_update_s: bool,
 }
@@ -30,6 +31,7 @@ impl Default for PairformerSettings {
             pairwise_num_heads: 4,
             post_layer_norm: false,
             activation_checkpointing: false,
+            offload_to_cpu: false,
             v2: true,
             no_update_s: false,
         }
@@ -52,6 +54,10 @@ impl PairformerSettings {
             "token_s must be divisible by pairformer num_heads"
         );
         dropout("pairformer.dropout", self.dropout)?;
+        ensure!(
+            !self.offload_to_cpu,
+            "Pairformer CPU offload is unsupported"
+        );
         ensure!(self.v2, "native inference only supports Pairformer v2");
         Ok(())
     }
@@ -68,6 +74,7 @@ pub struct MsaSettings {
     pub pairwise_head_width: i64,
     pub pairwise_num_heads: i64,
     pub activation_checkpointing: bool,
+    pub offload_to_cpu: bool,
     pub subsample_msa: bool,
     pub num_subsampled_msa: i64,
 }
@@ -83,6 +90,7 @@ impl Default for MsaSettings {
             pairwise_head_width: 32,
             pairwise_num_heads: 4,
             activation_checkpointing: false,
+            offload_to_cpu: false,
             subsample_msa: false,
             num_subsampled_msa: 1024,
         }
@@ -231,6 +239,46 @@ fn same_optional(o: &mut Map<String, Value>, key: &str, expected: Value) -> Resu
     Ok(())
 }
 
+/// Source digest recorded by the exporter for the Boltz 2.2.1 structure checkpoint.
+pub const BOLTZ2_STRUCTURE_SOURCE_SHA256: &str =
+    "090e82ac8c92f5e943fa1b39e7410a44027bea7243c0bbb3caa67a77fc1428e1";
+
+/// Apply the structure predictor's evaluation settings from Boltz v2.2.1 main.py.
+/// Custom checkpoints retain their declared settings and undergo normal validation.
+pub fn resolve_structure_inference(
+    h: &mut Boltz2Hparams,
+    source_sha256: Option<&str>,
+) -> Result<()> {
+    if source_sha256 != Some(BOLTZ2_STRUCTURE_SOURCE_SHA256) {
+        return Ok(());
+    }
+    let raw =
+        NativeArchitecture::from_hparams(h).context("validate released checkpoint settings")?;
+    ensure!(
+        raw.pairformer.num_blocks == 64
+            && raw.pairformer.num_heads == 16
+            && raw.msa.msa_s == 64
+            && raw.msa.msa_blocks == 4
+            && raw.msa.use_paired_feature,
+        "unexpected released trunk dimensions"
+    );
+    h.pairformer_args = Some(serde_json::from_value(serde_json::json!({
+        "num_blocks":64, "num_heads":16, "dropout":0.0, "v2":true,
+        "activation_checkpointing":false, "offload_to_cpu":false
+    }))?);
+    h.msa_args = Some(serde_json::to_value(MsaSettings::default())?);
+    h.predict_args = Some(serde_json::json!({
+        "recycling_steps":3, "sampling_steps":200, "diffusion_samples":1, "max_parallel_samples":5
+    }));
+    h.diffusion_process_args = Some(serde_json::json!({
+        "gamma_0":0.8,"gamma_min":1.0,"noise_scale":1.003,"rho":7.0,
+        "step_scale":1.5,"sigma_min":0.0001,"sigma_max":160.0,"sigma_data":16.0,
+        "P_mean":-1.2,"P_std":1.5,"coordinate_augmentation":true,
+        "alignment_reverse_diff":true,"synchronize_sigmas":true
+    }));
+    Ok(())
+}
+
 impl NativeArchitecture {
     /// Resolve before allocating any native model. Unknown nested architecture options
     /// fail closed. Training-only top-level settings remain in `Boltz2Hparams::other`.
@@ -262,6 +310,9 @@ impl NativeArchitecture {
             "conflicting pairformer block counts"
         );
         let mut po = p.other.clone();
+        // The vendored implementation ignores this historical kernel selector.
+        bool_value(&po, "use_trifast", false)?;
+        po.remove("use_trifast");
         po.insert(
             "num_blocks".into(),
             h.resolved_num_pairformer_blocks()
@@ -325,20 +376,15 @@ impl NativeArchitecture {
             atom_s % embedder.atom_encoder_heads == 0,
             "atom_s must be divisible by embedder heads"
         );
-        ensure!(
-            !embedder.add_method_conditioning
-                && !embedder.add_modified_flag
-                && !embedder.add_cyclic_flag
-                && !embedder.add_mol_type_feat,
-            "additional embedder conditioning features are not implemented"
-        );
-
         let mut mo = object(h.msa_args.as_ref(), "msa_args")?;
         for name in ["msa_s", "msa_blocks", "msa_dropout", "z_dropout"] {
             ensure!(mo.contains_key(name), "checkpoint missing msa_args.{name}");
         }
         same_optional(&mut mo, "token_s", ts.into())?;
         same_optional(&mut mo, "token_z", tz.into())?;
+        bool_value(&mo, "use_trifast", false)?;
+        mo.remove("use_trifast");
+        same_optional(&mut mo, "miniformer_blocks", false.into())?;
         let msa: MsaSettings = parse(Some(&Value::Object(mo)), "msa_args")?;
         positive(
             "MSA",
@@ -351,18 +397,21 @@ impl NativeArchitecture {
         )?;
         dropout("msa_dropout", msa.msa_dropout)?;
         dropout("z_dropout", msa.z_dropout)?;
+        ensure!(!msa.offload_to_cpu, "MSA CPU offload is unsupported");
         ensure!(!msa.subsample_msa, "checkpoint MSA subsampling is not implemented; runtime MSA capping is a different policy");
 
         let use_templates = bool_value(&h.other, "use_templates", false)?;
         let templates_v2 = bool_value(&h.other, "use_templates_v2", false)?;
         let template = if use_templates {
             ensure!(templates_v2, "native inference requires explicit use_templates_v2=true when templates are enabled");
-            let args = object(h.template_args.as_ref(), "template_args")?;
+            let mut args = object(h.template_args.as_ref(), "template_args")?;
             ensure!(
                 args.contains_key("template_dim") && args.contains_key("template_blocks"),
                 "template_args requires template_dim and template_blocks"
             );
-            let t: TemplateSettings = parse(h.template_args.as_ref(), "template_args")?;
+            bool_value(&args, "use_trifast", false)?;
+            args.remove("use_trifast");
+            let t: TemplateSettings = parse(Some(&Value::Object(args)), "template_args")?;
             positive(
                 "template",
                 &[
@@ -533,6 +582,7 @@ fn validate_score_and_sampler(
     for key in [
         "alignment_reverse_diff",
         "compile_score",
+        "mse_rotational_alignment",
         "synchronize_sigmas",
     ] {
         bool_value(&sampler, key, false)?;
@@ -553,6 +603,7 @@ fn validate_score_and_sampler(
         "coordinate_augmentation_inference",
         "alignment_reverse_diff",
         "compile_score",
+        "mse_rotational_alignment",
         "synchronize_sigmas",
         "P_mean",
         "P_std",

@@ -1,0 +1,147 @@
+{
+  "schema_version": 3,
+  "engine": "boltz",
+  "device": "cuda",
+  "gpus": [
+    "GPU-A40, NVIDIA A40, 46068 MiB, 595.112.07"
+  ],
+  "cpu": "Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz",
+  "panel_members": [
+    "9smt",
+    "9wgh"
+  ],
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "seed": 42,
+  "threads": 2,
+  "profile": "production",
+  "sampling_steps": 200,
+  "recycling_steps": 3,
+  "diffusion_samples": 1,
+  "step_scale": 1.5,
+  "checkpoint_sha256": "090e82ac8c92f5e943fa1b39e7410a44027bea7243c0bbb3caa67a77fc1428e1",
+  "predictor_sha256": "45d5569c1d554322c5bf3f9cb2b007ed34119b02a8c9d8fc263c937a803b09cf",
+  "runner": {
+    "launcher": "/workspace/boltr-runs/ut113/ref/bin/boltz",
+    "launcher_sha256": "45d5569c1d554322c5bf3f9cb2b007ed34119b02a8c9d8fc263c937a803b09cf",
+    "environment": {
+      "python": "3.11.10 (main, Sep  7 2024, 18:35:41) [GCC 11.4.0]",
+      "boltz": "2.2.1",
+      "torch": "2.4.1+cu124",
+      "lightning": "2.5.0"
+    }
+  },
+  "cases": [
+    {
+      "id": "9smt",
+      "command": [
+        "/workspace/boltr-runs/ut113/ref/bin/boltz",
+        "predict",
+        "/workspace/boltr-runs/ut113/v5-upstream/9smt/9smt.yaml",
+        "--checkpoint",
+        "/workspace/boltr/cache/boltz2_conf.ckpt",
+        "--seed",
+        "42",
+        "--accelerator",
+        "gpu",
+        "--devices",
+        "1",
+        "--model",
+        "boltz2",
+        "--out_dir",
+        "/workspace/boltr-runs/ut113/v5-upstream/9smt/out",
+        "--output_format",
+        "pdb",
+        "--recycling_steps",
+        "3",
+        "--sampling_steps",
+        "200",
+        "--diffusion_samples",
+        "1",
+        "--max_parallel_samples",
+        "1",
+        "--step_scale",
+        "1.5",
+        "--num_workers",
+        "0",
+        "--preprocessing-threads",
+        "1",
+        "--no_kernels",
+        "--cache",
+        "/workspace/boltr/cache"
+      ],
+      "input_sha256": "25d084f958fa37f3dc6ef28fbc0f03dba96e6093282ec564fba1488990ced3a1",
+      "reference_cif_sha256": "0d8f6480a9e025e96bcd22ee3fd2ad713685ef507a338020d114f1b977c702d9",
+      "lddt_ca": 0.8072758037225042,
+      "exit_code": 0,
+      "wall_seconds": 48.18335210904479,
+      "peak_rss_bytes": 5190750208,
+      "sampled_process_peak_gpu_mib": {
+        "GPU-A40": 2694
+      },
+      "sampled_device_peak_gpu_mib": {
+        "GPU-A40": 2703
+      },
+      "stage_times_ms": [],
+      "reference_pairs": 2955,
+      "reference_ca": 127,
+      "matched_ca": 127,
+      "prediction_sha256": "0fe38c0f55ea613f833feaacca5fa4d53a2648896010b76e09772250aa7c45c7"
+    },
+    {
+      "id": "9wgh",
+      "command": [
+        "/workspace/boltr-runs/ut113/ref/bin/boltz",
+        "predict",
+        "/workspace/boltr-runs/ut113/v5-upstream/9wgh/9wgh.yaml",
+        "--checkpoint",
+        "/workspace/boltr/cache/boltz2_conf.ckpt",
+        "--seed",
+        "42",
+        "--accelerator",
+        "gpu",
+        "--devices",
+        "1",
+        "--model",
+        "boltz2",
+        "--out_dir",
+        "/workspace/boltr-runs/ut113/v5-upstream/9wgh/out",
+        "--output_format",
+        "pdb",
+        "--recycling_steps",
+        "3",
+        "--sampling_steps",
+        "200",
+        "--diffusion_samples",
+        "1",
+        "--max_parallel_samples",
+        "1",
+        "--step_scale",
+        "1.5",
+        "--num_workers",
+        "0",
+        "--preprocessing-threads",
+        "1",
+        "--no_kernels",
+        "--cache",
+        "/workspace/boltr/cache"
+      ],
+      "input_sha256": "eaf862dfeb980b3f45d1803e7c0de13d6f689ad9690cd4ae122910ea6d8b029f",
+      "reference_cif_sha256": "1b069f80a74b2cb28f27b19472e181a0d34b5ae5e9a2d1ffdd907741b350841c",
+      "lddt_ca": 0.441796875,
+      "exit_code": 0,
+      "wall_seconds": 46.58541324606631,
+      "peak_rss_bytes": 5188304896,
+      "sampled_process_peak_gpu_mib": {
+        "GPU-A40": 2698
+      },
+      "sampled_device_peak_gpu_mib": {
+        "GPU-A40": 2707
+      },
+      "stage_times_ms": [],
+      "reference_pairs": 2560,
+      "reference_ca": 128,
+      "matched_ca": 128,
+      "prediction_sha256": "f267251aac24c9f22760fffdcb7c9a2cba3783565527bf10f6bdf1327832deb7"
+    }
+  ]
+}

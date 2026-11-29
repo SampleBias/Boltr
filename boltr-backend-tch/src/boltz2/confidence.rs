@@ -1,18 +1,30 @@
 //! Confidence head — `boltz.model.modules.confidencev2` (`ConfidenceModule` + `ConfidenceHeads`).
 //!
 //! Python reference: `boltz-reference/src/boltz/model/modules/confidencev2.py`.
-//! Default flags match Boltz2: `add_z_input_to_z=false`, `add_s_to_z_prod=false`, `add_s_input_to_s=false`.
 
 use tch::nn::{embedding, EmbeddingConfig, Module, Path};
 use tch::{Device, Kind, Tensor};
 
 use super::confidence_utils::{compute_aggregated_metric, compute_ptms, CHAIN_TYPE_NONPOLYMER};
+use super::{
+    ContactConditioning, ContactFeatures, RelPosFeatures, RelativePositionEncoder,
+    BOND_TYPE_EMBEDDING_NUM,
+};
 use crate::layers::PairformerModule;
 use crate::tch_compat::{layer_norm_1d, linear_no_bias};
+use anyhow::{Context, Result};
 
 /// Configuration for [`ConfidenceModule`] (subset of Python kwargs + pairformer sizing).
 #[derive(Debug, Clone)]
 pub struct ConfidenceModuleConfig {
+    pub add_s_to_z_prod: bool,
+    pub add_s_input_to_s: bool,
+    pub add_z_input_to_z: bool,
+    pub bond_type_feature: bool,
+    pub fix_sym_check: bool,
+    pub cyclic_pos_enc: bool,
+    pub conditioning_cutoff_min: f64,
+    pub conditioning_cutoff_max: f64,
     pub num_dist_bins: i64,
     pub max_dist: f64,
     pub pairformer_num_blocks: i64,
@@ -33,6 +45,14 @@ pub struct ConfidenceModuleConfig {
 impl Default for ConfidenceModuleConfig {
     fn default() -> Self {
         Self {
+            add_s_to_z_prod: false,
+            add_s_input_to_s: false,
+            add_z_input_to_z: false,
+            bond_type_feature: false,
+            fix_sym_check: false,
+            cyclic_pos_enc: false,
+            conditioning_cutoff_min: 4.0,
+            conditioning_cutoff_max: 20.0,
             num_dist_bins: 64,
             max_dist: 22.0,
             pairformer_num_blocks: 4,
@@ -65,11 +85,18 @@ impl ConfidenceModuleConfig {
             .as_object()
             .context("confidence_model_args must be an object")?
             .clone();
+        let mut cfg = Self::from_confidence_model_args(v, token_level);
+        for key in ["add_s_to_z_prod", "add_s_input_to_s", "add_z_input_to_z"] {
+            if let Some(flag) = o.remove(key) {
+                ensure!(flag.is_boolean(), "confidence {key} must be a boolean");
+            }
+        }
         for key in [
-            "add_s_to_z_prod",
-            "add_s_input_to_s",
-            "add_z_input_to_z",
             "return_latent_feats",
+            "use_gaussian",
+            "use_miniformer",
+            "no_trunk_feats",
+            "use_s_diffusion",
         ] {
             if let Some(v) = o.remove(key) {
                 ensure!(
@@ -97,7 +124,6 @@ impl ConfidenceModuleConfig {
         let p: crate::architecture::PairformerSettings =
             crate::architecture::parse(Some(&p), "confidence pairformer_args")?;
         p.validate(token_s)?;
-        let mut cfg = Self::from_confidence_model_args(v, token_level);
         cfg.pairformer_num_blocks = p.num_blocks;
         cfg.pairformer_num_heads = Some(p.num_heads);
         cfg.pairformer_dropout = p.dropout;
@@ -129,6 +155,10 @@ impl ConfidenceModuleConfig {
                     "use_separate_heads" => {
                         ensure!(v.is_boolean(), "use_separate_heads must be boolean")
                     }
+                    "relative_confidence" => ensure!(
+                        v.as_str() == Some("none"),
+                        "unsupported relative_confidence setting"
+                    ),
                     _ => bail!("unsupported confidence_args key {k}"),
                 }
             }
@@ -152,6 +182,18 @@ impl ConfidenceModuleConfig {
         let Some(v) = v else {
             return cfg;
         };
+        cfg.add_s_to_z_prod = v
+            .get("add_s_to_z_prod")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
+        cfg.add_s_input_to_s = v
+            .get("add_s_input_to_s")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
+        cfg.add_z_input_to_z = v
+            .get("add_z_input_to_z")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
         if let Some(n) = v.get("num_dist_bins").and_then(serde_json::Value::as_i64) {
             cfg.num_dist_bins = n;
         }
@@ -190,8 +232,24 @@ impl ConfidenceModuleConfig {
     }
 }
 
+struct ConfidencePairInput {
+    rel_pos: RelativePositionEncoder,
+    bonds: tch::nn::Linear,
+    bond_types: Option<tch::nn::Embedding>,
+    contact: ContactConditioning,
+}
+
+struct SingleToPairProduct {
+    left: tch::nn::Linear,
+    right: tch::nn::Linear,
+    out: tch::nn::Linear,
+}
+
 /// Full confidence stack + heads (`confidence_module` in Lightning).
 pub struct ConfidenceModule {
+    s_input_to_s: Option<tch::nn::Linear>,
+    pair_input: Option<ConfidencePairInput>,
+    s_product: Option<SingleToPairProduct>,
     device: Device,
     boundaries: Tensor,
     dist_bin_pairwise_embed: tch::nn::Embedding,
@@ -215,6 +273,40 @@ impl ConfidenceModule {
         token_z: i64,
         cfg: &ConfidenceModuleConfig,
     ) -> Self {
+        let s_input_to_s = cfg
+            .add_s_input_to_s
+            .then(|| linear_no_bias(path.sub("s_input_to_s"), token_s, token_s));
+        let s_product = cfg.add_s_to_z_prod.then(|| SingleToPairProduct {
+            left: linear_no_bias(path.sub("s_to_z_prod_in1"), token_s, token_z),
+            right: linear_no_bias(path.sub("s_to_z_prod_in2"), token_s, token_z),
+            out: linear_no_bias(path.sub("s_to_z_prod_out"), token_z, token_z),
+        });
+        let pair_input = cfg.add_z_input_to_z.then(|| ConfidencePairInput {
+            rel_pos: RelativePositionEncoder::new(
+                path.sub("rel_pos"),
+                token_z,
+                None,
+                None,
+                cfg.fix_sym_check,
+                cfg.cyclic_pos_enc,
+                device,
+            ),
+            bonds: linear_no_bias(path.sub("token_bonds"), 1, token_z),
+            bond_types: cfg.bond_type_feature.then(|| {
+                embedding(
+                    path.sub("token_bonds_type"),
+                    BOND_TYPE_EMBEDDING_NUM,
+                    token_z,
+                    Default::default(),
+                )
+            }),
+            contact: ContactConditioning::new(
+                path.sub("contact_conditioning"),
+                token_z,
+                cfg.conditioning_cutoff_min,
+                cfg.conditioning_cutoff_max,
+            ),
+        });
         let num_dist = cfg.num_dist_bins;
         // Persistent reference buffer: register it so checkpoint values are loaded
         // and audited, rather than ignoring the exported tensor.
@@ -266,6 +358,9 @@ impl ConfidenceModule {
         Self {
             device,
             boundaries,
+            pair_input,
+            s_product,
+            s_input_to_s,
             dist_bin_pairwise_embed,
             s_to_z,
             s_to_z_transpose,
@@ -277,6 +372,30 @@ impl ConfidenceModule {
             no_update_s: cfg.no_update_s,
             token_level_confidence: cfg.token_level_confidence,
         }
+    }
+
+    pub(super) fn prepare_pair(
+        &self,
+        z: &Tensor,
+        rel: &RelPosFeatures<'_>,
+        bonds: Option<&Tensor>,
+        types: Option<&Tensor>,
+        contacts: Option<&ContactFeatures<'_>>,
+    ) -> Result<Tensor> {
+        let mut pair = self.z_norm.forward(z);
+        if let Some(input) = &self.pair_input {
+            pair += input.rel_pos.forward(rel);
+            pair += input
+                .bonds
+                .forward(bonds.context("confidence requires token_bonds")?);
+            if let Some(emb) = &input.bond_types {
+                pair += emb.forward(types.context("confidence requires type_bonds")?);
+            }
+            pair += input
+                .contact
+                .forward(contacts.context("confidence requires contact conditioning")?);
+        }
+        Ok(pair)
     }
 
     /// Evaluate confidence in sample chunks while retaining the original atom/token mappings.
@@ -298,10 +417,50 @@ impl ConfidenceModule {
         multiplicity: i64,
         max_parallel_samples: Option<i64>,
     ) -> ConfidenceOutput {
+        assert!(
+            self.pair_input.is_none(),
+            "use predict_step for confidence with pair conditioning"
+        );
+        self.forward_bounded_prepared(
+            s_inputs,
+            s,
+            &self.z_norm.forward(z),
+            x_pred,
+            token_pad_mask,
+            asym_id,
+            mol_type,
+            token_to_rep_atom,
+            frames_idx,
+            atom_pad_mask,
+            atom_to_token,
+            pred_distogram_logits,
+            multiplicity,
+            max_parallel_samples,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn forward_bounded_prepared(
+        &self,
+        s_inputs: &Tensor,
+        s: &Tensor,
+        z: &Tensor,
+        x_pred: &Tensor,
+        token_pad_mask: &Tensor,
+        asym_id: &Tensor,
+        mol_type: &Tensor,
+        token_to_rep_atom: &Tensor,
+        frames_idx: &Tensor,
+        atom_pad_mask: &Tensor,
+        atom_to_token: &Tensor,
+        pred_distogram_logits: &Tensor,
+        multiplicity: i64,
+        max_parallel_samples: Option<i64>,
+    ) -> ConfidenceOutput {
         let cap = max_parallel_samples.unwrap_or(multiplicity);
         assert!(cap > 0, "confidence sample cap must be positive");
         if multiplicity <= cap {
-            return self.forward(
+            return self.forward_sample_chunk(
                 s_inputs,
                 s,
                 z,
@@ -333,7 +492,7 @@ impl ConfidenceModule {
         let mut start = 0;
         while start < multiplicity {
             let count = cap.min(multiplicity - start);
-            outputs.push(self.forward(
+            outputs.push(self.forward_sample_chunk(
                 s_inputs,
                 s,
                 z,
@@ -373,20 +532,53 @@ impl ConfidenceModule {
         pred_distogram_logits: &Tensor,
         multiplicity: i64,
     ) -> ConfidenceOutput {
+        self.forward_bounded(
+            s_inputs,
+            s,
+            z,
+            x_pred,
+            token_pad_mask,
+            asym_id,
+            mol_type,
+            token_to_rep_atom,
+            frames_idx,
+            atom_pad_mask,
+            atom_to_token,
+            pred_distogram_logits,
+            multiplicity,
+            None,
+        )
+    }
+
+    pub(super) fn sample_stack_inputs(
+        &self,
+        s_inputs: &Tensor,
+        s: &Tensor,
+        z: &Tensor,
+        x_pred: &Tensor,
+        token_to_rep_atom: &Tensor,
+        multiplicity: i64,
+    ) -> (Tensor, Tensor, Tensor, Tensor) {
         let s_inputs = self.s_inputs_norm.forward(s_inputs);
         let mut s = s.shallow_clone();
         if let Some(sn) = &self.s_norm {
             s = sn.forward(&s);
         }
-        let z = self.z_norm.forward(z);
-
-        let z = z
+        if let Some(linear) = &self.s_input_to_s {
+            s = &s + linear.forward(&s_inputs);
+        }
+        let mut z = z
             + self.s_to_z.forward(&s_inputs).unsqueeze(2)
             + self.s_to_z_transpose.forward(&s_inputs).unsqueeze(1);
 
+        if let Some(product) = &self.s_product {
+            z += product.out.forward(
+                &(product.left.forward(&s_inputs).unsqueeze(2)
+                    * product.right.forward(&s_inputs).unsqueeze(1)),
+            );
+        }
         let s = s.repeat_interleave_self_int(multiplicity, Some(0), None);
-        let mut z = z.repeat_interleave_self_int(multiplicity, Some(0), None);
-        let s_inputs = s_inputs.repeat_interleave_self_int(multiplicity, Some(0), None);
+        let z = z.repeat_interleave_self_int(multiplicity, Some(0), None);
 
         let token_to_rep_atom =
             token_to_rep_atom.repeat_interleave_self_int(multiplicity, Some(0), None);
@@ -411,6 +603,28 @@ impl ConfidenceModule {
         let distogram = self.dist_bin_pairwise_embed.forward(&distogram);
         let z = z + distogram;
 
+        (s, z, x_pred, d)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn forward_sample_chunk(
+        &self,
+        s_inputs: &Tensor,
+        s: &Tensor,
+        z: &Tensor,
+        x_pred: &Tensor,
+        token_pad_mask: &Tensor,
+        asym_id: &Tensor,
+        mol_type: &Tensor,
+        token_to_rep_atom: &Tensor,
+        frames_idx: &Tensor,
+        atom_pad_mask: &Tensor,
+        atom_to_token: &Tensor,
+        pred_distogram_logits: &Tensor,
+        multiplicity: i64,
+    ) -> ConfidenceOutput {
+        let (s, z, x_pred, d) =
+            self.sample_stack_inputs(s_inputs, s, z, x_pred, token_to_rep_atom, multiplicity);
         let mask = token_pad_mask
             .repeat_interleave_self_int(multiplicity, Some(0), None)
             .to_kind(Kind::Float);

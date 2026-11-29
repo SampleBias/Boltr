@@ -78,19 +78,24 @@ impl MsaFeatureTensors {
     /// Pack into [`FeatureBatch`] with keys matching Python non-affinity `process_msa_features`.
     #[must_use]
     pub fn to_feature_batch(&self) -> FeatureBatch {
+        self.clone().into_feature_batch()
+    }
+
+    #[must_use]
+    pub fn into_feature_batch(self) -> FeatureBatch {
         let mut b = FeatureBatch::new();
-        b.insert_i64("msa", self.msa.clone().into_dyn());
-        b.insert_i64("msa_paired", self.msa_paired.clone().into_dyn());
-        b.insert_f32("deletion_value", self.deletion_value.clone().into_dyn());
-        b.insert_i64("has_deletion", self.has_deletion.clone().into_dyn());
-        b.insert_f32("deletion_mean", self.deletion_mean.clone().into_dyn());
-        b.insert_f32("profile", self.profile.clone().into_dyn());
-        b.insert_i64("msa_mask", self.msa_mask.clone().into_dyn());
-        if let Some(ref p) = self.profile_affinity {
-            b.insert_f32("profile_affinity", p.clone().into_dyn());
+        b.insert_i64("msa", self.msa.into_dyn());
+        b.insert_i64("msa_paired", self.msa_paired.into_dyn());
+        b.insert_f32("deletion_value", self.deletion_value.into_dyn());
+        b.insert_i64("has_deletion", self.has_deletion.into_dyn());
+        b.insert_f32("deletion_mean", self.deletion_mean.into_dyn());
+        b.insert_f32("profile", self.profile.into_dyn());
+        b.insert_i64("msa_mask", self.msa_mask.into_dyn());
+        if let Some(p) = self.profile_affinity {
+            b.insert_f32("profile_affinity", p.into_dyn());
         }
-        if let Some(ref d) = self.deletion_mean_affinity {
-            b.insert_f32("deletion_mean_affinity", d.clone().into_dyn());
+        if let Some(d) = self.deletion_mean_affinity {
+            b.insert_f32("deletion_mean_affinity", d.into_dyn());
         }
         b
     }

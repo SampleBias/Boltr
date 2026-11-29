@@ -3,12 +3,15 @@
 //! 1. Generate: `PYTHONPATH=boltz-reference/src python3 scripts/export_trunk_init_golden.py`
 //! 2. Opt-in: `BOLTR_RUN_TRUNK_INIT_GOLDEN=1 scripts/cargo-tch test -p boltr-backend-tch --features tch-backend trunk_init_allclose_python_golden`
 
+#[path = "support/device.rs"]
+mod test_device;
+
 use std::path::Path;
 
 use boltr_backend_tch::checkpoint::load_tensor_from_safetensors;
 use boltr_backend_tch::{RelPosFeatures, RelativePositionEncoder};
 use tch::nn::{Module, VarStore};
-use tch::{Device, Kind, Tensor};
+use tch::{Kind, Tensor};
 
 fn fixture_path() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -23,7 +26,7 @@ fn trunk_init_golden_requested() -> bool {
 
 #[test]
 fn trunk_init_allclose_python_golden() {
-    if !trunk_init_golden_requested() {
+    if !trunk_init_golden_requested() && test_device::golden_device() == tch::Device::Cpu {
         return;
     }
     tch::maybe_init_cuda();
@@ -34,7 +37,7 @@ fn trunk_init_allclose_python_golden() {
         path.display()
     );
 
-    let device = Device::Cpu;
+    let device = test_device::golden_device();
     let token_s = 32_i64;
     let token_z = 24_i64;
 
@@ -48,8 +51,10 @@ fn trunk_init_allclose_python_golden() {
         false,
         device,
     );
-    vs.load_partial(&path)
+    let missing = vs
+        .load_partial(&path)
         .unwrap_or_else(|e| panic!("VarStore::load_partial {}: {e}", path.display()));
+    assert!(missing.is_empty(), "missing weights: {missing:?}");
 
     let b = 2_i64;
     let n = 7_i64;
@@ -70,6 +75,9 @@ fn trunk_init_allclose_python_golden() {
         cyclic_period: &cyclic_period,
     };
     let rel_rust = rel.forward(&rel_f);
+    assert!(vs.variables().values().all(|p| p.device() == device));
+    assert_eq!((&asym_id).device(), device);
+    assert_eq!(rel_rust.device(), device);
     let rel_ref = load_tensor_from_safetensors(&path, "golden.rel_pos_out", device).unwrap();
     let diff = (rel_rust - &rel_ref).abs().max();
     let rtol = 1e-4_f64;

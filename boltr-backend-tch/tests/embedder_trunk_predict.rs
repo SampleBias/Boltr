@@ -69,6 +69,7 @@ fn predict_step_trunk_from_embedder_runs() {
     };
 
     let emb = InputEmbedderFeats {
+        token_conditioning: None,
         ref_pos: &ref_pos,
         ref_charge: &ref_charge,
         ref_element: &ref_element,

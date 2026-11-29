@@ -1,0 +1,27 @@
+{
+  "gpu": "GPU-A40, NVIDIA A40, 46068 MiB, 595.112.07",
+  "worker": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "native": {
+    "torch": "2.3.0+cu121",
+    "cuda": "12.1",
+    "cudnn": 8902,
+    "python": "3.11.10",
+    "boltz": null
+  },
+  "reference": {
+    "torch": "2.4.1+cu124",
+    "cuda": "12.4",
+    "cudnn": 90100,
+    "python": "3.11.10",
+    "boltz": "2.2.1"
+  },
+  "runtime_inputs": {
+    "/workspace/boltr-runs/ut113/bin/native-v5": "35ecc8a1c5106bb958926301dc14b75b94b2d179f1b3fe04133cbf33bf7345a9",
+    "/workspace/boltr-runs/ut113/v5-source.tgz": "fdcce86d2660665629b18ffafef79fba0eff38dcb5727f532a1af59aeaad28f4",
+    "/workspace/boltr-runs/ut113/replay-full/structure_replay.safetensors": "c35543483ee9d6a671babeef635fa488d40c52493ce94a8f67571fb1e340099b",
+    "/workspace/boltr-runs/ut113/replay-full-repeat/structure_replay.safetensors": "21cc14fad747ce3222d5e12ec1ecf5c0d0cfbf592b6c8721a22131ae10c6f1ea",
+    "/workspace/boltr-runs/ut113/ref/bin/boltz": "45d5569c1d554322c5bf3f9cb2b007ed34119b02a8c9d8fc263c937a803b09cf",
+    "/workspace/boltr/cache/boltz2_conf.manifest.json": "fefa836dcf14d43ea7f891508270bbfb8c44145e88ef8196784366841d252132",
+    "/workspace/boltr-runs/ut113/ccd/chemistry.manifest": "352c4a531bfcd50e5178eadd5f9cd726912baf5953720d10cc58809bc32bab54"
+  }
+}

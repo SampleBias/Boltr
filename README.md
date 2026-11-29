@@ -40,8 +40,7 @@ The original Boltz models are described in the [Boltz-1](https://doi.org/10.1101
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **[boltr-io](boltr-io/)**                   | YAML → typed config, StructureV2, tokenizer, **Boltz2 featurizer** (`process_*`), inference **collate**, MSA helpers, **writers** (confidence JSON, PAE/PDE/plddt npz, PDB/mmCIF). Builds **without** LibTorch.                                                                                                                                                                                                                                                                                                                               |
 | **[boltr-backend-tch](boltr-backend-tch/)** | **Boltz2** `VarStore` graph: trunk (input embedder, MSA, templates, pairformer), diffusion + sampling, distogram, confidence, affinity module, potentials / steering. Requires `**--features tch-backend`** and a LibTorch install.                                                                                                                                                                                                                                                                                                           |
-| **[boltr-cli](boltr-cli/)**                 | `**boltr`** binary: `download`, `predict` (YAML + optional MSA), `**preprocess**` (Boltz subprocess or **native** protein-only bundle; see `[docs/PREPROCESS_NATIVE.md](docs/PREPROCESS_NATIVE.md)`), `doctor` (LibTorch smoke), `msa-to-npz`, `tokens-to-npz`, device selection. With `**--features tch**`, `predict` can run **preprocess → collate → `predict_step` → PDB/mmCIF** when `manifest.json` and preprocess `.npz` sit **next to the input YAML** (`[predict_tch.rs](boltr-cli/src/predict_tch.rs)`); use `**--preprocess native |
-| **[boltr-web](boltr-web/)**                 | Local **Axum** UI: cache / `boltr doctor`–style status, YAML validation, `**boltr predict`** jobs, log SSE, tarball download, and `**structure_output**` in job status (paths to `.cif`/`.pdb` + explanation when missing). See `[boltr-web/README.md](boltr-web/README.md)` and `[QUICKSTART.md](QUICKSTART.md)`.                                                                                                                                                                                                                            |
+| **[boltr-cli](boltr-cli/)** | The terminal client validates and submits inputs, streams logs and retrieves outputs. Build the same crate with the `tch` feature on the Runpod CUDA worker for native prediction. |
 
 
 Supporting assets:
@@ -71,10 +70,9 @@ Everything below is spelled out in `[DEVELOPMENT.md](DEVELOPMENT.md)` and `[QUIC
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Edition**     | **2021** (all crates).                                                                                                                                                                                                                         |
 | **Resolver**    | Cargo **workspace** `resolver = "2"` (`[Cargo.toml](Cargo.toml)`).                                                                                                                                                                             |
-| **Crates**      | `[boltr-io](boltr-io/Cargo.toml)`, `[boltr-backend-tch](boltr-backend-tch/Cargo.toml)`, `[boltr-cli](boltr-cli/Cargo.toml)`, `[boltr-web](boltr-web/Cargo.toml)`.                                                                              |
+| **Crates** | [boltr-io](boltr-io/Cargo.toml), [boltr-backend-tch](boltr-backend-tch/Cargo.toml), [boltr-cli](boltr-cli/Cargo.toml). |
 | **Key libs**    | `tokio`, `serde` / `serde_json` / `serde_yaml`, `clap`, `anyhow`, `tracing`, `ndarray`, `reqwest`, `safetensors`, `flate2`, `tar`, `dirs`, `rand`, `numpy` (crate), `itertools` — versions pinned in **workspace** `[workspace.dependencies]`. |
 | `**tch`**       | `**0.16**` (optional; enables LibTorch when `--features tch` on `boltr-cli` or `tch-backend` on `boltr-backend-tch`).                                                                                                                          |
-| `**boltr-web**` | `axum` 0.7 (HTTP + multipart), `tokio`, same serde stack as the rest of the workspace.                                                                                                                                                         |
 
 
 ### LibTorch / `tch` (native inference)
@@ -89,7 +87,7 @@ Everything below is spelled out in `[DEVELOPMENT.md](DEVELOPMENT.md)` and `[QUIC
 | **GPU**                 | CUDA LibTorch matching the same **2.3.x** line; `LD_LIBRARY_PATH` must include PyTorch’s `lib/` when using CUDA wheels (`[scripts/with_dev_venv.sh](scripts/with_dev_venv.sh)`).                                                                  |
 
 
-### Python (scripts + optional venv — not used for Rust `predict` at runtime)
+### Python on the worker and for reference tests
 
 
 | Item               | Notes                                                                                                                                                                                                                                                                                |
@@ -116,25 +114,19 @@ Everything below is spelled out in `[DEVELOPMENT.md](DEVELOPMENT.md)` and `[QUIC
 | Variable                      | Purpose                                                                                                                                                                                      |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `**BOLTZ_CACHE`**             | Model cache directory (default: `~/.cache/boltr`). Same idea as `**boltr --cache-dir**`.                                                                                                     |
-| `**BOLTR**`                   | Absolute path to the `**boltr**` binary for `**boltr-web**` status (`boltr doctor --json`) and tooling.                                                                                      |
-| `**BOLTR_REPO**`              | Optional; helps tools find `**.venv/bin/python**` when probing from `**boltr-web**`.                                                                                                         |
-| `**BOLTR_BOLTZ_COMMAND**`     | Full path to upstream Python `**boltz**` for `**boltr predict --preprocess boltz**` / `**auto**` when `boltz` is not on `PATH` (also settable in **boltr-web** “Bolt command”).              |
-| `**BOLTR_BOLTZ_VENV`**        | Optional venv root for upstream Boltz. The Web UI probes `$BOLTR_BOLTZ_VENV/bin/boltz`, then `/workspace/boltr-envs/boltz-gpu/bin/boltz`, before repo-local venvs.                           |
+| `BOLTR_RUNPOD_HOST`, `BOLTR_RUNPOD_PORT`, `BOLTR_RUNPOD_USER`, `BOLTR_RUNPOD_KEY` | SSH connection for terminal submission. |
+| `BOLTR_RUNPOD_WORKDIR`, `BOLTR_RUNPOD_BOLTR`, `BOLTR_RUNPOD_CACHE` | Job root, executable and cache paths on the worker. |
+| `BOLTR_BOLTZ_COMMAND` | Optional path to the upstream Boltz launcher on the worker. |
+| `BOLTR_BOLTZ_VENV` | Environment for the upstream reference and Python feature preparation on Runpod. |
 | `**BOLTR_BOLTZ_USE_KERNELS**` | Set to `1` only when the selected upstream Boltz env has compatible `cuequivariance` wheels. By default Boltr passes `--no_kernels` to avoid `cuequivariance_torch` import/runtime failures. |
 | `**BOLTR_DEVICE**`            | Overrides CLI `**--device**` if set.                                                                                                                                                         |
 | `**LIBTORCH**`                | Root of unpacked standalone LibTorch (Path A).                                                                                                                                               |
 | `**LIBTORCH_USE_PYTORCH**`    | Set to `**1**` when linking against PyTorch’s LibTorch (Path B).                                                                                                                             |
 
 
-### One-shot full stack (venv + download + safetensors + `boltr` + `boltr-web`)
+### Runpod worker setup
 
-```bash
-bash scripts/bootstrap_webui_env.sh
-```
-
-**Extended bootstrap** (runs the above, optional VarStore verify, cargo tests, writes `boltr_go_bootstrap.json` for **boltr-web**, and **`pip install boltz`** into `.venv` unless `BOLTR_INSTALL_BOLTZ=0`): `./Boltr_Boltz_bootstrap` from the repo root (alias: `./Boltr_go`). This stages **Boltz2 model weights** in `BOLTZ_CACHE` and the upstream **`boltz`** CLI for `--preprocess boltz` / **auto**.
-
-See `[QUICKSTART.md](QUICKSTART.md)` for `**boltr doctor**`, `**BOLTR**`, and `**with_dev_venv.sh**` when running `**boltr-web**`.
+Run `bash scripts/bootstrap_worker.sh` in the checkout on the pod. The script installs the native CUDA runtime, downloads and verifies the structure model, prepares chemistry, and publishes `bin/boltr`. For the additional VarStore audit and crate tests, use `./Boltr_Boltz_bootstrap` or its alias `./Boltr_go`. [Worker setup](scripts/README.md#runpod-worker-cache)
 
 ---
 
@@ -147,11 +139,11 @@ cargo build --release -p boltr-cli
 # Binary: target/release/boltr
 ```
 
-LibTorch / `tch` backend (from repo root) — pick **one**:
+The following alternative CUDA build paths apply on the worker. For normal setup, use the [worker bootstrap](scripts/bootstrap_worker.sh).
 
 **Path A — standalone LibTorch** (no `pip` / `torch` on system Python; typical for minimal Arch):
 
-1. Unpack **LibTorch 2.3.x** into `third_party/libtorch` (`[DEVELOPMENT.md](DEVELOPMENT.md)`: CPU zip, or CUDA cu118/cu121 from [PyTorch previous versions](https://pytorch.org/get-started/previous-versions/)). For CUDA, the repo expects `third_party/libtorch/lib/libtorch_cuda.so` (gitignored).
+1. Unpack a CUDA distribution of LibTorch 2.3.x into `third_party/libtorch` on the worker. The build expects `third_party/libtorch/lib/libtorch_cuda.so`. [Worker development setup](DEVELOPMENT.md)
 2. In every shell where you run `cargo`:
 
 ```bash
@@ -177,34 +169,22 @@ bash scripts/cargo-tch build --release -p boltr-cli --features tch
 | Command                                                                         | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `boltr download --version boltz2`                                               | Checkpoints + CCD + mols into cache (URLs aligned with upstream Boltz). Best-effort `**.ckpt` → `.safetensors`** when repo + Python `torch`/`safetensors` are available; else export manually (`[DEVELOPMENT.md](DEVELOPMENT.md)`).                                                                                                                                                                                                         |
-| `boltr doctor` / `boltr doctor --json`                                          | LibTorch / `**tch**` smoke (needs `**--features tch**` build for a real CPU tensor probe).                                                                                                                                                                                                                                                                                                                                                  |
-| `boltr predict input.yaml --output ./out --device cpu --preprocess auto`        | Build with `**--features tch**`. **Structure files** (mmCIF/PDB) require a Boltz-style preprocess bundle `**manifest.json` + `.npz` files next to the input YAML** — generate them with `**--preprocess auto`**, `**native**`, or `**boltz**` (see **[Predict: preprocess and structure output](#predict-preprocess-and-structure-output)** below). Without that bundle, the run completes with summary JSON only (no sampled coordinates). |
+| `boltr doctor --remote --json` | Check the configured SSH worker and its CUDA runtime. |
+| `boltr predict input.yaml --output ./out --device cuda` | Stage validated input and sidecars, stream the CUDA worker log and retrieve coordinates, confidence and QC. |
 | `cargo test -p boltr-io`                                                        | I/O + featurizer tests (CI: `[.github/workflows/boltr-io-test.yml](.github/workflows/boltr-io-test.yml)`).                                                                                                                                                                                                                                                                                                                                  |
 | `bash scripts/cargo-tch test -p boltr-backend-tch --features tch-backend --lib` | Backend library tests (manual / dev venv).                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `cargo build -p boltr-web && ./target/release/boltr-web`                        | Local **Axum** UI for cache status + YAML validation; export `**BOLTR`** to a `**tch**`-enabled `boltr` for `**doctor**` probes (`[QUICKSTART.md](QUICKSTART.md)`).                                                                                                                                                                                                                                                                         |
+| `boltr fetch JOB_ID --output ./recovered` | Retrieve results or failure diagnostics from an existing job. |
 
 
 ---
 
-## Local hardware guidance
+## Hardware for terminal submission and prediction
 
-Boltr can run local status checks and small smoke tests on modest hardware, but practical Boltz2 prediction quality depends heavily on GPU VRAM, input size, MSA depth, templates, ligands, and diffusion sample count.
-
-| Use case | GPU VRAM | CPU | System RAM | Notes |
-| --- | ---: | --- | ---: | --- |
-| Dev/UI/status only | 4 GB | 4-8 cores | 16-32 GB | Enough for CUDA/LibTorch probing and tiny smoke tests; not a reliable production prediction target. |
-| Tiny protein tests | 8 GB | 8 cores | 32 GB | Small single-chain jobs with low sample counts and no heavy ligands/templates. |
-| Practical local prediction | 12-16 GB | 8-16 cores | 64 GB | Reasonable baseline for small/medium proteins with `max_parallel_samples=1`. |
-| Recommended workstation | 24 GB | 16+ cores | 64-128 GB | Good target for Boltz2 quality preset and moderate complexes. RTX 3090/4090-class GPUs fit here. |
-| Larger complexes / affinity / templates | 48 GB+ | 24+ cores | 128 GB+ | Safer for protein-ligand affinity, template-heavy jobs, larger MSAs, and larger atom/token counts. |
-
-For local reliability, keep `max_parallel_samples=1` until you have measured free VRAM on your workload. If a single GPU is shared by upstream Boltz preprocess and LibTorch prediction, prefer running Boltz preprocess on CPU so prediction has the most VRAM available. The largest VRAM drivers are atom/token count, MSA depth, template count, `sampling_steps`, `diffusion_samples`, affinity/ligand complexity, and whether preprocessing also uses GPU.
-
----
+The workstation builds the terminal client with stable Rust and uses OpenSSH for transport. Prediction requires a Runpod CUDA worker and its model cache. The tested 48 GB A40 configuration covers the documented single-protein regression. Capacity for larger inputs depends on atom count, MSA and template dimensions, and parallel diffusion samples. [Submission guide](QUICKSTART.md)
 
 ## Predict: preprocess and structure output
 
-`boltr predict` with `**--features tch**` can write **mmCIF (`.cif`)** or **PDB** under `--output` **only when** a valid **preprocess bundle** sits **in the same directory as the input YAML**:
+The CUDA worker writes QC-accepted mmCIF and PDB files from a verified preprocess bundle containing the following inputs.
 
 - `manifest.json`
 - Structure and MSA `**.npz`** files as referenced by that manifest (Boltz-compatible layout)
@@ -214,19 +194,17 @@ For local reliability, keep `max_parallel_samples=1` until you have measured fre
 
 | Flag                      | Behavior                                                                                                                                                                                                             |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `**--preprocess off**`    | No bundle generation. Unless you **manually** place `manifest.json` + npz next to the YAML, you will **not** get main-line structure files from the Rust bridge.                                                     |
+| `--preprocess off` | Reuse a supplied, verified bundle. A missing or mismatched bundle fails the job. |
 | `**--preprocess native`** | Rust-only **protein-only** bundle (no ligands/DNA/RNA; templates/constraints must be empty/absent per validation). Does **not** use the Python `boltz` CLI.                                                          |
 | `--preprocess boltz` or `high-fidelity` | Prepare the bundle with the installed Boltz 2.2.1 Python API, then run inference in Boltr. Use `--bolt-command` to select a Boltz installation. For a custom launcher, set `BOLTR_BOLTZ_PYTHON` to its Python interpreter. |
 | `**--preprocess auto**`   | Tries **native** when eligible, otherwise `**boltz`** if runnable.                                                                                                                                                   |
 
 
-**Important:** `[Boltr_Boltz_bootstrap](./Boltr_Boltz_bootstrap)` / `./Boltr_go` / `[bootstrap_webui_env.sh](scripts/bootstrap_webui_env.sh)` stage **model weights** into `BOLTZ_CACHE`, build **`boltr`**, and by default **`pip install boltz`** into **`.venv`** for **`--preprocess boltz`** / **`auto`**. Start the Web UI with **`scripts/run_boltr_web.sh`** so **`BOLTR_REPO`** and **`BOLTR_BOLTZ_COMMAND`** point at the repo (avoids “missing boltz” when cwd is not the repo root). Opt out of the PyPI CLI with **`BOLTR_INSTALL_BOLTZ=0`**. On RunPod/Blackwell GPUs, prefer `[scripts/bootstrap_boltz_gpu_venv.sh](scripts/bootstrap_boltz_gpu_venv.sh)` and set **`BOLTR_BOLTZ_COMMAND`** to that venv’s **`boltz`**.
-
-By default Boltr adds upstream Boltz’s `--no_kernels` flag. This avoids `ModuleNotFoundError: cuequivariance_torch` and kernel-image mismatches. If you intentionally install compatible cuEquivariance wheels, set `BOLTR_BOLTZ_USE_KERNELS=1` or pass explicit upstream Boltz args.
+Run the [worker bootstrap](scripts/bootstrap_worker.sh) on the pod to install the structure weights, chemistry and pinned reference environment.
 
 Boltr copies the prepared structure and MSA files next to the input YAML. The bundle receipt records which preprocessor produced them. High-fidelity runs (including `--quality-preset` with automatic preprocessing) reuse verified upstream features. Regenerate bundles created by earlier versions once to pick up the native index corrections and the new receipt format.
 
-To generate an upstream reference prediction as well as its features, use `boltr preprocess input.yaml --mode boltz`.
+For a standalone feature bundle, use `boltr preprocess input.yaml --mode boltz` in an environment with the pinned Boltz feature preparation dependencies.
 
 ### What gets written on success
 
@@ -239,7 +217,7 @@ With a valid bundle and a successful diffusion bridge, coordinates are written a
 
 Every protein prediction passes a Rust-native structure QC gate before final export. The gate checks standard protein backbone atom presence, residue order, peptide continuity, local backbone bond lengths, omega torsion outliers, hard C-N chain breaks, hard heavy-atom overlaps, and radius of gyration. If the first validation fails, Boltr runs a deterministic coordinate relaxation pass, writes `{record_id}_model_0.relaxed.cif` / `.pdb` when relaxation succeeds, and exports final `.cif` / `.pdb` only after revalidation passes. If geometry still fails, Boltr writes `{record_id}_model_0.failed.cif` / `.pdb` plus QC reports and does not silently publish invalid coordinates as final output.
 
-`boltr_predict_complete.txt` in that folder records `**status**`: e.g. `**predict_step_complete**` (diffusion), `**preprocess_reference_structure**` (reference coordinates only if diffusion did not run but the bundle loaded), or `**pipeline_complete**` when no structure file was produced (missing bundle or `load_input` failure). See `[boltr-cli/src/predict_tch.rs](boltr-cli/src/predict_tch.rs)`.
+The completion receipt `boltr_predict_complete.txt` records `predict_step_complete` after accepted native coordinates are written. Worker failures retain the log and available QC diagnostics. [Native prediction](boltr-cli/src/predict_tch.rs)
 
 ### Troubleshooting: no `.cif` / `.pdb`
 
@@ -248,7 +226,7 @@ Every protein prediction passes a Rust-native structure QC gate before final exp
 3. For complexes with templates, ligands, or non–protein-only inputs, prefer `**boltz**` and a working `**boltz**` CLI.
 4. Ensure `**boltr` was built with `--features tch**` and LibTorch is available.
 
-For the **web UI**, see `[boltr-web/README.md](boltr-web/README.md)`: job status includes `**structure_output`** (paths + a short message before download).
+For submission, live logs and recovery by job ID, see the [terminal quickstart](QUICKSTART.md).
 
 ---
 
@@ -297,7 +275,7 @@ This mirrors `[TODO.md](TODO.md)` at a glance. For authoritative per-row status,
 - `**download`**, `**predict**` (YAML, MSA options, summary JSON, `boltr_predict_args.json`, `--spike-only` trunk smoke with `tch`).
 - `**predict` (tch):** with preprocess `**manifest.json` + `.npz`** next to the YAML → `**load_input` → collate → `predict_step` → PDB/mmCIF** (`[collate_predict_bridge.rs](boltr-cli/src/collate_predict_bridge.rs)`). Confidence / PAE npz from the CLI still depend on loading the confidence stack and wiring tensors (`[TODO.md` §5.10](TODO.md)).
 - **Flags parity** — see `[TODO.md` §6](TODO.md) (`--recycling-steps`, `--sampling-steps`, diffusion samples, potentials, affinity, …).
-- `boltr eval` runs the fixed CPU panel and reports Cα-lDDT, elapsed time, and peak memory for each structure. [Panel usage](docs/ACCURACY_PANEL.md)
+- `boltr eval` runs the fixed Runpod CUDA panel and reports Cα-lDDT, elapsed time, and peak memory for each structure. [Panel usage](docs/ACCURACY_PANEL.md)
 
 ### Tooling, testing, CI
 

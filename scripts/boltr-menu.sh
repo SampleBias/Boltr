@@ -43,12 +43,12 @@ show_help() {
 Boltr — Rust-native Boltz2 CLI (this repo)
 
 Quick commands (from repo root, after build)
-  cargo build --release
+  cargo build --release -p boltr-cli
   cargo build --release -p boltr-cli --features tch   # + LibTorch (see DEVELOPMENT.md)
 
   ./target/release/boltr --help
   ./target/release/boltr predict --help
-  ./target/release/boltr predict input.yaml -o ./output --device cpu
+  ./target/release/boltr predict input.yaml -o ./output --device cuda
 
 GPU / LibTorch (Path A — no Python torch required)
   Unpack LibTorch 2.3.x+cu118 into third_party/libtorch (see DEVELOPMENT.md), then:

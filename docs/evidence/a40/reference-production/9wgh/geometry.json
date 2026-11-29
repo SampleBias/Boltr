@@ -1,0 +1,50 @@
+{
+  "after": {
+    "chains": 1,
+    "coordinate_error": null,
+    "failure_reasons": [
+      "omega torsion out of tolerance"
+    ],
+    "issue_counts": {
+      "chain_breaks": 0,
+      "failed_backbone_bonds": 0,
+      "failed_ca_ca_distances": 0,
+      "failed_omega_torsions": 1,
+      "failed_peptide_bonds": 0,
+      "missing_backbone_atoms": 0,
+      "steric_clashes": 0
+    },
+    "passed": false,
+    "radius_of_gyration": 15.195347785949707,
+    "residues": 128
+  },
+  "atoms_mapped": 1013,
+  "before": {
+    "chains": 1,
+    "coordinate_error": null,
+    "failure_reasons": [
+      "omega torsion out of tolerance"
+    ],
+    "issue_counts": {
+      "chain_breaks": 0,
+      "failed_backbone_bonds": 0,
+      "failed_ca_ca_distances": 0,
+      "failed_omega_torsions": 1,
+      "failed_peptide_bonds": 0,
+      "missing_backbone_atoms": 0,
+      "steric_clashes": 0
+    },
+    "passed": false,
+    "radius_of_gyration": 15.194765090942383,
+    "residues": 128
+  },
+  "iterations": 300,
+  "max_displacement_angstrom": 0.4809599816799164,
+  "pdb": "/workspace/boltr-runs/ut113/reference-production/9wgh/out/boltz_results_9wgh/predictions/9wgh/9wgh_model_0.pdb",
+  "pdb_sha256": "f267251aac24c9f22760fffdcb7c9a2cba3783565527bf10f6bdf1327832deb7",
+  "relaxation_attempted": true,
+  "relaxation_fixed": false,
+  "rms_displacement_angstrom": 0.02363997551879304,
+  "topology": "/workspace/boltr-runs/ut113/reference-production/9wgh/out/boltz_results_9wgh/processed/structures/9wgh.npz",
+  "topology_sha256": "71beb67ec8497bc55033953c0e7df04190b1f58ec20ccbf0362386f8e78701ef"
+}

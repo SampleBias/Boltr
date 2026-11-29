@@ -1,4 +1,4 @@
-//! Synthetic architecture contracts, NOT a published checkpoint/quality fixture.
+//! Checkpoint configuration contracts and synthetic graph roundtrips.
 use boltr_backend_tch::{architecture::NativeArchitecture, Boltz2Hparams};
 use serde_json::{json, Value};
 
@@ -46,7 +46,7 @@ fn refuses_malformed_conflicting_and_unimplemented_architectures() {
         ("pairformer_args", "unknown_option", json!(true)),
         ("pairformer_args", "token_s", json!(128)),
         ("pairformer_args", "v2", json!(false)),
-        ("embedder_args", "add_modified_flag", json!(true)),
+        ("embedder_args", "add_modified_flag", json!("true")),
         ("msa_args", "subsample_msa", json!(true)),
         ("score_model_args", "transformer_post_ln", json!(true)),
         ("diffusion_process_args", "sigma_data", json!(8)),
@@ -73,6 +73,39 @@ fn refuses_missing_required_embedder_settings_instead_of_borrowing_score_setting
         .unwrap_err()
         .to_string()
         .contains("cannot infer"));
+}
+
+#[test]
+fn released_structure_uses_predictor_overrides_and_keeps_conditioning() {
+    use boltr_backend_tch::architecture::{
+        resolve_structure_inference, BOLTZ2_STRUCTURE_SOURCE_SHA256,
+    };
+    let bytes = include_bytes!("fixtures/hparams/boltz2_structure_release.json");
+    let raw = Boltz2Hparams::from_json_slice(bytes).unwrap();
+    let mut custom = raw.clone();
+    resolve_structure_inference(&mut custom, None).unwrap();
+    assert_eq!(
+        custom.diffusion_process_args.as_ref().unwrap()["sigma_min"],
+        0.0004
+    );
+    let mut h = raw;
+    resolve_structure_inference(&mut h, Some(BOLTZ2_STRUCTURE_SOURCE_SHA256)).unwrap();
+    let config = NativeArchitecture::from_hparams(&h).unwrap();
+    assert_eq!(config.pairformer.num_blocks, 64);
+    assert_eq!(config.pairformer.dropout, 0.0);
+    assert!(!config.pairformer.activation_checkpointing && !config.msa.subsample_msa);
+    assert_eq!(config.msa.msa_dropout, 0.0);
+    assert!(
+        config.embedder.add_method_conditioning
+            && config.embedder.add_cyclic_flag
+            && config.embedder.add_mol_type_feat
+            && config.embedder.add_modified_flag
+    );
+    assert_eq!(h.resolved_predict_args().max_parallel_samples, Some(5));
+    let sampler = h.diffusion_process_args.unwrap();
+    assert_eq!(sampler["sigma_min"], 0.0001);
+    assert_eq!(sampler["noise_scale"], 1.003);
+    assert_eq!(sampler["step_scale"], 1.5);
 }
 
 #[cfg(feature = "tch-backend")]
@@ -180,7 +213,7 @@ mod native {
     fn confidence_rejects_unsupported_and_mistyped_settings() {
         let base: Value = serde_json::from_slice(CONFIG).unwrap();
         for (key, val) in [
-            ("add_z_input_to_z", json!(true)),
+            ("add_z_input_to_z", json!("true")),
             ("num_dist_bins", json!("8")),
             ("unknown", json!(true)),
         ] {
@@ -190,7 +223,7 @@ mod native {
         }
         // Invalid settings fail before trying to create any tensor on this nonexistent GPU.
         let mut v = base;
-        v["confidence_model_args"]["add_s_to_z_prod"] = json!(true);
+        v["confidence_model_args"]["add_s_to_z_prod"] = json!("true");
         assert!(Boltz2Model::from_hparams_json(
             Device::Cuda(999),
             &serde_json::to_vec(&v).unwrap()

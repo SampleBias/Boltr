@@ -1,0 +1,57 @@
+{
+  "reference_cif": "1b069f80a74b2cb28f27b19472e181a0d34b5ae5e9a2d1ffdd907741b350841c",
+  "ca_fixture_match": true,
+  "model": 1,
+  "chain": "A",
+  "experimental_below_90": [
+    11,
+    20,
+    55
+  ],
+  "predictions": {
+    "upstream:output/gpu-validation/reference-production/9wgh/out/boltz_results_9wgh/predictions/9wgh/9wgh_model_0.pdb": {
+      "sha256": "f267251aac24c9f22760fffdcb7c9a2cba3783565527bf10f6bdf1327832deb7",
+      "below_90": [
+        11
+      ],
+      "sites": [
+        {
+          "pair": "GLU11-PRO12",
+          "experimental_omega": 5.6160580489484,
+          "model_omega": -0.4454189938838683
+        },
+        {
+          "pair": "GLY20-PRO21",
+          "experimental_omega": 2.674449404688712,
+          "model_omega": 177.65715257169663
+        },
+        {
+          "pair": "ARG55-PRO56",
+          "experimental_omega": -6.253314246899743,
+          "model_omega": 179.9410261575092
+        }
+      ]
+    },
+    "native_raw:output/gpu-validation/native-production-v2/9wgh/out/9wgh/diagnostics/raw/sample_0.pdb": {
+      "sha256": "d43f5e096e81e788acd7f7b676b81d5c5423726818724f8cf7932fac8a9a3f7b",
+      "below_90": [],
+      "sites": [
+        {
+          "pair": "GLU11-PRO12",
+          "experimental_omega": 5.6160580489484,
+          "model_omega": -173.02137120572766
+        },
+        {
+          "pair": "GLY20-PRO21",
+          "experimental_omega": 2.674449404688712,
+          "model_omega": 170.10592248640856
+        },
+        {
+          "pair": "ARG55-PRO56",
+          "experimental_omega": -6.253314246899743,
+          "model_omega": 173.74818933693138
+        }
+      ]
+    }
+  }
+}

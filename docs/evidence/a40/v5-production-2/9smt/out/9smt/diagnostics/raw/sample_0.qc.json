@@ -1,0 +1,5715 @@
+{
+  "model_filename": "sample_0.pdb",
+  "chain_count": 1,
+  "residue_count": 127,
+  "missing_backbone_atoms": [],
+  "backbone_bond_distances": [
+    {
+      "chain": "A",
+      "residue_index": 1,
+      "residue_name": "SER",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4674103,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 1,
+      "residue_name": "SER",
+      "bond": "CA-C",
+      "distance_angstrom": 1.524877,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 1,
+      "residue_name": "SER",
+      "bond": "C-O",
+      "distance_angstrom": 1.2359021,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 2,
+      "residue_name": "SER",
+      "bond": "N-CA",
+      "distance_angstrom": 1.458751,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 2,
+      "residue_name": "SER",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5231116,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 2,
+      "residue_name": "SER",
+      "bond": "C-O",
+      "distance_angstrom": 1.2313875,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 3,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.460388,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 3,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5231069,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 3,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2337178,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 4,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4560075,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 4,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5226643,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 4,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2326721,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 5,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.457404,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 5,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5248889,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 5,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2305259,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 6,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4563149,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 6,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5184535,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 6,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2347004,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 7,
+      "residue_name": "PHE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.456508,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 7,
+      "residue_name": "PHE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5225898,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 7,
+      "residue_name": "PHE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2331992,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 8,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4556526,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 8,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5230051,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 8,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2333041,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 9,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4565573,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 9,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5219567,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 9,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2345537,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 10,
+      "residue_name": "TYR",
+      "bond": "N-CA",
+      "distance_angstrom": 1.456175,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 10,
+      "residue_name": "TYR",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5220327,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 10,
+      "residue_name": "TYR",
+      "bond": "C-O",
+      "distance_angstrom": 1.2353579,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 11,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4533873,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 11,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5231481,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 11,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2297219,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 12,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.456786,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 12,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5234691,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 12,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2314677,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 13,
+      "residue_name": "PHE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4568301,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 13,
+      "residue_name": "PHE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5219953,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 13,
+      "residue_name": "PHE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2325683,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 14,
+      "residue_name": "GLY",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4492334,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 14,
+      "residue_name": "GLY",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5182765,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 14,
+      "residue_name": "GLY",
+      "bond": "C-O",
+      "distance_angstrom": 1.2348063,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 15,
+      "residue_name": "PRO",
+      "bond": "N-CA",
+      "distance_angstrom": 1.46224,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 15,
+      "residue_name": "PRO",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5248325,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 15,
+      "residue_name": "PRO",
+      "bond": "C-O",
+      "distance_angstrom": 1.2344004,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 16,
+      "residue_name": "ARG",
+      "bond": "N-CA",
+      "distance_angstrom": 1.453527,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 16,
+      "residue_name": "ARG",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5204669,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 16,
+      "residue_name": "ARG",
+      "bond": "C-O",
+      "distance_angstrom": 1.2335191,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 17,
+      "residue_name": "ILE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4555268,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 17,
+      "residue_name": "ILE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5250142,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 17,
+      "residue_name": "ILE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2341336,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 18,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4569077,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 18,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5214412,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 18,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.232396,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 19,
+      "residue_name": "GLY",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4512239,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 19,
+      "residue_name": "GLY",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5167432,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 19,
+      "residue_name": "GLY",
+      "bond": "C-O",
+      "distance_angstrom": 1.2358382,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 20,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4558141,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 20,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5244975,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 20,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2323377,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 21,
+      "residue_name": "TRP",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4604506,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 21,
+      "residue_name": "TRP",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5203772,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 21,
+      "residue_name": "TRP",
+      "bond": "C-O",
+      "distance_angstrom": 1.2360922,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 22,
+      "residue_name": "GLN",
+      "bond": "N-CA",
+      "distance_angstrom": 1.452469,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 22,
+      "residue_name": "GLN",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5217359,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 22,
+      "residue_name": "GLN",
+      "bond": "C-O",
+      "distance_angstrom": 1.2344229,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 23,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4551654,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 23,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5221056,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 23,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2308289,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 24,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4566951,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 24,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5239226,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 24,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.235722,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 25,
+      "residue_name": "ARG",
+      "bond": "N-CA",
+      "distance_angstrom": 1.453417,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 25,
+      "residue_name": "ARG",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5261663,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 25,
+      "residue_name": "ARG",
+      "bond": "C-O",
+      "distance_angstrom": 1.236371,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 26,
+      "residue_name": "ASP",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4545968,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 26,
+      "residue_name": "ASP",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5243883,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 26,
+      "residue_name": "ASP",
+      "bond": "C-O",
+      "distance_angstrom": 1.2332585,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 27,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4549899,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 27,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5234503,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 27,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2351813,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 28,
+      "residue_name": "PHE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4570025,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 28,
+      "residue_name": "PHE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5232137,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 28,
+      "residue_name": "PHE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2347164,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 29,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4550304,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 29,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.520458,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 29,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2342612,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 30,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4555173,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 30,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5207047,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 30,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2327158,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 31,
+      "residue_name": "GLY",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4489298,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 31,
+      "residue_name": "GLY",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5109997,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 31,
+      "residue_name": "GLY",
+      "bond": "C-O",
+      "distance_angstrom": 1.2353948,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 32,
+      "residue_name": "ASP",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4557191,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 32,
+      "residue_name": "ASP",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5236307,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 32,
+      "residue_name": "ASP",
+      "bond": "C-O",
+      "distance_angstrom": 1.2349458,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 33,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4523817,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 33,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5207505,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 33,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2331692,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 34,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4581555,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 34,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5238442,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 34,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2338825,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 35,
+      "residue_name": "ARG",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4556644,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 35,
+      "residue_name": "ARG",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5212364,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 35,
+      "residue_name": "ARG",
+      "bond": "C-O",
+      "distance_angstrom": 1.2367547,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 36,
+      "residue_name": "VAL",
+      "bond": "N-CA",
+      "distance_angstrom": 1.457397,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 36,
+      "residue_name": "VAL",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5266652,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 36,
+      "residue_name": "VAL",
+      "bond": "C-O",
+      "distance_angstrom": 1.2342466,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 37,
+      "residue_name": "ASP",
+      "bond": "N-CA",
+      "distance_angstrom": 1.458267,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 37,
+      "residue_name": "ASP",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5261552,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 37,
+      "residue_name": "ASP",
+      "bond": "C-O",
+      "distance_angstrom": 1.2341619,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 38,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4573995,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 38,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5262802,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 38,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2356585,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 39,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4582629,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 39,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5219815,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 39,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2316622,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 40,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4575607,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 40,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5217489,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 40,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2318013,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 41,
+      "residue_name": "ARG",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4573752,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 41,
+      "residue_name": "ARG",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5225947,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 41,
+      "residue_name": "ARG",
+      "bond": "C-O",
+      "distance_angstrom": 1.2328019,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 42,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4539558,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 42,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5261487,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 42,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2342802,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 43,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4594017,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 43,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5197769,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 43,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2307479,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 44,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.458091,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 44,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5210696,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 44,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2327387,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 45,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4525223,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 45,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5248454,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 45,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2329316,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 46,
+      "residue_name": "ILE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4564316,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 46,
+      "residue_name": "ILE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5232625,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 46,
+      "residue_name": "ILE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2318907,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 47,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.460382,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 47,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5213922,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 47,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2314293,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 48,
+      "residue_name": "ARG",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4550594,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 48,
+      "residue_name": "ARG",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5198752,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 48,
+      "residue_name": "ARG",
+      "bond": "C-O",
+      "distance_angstrom": 1.2346891,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 49,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4562856,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 49,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5215769,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 49,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2356769,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 50,
+      "residue_name": "ASP",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4593704,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 50,
+      "residue_name": "ASP",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5240947,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 50,
+      "residue_name": "ASP",
+      "bond": "C-O",
+      "distance_angstrom": 1.2346439,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 51,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4587604,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 51,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5236577,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 51,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2341046,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 52,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4563522,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 52,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5244956,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 52,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2345488,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 53,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4547471,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 53,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5241163,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 53,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2335585,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 54,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4564462,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 54,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5240723,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 54,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2335466,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 55,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4575496,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 55,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5237322,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 55,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2330575,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 56,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4565531,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 56,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5246994,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 56,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2336061,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 57,
+      "residue_name": "MET",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4543153,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 57,
+      "residue_name": "MET",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5221239,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 57,
+      "residue_name": "MET",
+      "bond": "C-O",
+      "distance_angstrom": 1.2329253,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 58,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4583484,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 58,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5269418,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 58,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2329948,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 59,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4547287,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 59,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5247216,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 59,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2322577,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 60,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4575119,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 60,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5250331,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 60,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2320292,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 61,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4571427,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 61,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5246396,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 61,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2322354,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 62,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4568177,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 62,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.521004,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 62,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2346107,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 63,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.453412,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 63,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5207258,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 63,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2331666,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 64,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4567264,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 64,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5230637,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 64,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2322526,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 65,
+      "residue_name": "GLY",
+      "bond": "N-CA",
+      "distance_angstrom": 1.450015,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 65,
+      "residue_name": "GLY",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5128914,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 65,
+      "residue_name": "GLY",
+      "bond": "C-O",
+      "distance_angstrom": 1.2336131,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 66,
+      "residue_name": "ASN",
+      "bond": "N-CA",
+      "distance_angstrom": 1.45781,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 66,
+      "residue_name": "ASN",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5256796,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 66,
+      "residue_name": "ASN",
+      "bond": "C-O",
+      "distance_angstrom": 1.2359502,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 67,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4568715,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 67,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5220342,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 67,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2348518,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 68,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.455083,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 68,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5253651,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 68,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.233637,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 69,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.457532,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 69,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5234605,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 69,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2336707,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 70,
+      "residue_name": "VAL",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4579465,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 70,
+      "residue_name": "VAL",
+      "bond": "CA-C",
+      "distance_angstrom": 1.525734,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 70,
+      "residue_name": "VAL",
+      "bond": "C-O",
+      "distance_angstrom": 1.235997,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 71,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4571557,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 71,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5223864,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 71,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2334547,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 72,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4576917,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 72,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5231516,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 72,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.233481,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 73,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4570081,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 73,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5219935,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 73,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.231616,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 74,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4590123,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 74,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5241866,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 74,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.234375,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 75,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4573127,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 75,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5215199,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 75,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2361712,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 76,
+      "residue_name": "GLN",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4573562,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 76,
+      "residue_name": "GLN",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5250182,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 76,
+      "residue_name": "GLN",
+      "bond": "C-O",
+      "distance_angstrom": 1.2327102,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 77,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4587036,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 77,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5200363,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 77,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2323009,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 78,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4554374,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 78,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.523838,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 78,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.232514,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 79,
+      "residue_name": "GLY",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4523959,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 79,
+      "residue_name": "GLY",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5185801,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 79,
+      "residue_name": "GLY",
+      "bond": "C-O",
+      "distance_angstrom": 1.2356315,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 80,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4568152,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 80,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5208049,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 80,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2336243,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 81,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4571513,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 81,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5232741,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 81,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2349896,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 82,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4568053,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 82,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5239346,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 82,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2343284,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 83,
+      "residue_name": "ILE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.454446,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 83,
+      "residue_name": "ILE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5228802,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 83,
+      "residue_name": "ILE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2343296,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 84,
+      "residue_name": "GLN",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4561852,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 84,
+      "residue_name": "GLN",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5280645,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 84,
+      "residue_name": "GLN",
+      "bond": "C-O",
+      "distance_angstrom": 1.23416,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 85,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.457169,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 85,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5236307,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 85,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2355217,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 86,
+      "residue_name": "MET",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4523135,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 86,
+      "residue_name": "MET",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5183226,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 86,
+      "residue_name": "MET",
+      "bond": "C-O",
+      "distance_angstrom": 1.235532,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 87,
+      "residue_name": "PHE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.457871,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 87,
+      "residue_name": "PHE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5225966,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 87,
+      "residue_name": "PHE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2347311,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 88,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4551039,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 88,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5226859,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 88,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2342621,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 89,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4565811,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 89,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5230268,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 89,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.233461,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 90,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4572028,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 90,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5221937,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 90,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2341626,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 91,
+      "residue_name": "VAL",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4549491,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 91,
+      "residue_name": "VAL",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5269691,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 91,
+      "residue_name": "VAL",
+      "bond": "C-O",
+      "distance_angstrom": 1.2364621,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 92,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4544917,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 92,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.521906,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 92,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2327493,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 93,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4564455,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 93,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5244008,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 93,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2344373,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 94,
+      "residue_name": "PHE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4571614,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 94,
+      "residue_name": "PHE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5202965,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 94,
+      "residue_name": "PHE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2321746,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 95,
+      "residue_name": "ARG",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4584306,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 95,
+      "residue_name": "ARG",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5189769,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 95,
+      "residue_name": "ARG",
+      "bond": "C-O",
+      "distance_angstrom": 1.2325258,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 96,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4563138,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 96,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5211828,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 96,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2320331,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 97,
+      "residue_name": "GLY",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4470506,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 97,
+      "residue_name": "GLY",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5123465,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 97,
+      "residue_name": "GLY",
+      "bond": "C-O",
+      "distance_angstrom": 1.2359332,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 98,
+      "residue_name": "ASP",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4566845,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 98,
+      "residue_name": "ASP",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5233865,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 98,
+      "residue_name": "ASP",
+      "bond": "C-O",
+      "distance_angstrom": 1.2319957,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 99,
+      "residue_name": "ARG",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4543015,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 99,
+      "residue_name": "ARG",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5180722,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 99,
+      "residue_name": "ARG",
+      "bond": "C-O",
+      "distance_angstrom": 1.2346724,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 100,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4535446,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 100,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5242828,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 100,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2326626,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 101,
+      "residue_name": "ARG",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4553468,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 101,
+      "residue_name": "ARG",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5204589,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 101,
+      "residue_name": "ARG",
+      "bond": "C-O",
+      "distance_angstrom": 1.2348716,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 102,
+      "residue_name": "PHE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4572457,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 102,
+      "residue_name": "PHE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5233275,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 102,
+      "residue_name": "PHE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2349098,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 103,
+      "residue_name": "GLY",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4540547,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 103,
+      "residue_name": "GLY",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5146812,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 103,
+      "residue_name": "GLY",
+      "bond": "C-O",
+      "distance_angstrom": 1.2369032,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 104,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4555045,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 104,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5220808,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 104,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2339473,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 105,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4561434,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 105,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5204067,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 105,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2313709,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 106,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4580629,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 106,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5244292,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 106,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.231203,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 107,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4560046,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 107,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5222989,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 107,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2352103,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 108,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4563696,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 108,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5216645,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 108,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2354594,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 109,
+      "residue_name": "ILE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4558473,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 109,
+      "residue_name": "ILE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5240325,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 109,
+      "residue_name": "ILE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2354599,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 110,
+      "residue_name": "ILE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4533181,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 110,
+      "residue_name": "ILE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5280974,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 110,
+      "residue_name": "ILE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2372984,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 111,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4594827,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 111,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5223278,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 111,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2338632,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 112,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4580086,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 112,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5223712,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 112,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2337726,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 113,
+      "residue_name": "GLY",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4518875,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 113,
+      "residue_name": "GLY",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5168121,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 113,
+      "residue_name": "GLY",
+      "bond": "C-O",
+      "distance_angstrom": 1.234472,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 114,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4562294,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 114,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5214298,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 114,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2359055,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 115,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4554068,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 115,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5242094,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 115,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.2341025,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 116,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4546728,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 116,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5244554,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 116,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2322147,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 117,
+      "residue_name": "LEU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4570427,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 117,
+      "residue_name": "LEU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.529378,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 117,
+      "residue_name": "LEU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2330731,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 118,
+      "residue_name": "PRO",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4661512,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 118,
+      "residue_name": "PRO",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5239251,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 118,
+      "residue_name": "PRO",
+      "bond": "C-O",
+      "distance_angstrom": 1.2363508,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 119,
+      "residue_name": "ASN",
+      "bond": "N-CA",
+      "distance_angstrom": 1.45395,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 119,
+      "residue_name": "ASN",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5239042,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 119,
+      "residue_name": "ASN",
+      "bond": "C-O",
+      "distance_angstrom": 1.2316132,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 120,
+      "residue_name": "VAL",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4579111,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 120,
+      "residue_name": "VAL",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5272177,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 120,
+      "residue_name": "VAL",
+      "bond": "C-O",
+      "distance_angstrom": 1.234674,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 121,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4577115,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 121,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5231675,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 121,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2337161,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 122,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4579237,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 122,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5218753,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 122,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.2349937,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 123,
+      "residue_name": "ILE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4560401,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 123,
+      "residue_name": "ILE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5236069,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 123,
+      "residue_name": "ILE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2346798,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 124,
+      "residue_name": "LYS",
+      "bond": "N-CA",
+      "distance_angstrom": 1.458494,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 124,
+      "residue_name": "LYS",
+      "bond": "CA-C",
+      "distance_angstrom": 1.523491,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 124,
+      "residue_name": "LYS",
+      "bond": "C-O",
+      "distance_angstrom": 1.234107,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 125,
+      "residue_name": "GLU",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4571259,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 125,
+      "residue_name": "GLU",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5230968,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 125,
+      "residue_name": "GLU",
+      "bond": "C-O",
+      "distance_angstrom": 1.2337133,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 126,
+      "residue_name": "ALA",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4586227,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 126,
+      "residue_name": "ALA",
+      "bond": "CA-C",
+      "distance_angstrom": 1.523329,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 126,
+      "residue_name": "ALA",
+      "bond": "C-O",
+      "distance_angstrom": 1.235738,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 127,
+      "residue_name": "ILE",
+      "bond": "N-CA",
+      "distance_angstrom": 1.4572924,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 127,
+      "residue_name": "ILE",
+      "bond": "CA-C",
+      "distance_angstrom": 1.5237304,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "residue_index": 127,
+      "residue_name": "ILE",
+      "bond": "C-O",
+      "distance_angstrom": 1.2314268,
+      "passed": true
+    }
+  ],
+  "peptide_bond_distances": [
+    {
+      "chain": "A",
+      "from_residue_index": 1,
+      "to_residue_index": 2,
+      "distance_angstrom": 1.304388,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 2,
+      "to_residue_index": 3,
+      "distance_angstrom": 1.3223417,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 3,
+      "to_residue_index": 4,
+      "distance_angstrom": 1.323844,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 4,
+      "to_residue_index": 5,
+      "distance_angstrom": 1.3150499,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 5,
+      "to_residue_index": 6,
+      "distance_angstrom": 1.3218727,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 6,
+      "to_residue_index": 7,
+      "distance_angstrom": 1.3206022,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 7,
+      "to_residue_index": 8,
+      "distance_angstrom": 1.3174258,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 8,
+      "to_residue_index": 9,
+      "distance_angstrom": 1.3219508,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 9,
+      "to_residue_index": 10,
+      "distance_angstrom": 1.3168762,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 10,
+      "to_residue_index": 11,
+      "distance_angstrom": 1.3231864,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 11,
+      "to_residue_index": 12,
+      "distance_angstrom": 1.3113194,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 12,
+      "to_residue_index": 13,
+      "distance_angstrom": 1.3253083,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 13,
+      "to_residue_index": 14,
+      "distance_angstrom": 1.3281583,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 14,
+      "to_residue_index": 15,
+      "distance_angstrom": 1.3322608,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 15,
+      "to_residue_index": 16,
+      "distance_angstrom": 1.3243704,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 16,
+      "to_residue_index": 17,
+      "distance_angstrom": 1.31333,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 17,
+      "to_residue_index": 18,
+      "distance_angstrom": 1.3319612,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 18,
+      "to_residue_index": 19,
+      "distance_angstrom": 1.3179348,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 19,
+      "to_residue_index": 20,
+      "distance_angstrom": 1.3272923,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 20,
+      "to_residue_index": 21,
+      "distance_angstrom": 1.3276322,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 21,
+      "to_residue_index": 22,
+      "distance_angstrom": 1.313712,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 22,
+      "to_residue_index": 23,
+      "distance_angstrom": 1.32476,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 23,
+      "to_residue_index": 24,
+      "distance_angstrom": 1.3255668,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 24,
+      "to_residue_index": 25,
+      "distance_angstrom": 1.3295571,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 25,
+      "to_residue_index": 26,
+      "distance_angstrom": 1.321497,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 26,
+      "to_residue_index": 27,
+      "distance_angstrom": 1.3291157,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 27,
+      "to_residue_index": 28,
+      "distance_angstrom": 1.313324,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 28,
+      "to_residue_index": 29,
+      "distance_angstrom": 1.3204812,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 29,
+      "to_residue_index": 30,
+      "distance_angstrom": 1.3235141,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 30,
+      "to_residue_index": 31,
+      "distance_angstrom": 1.3291755,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 31,
+      "to_residue_index": 32,
+      "distance_angstrom": 1.3239039,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 32,
+      "to_residue_index": 33,
+      "distance_angstrom": 1.3177979,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 33,
+      "to_residue_index": 34,
+      "distance_angstrom": 1.3154606,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 34,
+      "to_residue_index": 35,
+      "distance_angstrom": 1.3235024,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 35,
+      "to_residue_index": 36,
+      "distance_angstrom": 1.3235791,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 36,
+      "to_residue_index": 37,
+      "distance_angstrom": 1.3149115,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 37,
+      "to_residue_index": 38,
+      "distance_angstrom": 1.316616,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 38,
+      "to_residue_index": 39,
+      "distance_angstrom": 1.3179523,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 39,
+      "to_residue_index": 40,
+      "distance_angstrom": 1.3219302,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 40,
+      "to_residue_index": 41,
+      "distance_angstrom": 1.3277321,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 41,
+      "to_residue_index": 42,
+      "distance_angstrom": 1.3179101,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 42,
+      "to_residue_index": 43,
+      "distance_angstrom": 1.3182727,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 43,
+      "to_residue_index": 44,
+      "distance_angstrom": 1.3196669,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 44,
+      "to_residue_index": 45,
+      "distance_angstrom": 1.3182495,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 45,
+      "to_residue_index": 46,
+      "distance_angstrom": 1.3215731,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 46,
+      "to_residue_index": 47,
+      "distance_angstrom": 1.3175598,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 47,
+      "to_residue_index": 48,
+      "distance_angstrom": 1.3239155,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 48,
+      "to_residue_index": 49,
+      "distance_angstrom": 1.3188567,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 49,
+      "to_residue_index": 50,
+      "distance_angstrom": 1.3171822,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 50,
+      "to_residue_index": 51,
+      "distance_angstrom": 1.3162061,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 51,
+      "to_residue_index": 52,
+      "distance_angstrom": 1.3208039,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 52,
+      "to_residue_index": 53,
+      "distance_angstrom": 1.319115,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 53,
+      "to_residue_index": 54,
+      "distance_angstrom": 1.3290095,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 54,
+      "to_residue_index": 55,
+      "distance_angstrom": 1.3268442,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 55,
+      "to_residue_index": 56,
+      "distance_angstrom": 1.3151366,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 56,
+      "to_residue_index": 57,
+      "distance_angstrom": 1.3157867,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 57,
+      "to_residue_index": 58,
+      "distance_angstrom": 1.3227406,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 58,
+      "to_residue_index": 59,
+      "distance_angstrom": 1.3270746,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 59,
+      "to_residue_index": 60,
+      "distance_angstrom": 1.3247945,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 60,
+      "to_residue_index": 61,
+      "distance_angstrom": 1.3185272,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 61,
+      "to_residue_index": 62,
+      "distance_angstrom": 1.3237116,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 62,
+      "to_residue_index": 63,
+      "distance_angstrom": 1.3127887,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 63,
+      "to_residue_index": 64,
+      "distance_angstrom": 1.3144082,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 64,
+      "to_residue_index": 65,
+      "distance_angstrom": 1.3267384,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 65,
+      "to_residue_index": 66,
+      "distance_angstrom": 1.3132918,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 66,
+      "to_residue_index": 67,
+      "distance_angstrom": 1.3204634,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 67,
+      "to_residue_index": 68,
+      "distance_angstrom": 1.3225188,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 68,
+      "to_residue_index": 69,
+      "distance_angstrom": 1.3206615,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 69,
+      "to_residue_index": 70,
+      "distance_angstrom": 1.3275224,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 70,
+      "to_residue_index": 71,
+      "distance_angstrom": 1.3233403,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 71,
+      "to_residue_index": 72,
+      "distance_angstrom": 1.320136,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 72,
+      "to_residue_index": 73,
+      "distance_angstrom": 1.323158,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 73,
+      "to_residue_index": 74,
+      "distance_angstrom": 1.3292371,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 74,
+      "to_residue_index": 75,
+      "distance_angstrom": 1.3252636,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 75,
+      "to_residue_index": 76,
+      "distance_angstrom": 1.318885,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 76,
+      "to_residue_index": 77,
+      "distance_angstrom": 1.3293644,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 77,
+      "to_residue_index": 78,
+      "distance_angstrom": 1.3225312,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 78,
+      "to_residue_index": 79,
+      "distance_angstrom": 1.3207723,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 79,
+      "to_residue_index": 80,
+      "distance_angstrom": 1.3262466,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 80,
+      "to_residue_index": 81,
+      "distance_angstrom": 1.3206174,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 81,
+      "to_residue_index": 82,
+      "distance_angstrom": 1.3254555,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 82,
+      "to_residue_index": 83,
+      "distance_angstrom": 1.3260405,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 83,
+      "to_residue_index": 84,
+      "distance_angstrom": 1.3288462,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 84,
+      "to_residue_index": 85,
+      "distance_angstrom": 1.32386,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 85,
+      "to_residue_index": 86,
+      "distance_angstrom": 1.3280932,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 86,
+      "to_residue_index": 87,
+      "distance_angstrom": 1.3132093,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 87,
+      "to_residue_index": 88,
+      "distance_angstrom": 1.322959,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 88,
+      "to_residue_index": 89,
+      "distance_angstrom": 1.3210508,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 89,
+      "to_residue_index": 90,
+      "distance_angstrom": 1.3267398,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 90,
+      "to_residue_index": 91,
+      "distance_angstrom": 1.3296531,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 91,
+      "to_residue_index": 92,
+      "distance_angstrom": 1.3238512,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 92,
+      "to_residue_index": 93,
+      "distance_angstrom": 1.3264831,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 93,
+      "to_residue_index": 94,
+      "distance_angstrom": 1.3222439,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 94,
+      "to_residue_index": 95,
+      "distance_angstrom": 1.3296782,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 95,
+      "to_residue_index": 96,
+      "distance_angstrom": 1.3154446,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 96,
+      "to_residue_index": 97,
+      "distance_angstrom": 1.3291289,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 97,
+      "to_residue_index": 98,
+      "distance_angstrom": 1.3193977,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 98,
+      "to_residue_index": 99,
+      "distance_angstrom": 1.307421,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 99,
+      "to_residue_index": 100,
+      "distance_angstrom": 1.311735,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 100,
+      "to_residue_index": 101,
+      "distance_angstrom": 1.3206393,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 101,
+      "to_residue_index": 102,
+      "distance_angstrom": 1.3093368,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 102,
+      "to_residue_index": 103,
+      "distance_angstrom": 1.3234973,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 103,
+      "to_residue_index": 104,
+      "distance_angstrom": 1.3234481,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 104,
+      "to_residue_index": 105,
+      "distance_angstrom": 1.320499,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 105,
+      "to_residue_index": 106,
+      "distance_angstrom": 1.324984,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 106,
+      "to_residue_index": 107,
+      "distance_angstrom": 1.3278053,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 107,
+      "to_residue_index": 108,
+      "distance_angstrom": 1.3208272,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 108,
+      "to_residue_index": 109,
+      "distance_angstrom": 1.3234009,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 109,
+      "to_residue_index": 110,
+      "distance_angstrom": 1.3203293,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 110,
+      "to_residue_index": 111,
+      "distance_angstrom": 1.3227701,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 111,
+      "to_residue_index": 112,
+      "distance_angstrom": 1.3285817,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 112,
+      "to_residue_index": 113,
+      "distance_angstrom": 1.3102715,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 113,
+      "to_residue_index": 114,
+      "distance_angstrom": 1.3131815,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 114,
+      "to_residue_index": 115,
+      "distance_angstrom": 1.3337617,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 115,
+      "to_residue_index": 116,
+      "distance_angstrom": 1.3219709,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 116,
+      "to_residue_index": 117,
+      "distance_angstrom": 1.3135914,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 117,
+      "to_residue_index": 118,
+      "distance_angstrom": 1.3312712,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 118,
+      "to_residue_index": 119,
+      "distance_angstrom": 1.3136683,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 119,
+      "to_residue_index": 120,
+      "distance_angstrom": 1.3209695,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 120,
+      "to_residue_index": 121,
+      "distance_angstrom": 1.3215959,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 121,
+      "to_residue_index": 122,
+      "distance_angstrom": 1.3201029,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 122,
+      "to_residue_index": 123,
+      "distance_angstrom": 1.32878,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 123,
+      "to_residue_index": 124,
+      "distance_angstrom": 1.3139348,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 124,
+      "to_residue_index": 125,
+      "distance_angstrom": 1.3080965,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 125,
+      "to_residue_index": 126,
+      "distance_angstrom": 1.3088825,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 126,
+      "to_residue_index": 127,
+      "distance_angstrom": 1.3115151,
+      "passed": true
+    }
+  ],
+  "ca_ca_distances": [
+    {
+      "chain": "A",
+      "from_residue_index": 1,
+      "to_residue_index": 2,
+      "distance_angstrom": 3.7761958,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 2,
+      "to_residue_index": 3,
+      "distance_angstrom": 3.7860935,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 3,
+      "to_residue_index": 4,
+      "distance_angstrom": 3.790437,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 4,
+      "to_residue_index": 5,
+      "distance_angstrom": 3.7879956,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 5,
+      "to_residue_index": 6,
+      "distance_angstrom": 3.7894874,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 6,
+      "to_residue_index": 7,
+      "distance_angstrom": 3.779865,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 7,
+      "to_residue_index": 8,
+      "distance_angstrom": 3.7946935,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 8,
+      "to_residue_index": 9,
+      "distance_angstrom": 3.7890651,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 9,
+      "to_residue_index": 10,
+      "distance_angstrom": 3.7766228,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 10,
+      "to_residue_index": 11,
+      "distance_angstrom": 3.7865248,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 11,
+      "to_residue_index": 12,
+      "distance_angstrom": 3.7936416,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 12,
+      "to_residue_index": 13,
+      "distance_angstrom": 3.79947,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 13,
+      "to_residue_index": 14,
+      "distance_angstrom": 3.7951207,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 14,
+      "to_residue_index": 15,
+      "distance_angstrom": 3.808906,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 15,
+      "to_residue_index": 16,
+      "distance_angstrom": 3.785604,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 16,
+      "to_residue_index": 17,
+      "distance_angstrom": 3.790154,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 17,
+      "to_residue_index": 18,
+      "distance_angstrom": 3.7960403,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 18,
+      "to_residue_index": 19,
+      "distance_angstrom": 3.7780683,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 19,
+      "to_residue_index": 20,
+      "distance_angstrom": 3.7853813,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 20,
+      "to_residue_index": 21,
+      "distance_angstrom": 3.7929618,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 21,
+      "to_residue_index": 22,
+      "distance_angstrom": 3.774385,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 22,
+      "to_residue_index": 23,
+      "distance_angstrom": 3.7905445,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 23,
+      "to_residue_index": 24,
+      "distance_angstrom": 3.7884526,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 24,
+      "to_residue_index": 25,
+      "distance_angstrom": 3.7898097,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 25,
+      "to_residue_index": 26,
+      "distance_angstrom": 3.7954211,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 26,
+      "to_residue_index": 27,
+      "distance_angstrom": 3.7955885,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 27,
+      "to_residue_index": 28,
+      "distance_angstrom": 3.7784665,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 28,
+      "to_residue_index": 29,
+      "distance_angstrom": 3.797312,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 29,
+      "to_residue_index": 30,
+      "distance_angstrom": 3.7956438,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 30,
+      "to_residue_index": 31,
+      "distance_angstrom": 3.7946842,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 31,
+      "to_residue_index": 32,
+      "distance_angstrom": 3.7911077,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 32,
+      "to_residue_index": 33,
+      "distance_angstrom": 3.7803428,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 33,
+      "to_residue_index": 34,
+      "distance_angstrom": 3.7853773,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 34,
+      "to_residue_index": 35,
+      "distance_angstrom": 3.7902749,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 35,
+      "to_residue_index": 36,
+      "distance_angstrom": 3.7925112,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 36,
+      "to_residue_index": 37,
+      "distance_angstrom": 3.7941866,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 37,
+      "to_residue_index": 38,
+      "distance_angstrom": 3.7947884,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 38,
+      "to_residue_index": 39,
+      "distance_angstrom": 3.794716,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 39,
+      "to_residue_index": 40,
+      "distance_angstrom": 3.7932534,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 40,
+      "to_residue_index": 41,
+      "distance_angstrom": 3.792058,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 41,
+      "to_residue_index": 42,
+      "distance_angstrom": 3.7741454,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 42,
+      "to_residue_index": 43,
+      "distance_angstrom": 3.796644,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 43,
+      "to_residue_index": 44,
+      "distance_angstrom": 3.7892017,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 44,
+      "to_residue_index": 45,
+      "distance_angstrom": 3.776154,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 45,
+      "to_residue_index": 46,
+      "distance_angstrom": 3.7846851,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 46,
+      "to_residue_index": 47,
+      "distance_angstrom": 3.8056462,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 47,
+      "to_residue_index": 48,
+      "distance_angstrom": 3.777621,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 48,
+      "to_residue_index": 49,
+      "distance_angstrom": 3.7867174,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 49,
+      "to_residue_index": 50,
+      "distance_angstrom": 3.7931166,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 50,
+      "to_residue_index": 51,
+      "distance_angstrom": 3.78492,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 51,
+      "to_residue_index": 52,
+      "distance_angstrom": 3.784407,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 52,
+      "to_residue_index": 53,
+      "distance_angstrom": 3.7835684,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 53,
+      "to_residue_index": 54,
+      "distance_angstrom": 3.79931,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 54,
+      "to_residue_index": 55,
+      "distance_angstrom": 3.80285,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 55,
+      "to_residue_index": 56,
+      "distance_angstrom": 3.788205,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 56,
+      "to_residue_index": 57,
+      "distance_angstrom": 3.7892587,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 57,
+      "to_residue_index": 58,
+      "distance_angstrom": 3.7863162,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 58,
+      "to_residue_index": 59,
+      "distance_angstrom": 3.8000166,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 59,
+      "to_residue_index": 60,
+      "distance_angstrom": 3.7987802,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 60,
+      "to_residue_index": 61,
+      "distance_angstrom": 3.7924182,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 61,
+      "to_residue_index": 62,
+      "distance_angstrom": 3.7951164,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 62,
+      "to_residue_index": 63,
+      "distance_angstrom": 3.782422,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 63,
+      "to_residue_index": 64,
+      "distance_angstrom": 3.7897787,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 64,
+      "to_residue_index": 65,
+      "distance_angstrom": 3.7972684,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 65,
+      "to_residue_index": 66,
+      "distance_angstrom": 3.7853498,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 66,
+      "to_residue_index": 67,
+      "distance_angstrom": 3.7854307,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 67,
+      "to_residue_index": 68,
+      "distance_angstrom": 3.7855842,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 68,
+      "to_residue_index": 69,
+      "distance_angstrom": 3.7923193,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 69,
+      "to_residue_index": 70,
+      "distance_angstrom": 3.8024511,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 70,
+      "to_residue_index": 71,
+      "distance_angstrom": 3.7992194,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 71,
+      "to_residue_index": 72,
+      "distance_angstrom": 3.788807,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 72,
+      "to_residue_index": 73,
+      "distance_angstrom": 3.7885647,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 73,
+      "to_residue_index": 74,
+      "distance_angstrom": 3.7987602,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 74,
+      "to_residue_index": 75,
+      "distance_angstrom": 3.7933805,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 75,
+      "to_residue_index": 76,
+      "distance_angstrom": 3.778736,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 76,
+      "to_residue_index": 77,
+      "distance_angstrom": 3.802236,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 77,
+      "to_residue_index": 78,
+      "distance_angstrom": 3.7877867,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 78,
+      "to_residue_index": 79,
+      "distance_angstrom": 3.7811034,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 79,
+      "to_residue_index": 80,
+      "distance_angstrom": 3.7849507,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 80,
+      "to_residue_index": 81,
+      "distance_angstrom": 3.7878072,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 81,
+      "to_residue_index": 82,
+      "distance_angstrom": 3.7946084,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 82,
+      "to_residue_index": 83,
+      "distance_angstrom": 3.7919886,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 83,
+      "to_residue_index": 84,
+      "distance_angstrom": 3.7921324,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 84,
+      "to_residue_index": 85,
+      "distance_angstrom": 3.8087687,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 85,
+      "to_residue_index": 86,
+      "distance_angstrom": 3.7890642,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 86,
+      "to_residue_index": 87,
+      "distance_angstrom": 3.7794275,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 87,
+      "to_residue_index": 88,
+      "distance_angstrom": 3.793095,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 88,
+      "to_residue_index": 89,
+      "distance_angstrom": 3.789357,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 89,
+      "to_residue_index": 90,
+      "distance_angstrom": 3.7957244,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 90,
+      "to_residue_index": 91,
+      "distance_angstrom": 3.792966,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 91,
+      "to_residue_index": 92,
+      "distance_angstrom": 3.791938,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 92,
+      "to_residue_index": 93,
+      "distance_angstrom": 3.7945094,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 93,
+      "to_residue_index": 94,
+      "distance_angstrom": 3.784477,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 94,
+      "to_residue_index": 95,
+      "distance_angstrom": 3.7986164,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 95,
+      "to_residue_index": 96,
+      "distance_angstrom": 3.7902942,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 96,
+      "to_residue_index": 97,
+      "distance_angstrom": 3.7886806,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 97,
+      "to_residue_index": 98,
+      "distance_angstrom": 3.7929103,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 98,
+      "to_residue_index": 99,
+      "distance_angstrom": 3.763987,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 99,
+      "to_residue_index": 100,
+      "distance_angstrom": 3.7736557,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 100,
+      "to_residue_index": 101,
+      "distance_angstrom": 3.7843223,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 101,
+      "to_residue_index": 102,
+      "distance_angstrom": 3.7837174,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 102,
+      "to_residue_index": 103,
+      "distance_angstrom": 3.798957,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 103,
+      "to_residue_index": 104,
+      "distance_angstrom": 3.7886455,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 104,
+      "to_residue_index": 105,
+      "distance_angstrom": 3.7840762,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 105,
+      "to_residue_index": 106,
+      "distance_angstrom": 3.796852,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 106,
+      "to_residue_index": 107,
+      "distance_angstrom": 3.7896771,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 107,
+      "to_residue_index": 108,
+      "distance_angstrom": 3.7939517,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 108,
+      "to_residue_index": 109,
+      "distance_angstrom": 3.7937214,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 109,
+      "to_residue_index": 110,
+      "distance_angstrom": 3.7870793,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 110,
+      "to_residue_index": 111,
+      "distance_angstrom": 3.8038762,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 111,
+      "to_residue_index": 112,
+      "distance_angstrom": 3.7900999,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 112,
+      "to_residue_index": 113,
+      "distance_angstrom": 3.7802968,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 113,
+      "to_residue_index": 114,
+      "distance_angstrom": 3.7759945,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 114,
+      "to_residue_index": 115,
+      "distance_angstrom": 3.7982934,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 115,
+      "to_residue_index": 116,
+      "distance_angstrom": 3.8060837,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 116,
+      "to_residue_index": 117,
+      "distance_angstrom": 3.7904203,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 117,
+      "to_residue_index": 118,
+      "distance_angstrom": 3.8217046,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 118,
+      "to_residue_index": 119,
+      "distance_angstrom": 3.790259,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 119,
+      "to_residue_index": 120,
+      "distance_angstrom": 3.7965717,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 120,
+      "to_residue_index": 121,
+      "distance_angstrom": 3.7938855,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 121,
+      "to_residue_index": 122,
+      "distance_angstrom": 3.793983,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 122,
+      "to_residue_index": 123,
+      "distance_angstrom": 3.7958972,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 123,
+      "to_residue_index": 124,
+      "distance_angstrom": 3.7813835,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 124,
+      "to_residue_index": 125,
+      "distance_angstrom": 3.789058,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 125,
+      "to_residue_index": 126,
+      "distance_angstrom": 3.7908752,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 126,
+      "to_residue_index": 127,
+      "distance_angstrom": 3.793671,
+      "passed": true
+    }
+  ],
+  "detected_chain_breaks": [],
+  "steric_clashes": [],
+  "omega_torsions": [
+    {
+      "chain": "A",
+      "from_residue_index": 1,
+      "to_residue_index": 2,
+      "omega_degrees": 177.50229,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 2,
+      "to_residue_index": 3,
+      "omega_degrees": -178.87256,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 3,
+      "to_residue_index": 4,
+      "omega_degrees": -179.86359,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 4,
+      "to_residue_index": 5,
+      "omega_degrees": 177.5738,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 5,
+      "to_residue_index": 6,
+      "omega_degrees": 178.17194,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 6,
+      "to_residue_index": 7,
+      "omega_degrees": 177.94148,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 7,
+      "to_residue_index": 8,
+      "omega_degrees": 178.93852,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 8,
+      "to_residue_index": 9,
+      "omega_degrees": 171.43707,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 9,
+      "to_residue_index": 10,
+      "omega_degrees": -172.07295,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 10,
+      "to_residue_index": 11,
+      "omega_degrees": -171.5096,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 11,
+      "to_residue_index": 12,
+      "omega_degrees": 178.00423,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 12,
+      "to_residue_index": 13,
+      "omega_degrees": -178.25674,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 13,
+      "to_residue_index": 14,
+      "omega_degrees": -173.83366,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 14,
+      "to_residue_index": 15,
+      "omega_degrees": 178.34032,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 15,
+      "to_residue_index": 16,
+      "omega_degrees": 179.46603,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 16,
+      "to_residue_index": 17,
+      "omega_degrees": -179.94835,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 17,
+      "to_residue_index": 18,
+      "omega_degrees": 177.35852,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 18,
+      "to_residue_index": 19,
+      "omega_degrees": 177.24368,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 19,
+      "to_residue_index": 20,
+      "omega_degrees": 178.6402,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 20,
+      "to_residue_index": 21,
+      "omega_degrees": 177.63243,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 21,
+      "to_residue_index": 22,
+      "omega_degrees": 178.55554,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 22,
+      "to_residue_index": 23,
+      "omega_degrees": 173.82814,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 23,
+      "to_residue_index": 24,
+      "omega_degrees": 177.52957,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 24,
+      "to_residue_index": 25,
+      "omega_degrees": 176.32138,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 25,
+      "to_residue_index": 26,
+      "omega_degrees": -179.16507,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 26,
+      "to_residue_index": 27,
+      "omega_degrees": 178.64914,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 27,
+      "to_residue_index": 28,
+      "omega_degrees": 178.2707,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 28,
+      "to_residue_index": 29,
+      "omega_degrees": 179.46176,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 29,
+      "to_residue_index": 30,
+      "omega_degrees": 178.87999,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 30,
+      "to_residue_index": 31,
+      "omega_degrees": -178.46484,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 31,
+      "to_residue_index": 32,
+      "omega_degrees": -179.5856,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 32,
+      "to_residue_index": 33,
+      "omega_degrees": -173.6658,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 33,
+      "to_residue_index": 34,
+      "omega_degrees": 175.1975,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 34,
+      "to_residue_index": 35,
+      "omega_degrees": 177.4887,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 35,
+      "to_residue_index": 36,
+      "omega_degrees": 175.76068,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 36,
+      "to_residue_index": 37,
+      "omega_degrees": -179.82565,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 37,
+      "to_residue_index": 38,
+      "omega_degrees": 177.88065,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 38,
+      "to_residue_index": 39,
+      "omega_degrees": -179.11348,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 39,
+      "to_residue_index": 40,
+      "omega_degrees": 177.51883,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 40,
+      "to_residue_index": 41,
+      "omega_degrees": 176.98242,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 41,
+      "to_residue_index": 42,
+      "omega_degrees": 178.33371,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 42,
+      "to_residue_index": 43,
+      "omega_degrees": 179.48938,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 43,
+      "to_residue_index": 44,
+      "omega_degrees": 178.75145,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 44,
+      "to_residue_index": 45,
+      "omega_degrees": -179.15936,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 45,
+      "to_residue_index": 46,
+      "omega_degrees": -174.16699,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 46,
+      "to_residue_index": 47,
+      "omega_degrees": 176.66129,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 47,
+      "to_residue_index": 48,
+      "omega_degrees": 176.83508,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 48,
+      "to_residue_index": 49,
+      "omega_degrees": 177.47469,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 49,
+      "to_residue_index": 50,
+      "omega_degrees": 178.46648,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 50,
+      "to_residue_index": 51,
+      "omega_degrees": -179.38185,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 51,
+      "to_residue_index": 52,
+      "omega_degrees": -178.18918,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 52,
+      "to_residue_index": 53,
+      "omega_degrees": -179.43512,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 53,
+      "to_residue_index": 54,
+      "omega_degrees": 176.07259,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 54,
+      "to_residue_index": 55,
+      "omega_degrees": 177.04156,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 55,
+      "to_residue_index": 56,
+      "omega_degrees": 177.5043,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 56,
+      "to_residue_index": 57,
+      "omega_degrees": 177.57095,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 57,
+      "to_residue_index": 58,
+      "omega_degrees": 178.23062,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 58,
+      "to_residue_index": 59,
+      "omega_degrees": 178.35753,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 59,
+      "to_residue_index": 60,
+      "omega_degrees": 177.85815,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 60,
+      "to_residue_index": 61,
+      "omega_degrees": 178.72595,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 61,
+      "to_residue_index": 62,
+      "omega_degrees": 177.48898,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 62,
+      "to_residue_index": 63,
+      "omega_degrees": -179.85072,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 63,
+      "to_residue_index": 64,
+      "omega_degrees": 178.99698,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 64,
+      "to_residue_index": 65,
+      "omega_degrees": -178.15257,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 65,
+      "to_residue_index": 66,
+      "omega_degrees": -178.50606,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 66,
+      "to_residue_index": 67,
+      "omega_degrees": -173.08464,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 67,
+      "to_residue_index": 68,
+      "omega_degrees": 179.53728,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 68,
+      "to_residue_index": 69,
+      "omega_degrees": 178.65933,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 69,
+      "to_residue_index": 70,
+      "omega_degrees": 178.39856,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 70,
+      "to_residue_index": 71,
+      "omega_degrees": -179.17319,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 71,
+      "to_residue_index": 72,
+      "omega_degrees": 179.46327,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 72,
+      "to_residue_index": 73,
+      "omega_degrees": 178.73778,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 73,
+      "to_residue_index": 74,
+      "omega_degrees": 172.73305,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 74,
+      "to_residue_index": 75,
+      "omega_degrees": 177.13167,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 75,
+      "to_residue_index": 76,
+      "omega_degrees": 179.50993,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 76,
+      "to_residue_index": 77,
+      "omega_degrees": -179.3667,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 77,
+      "to_residue_index": 78,
+      "omega_degrees": 177.07358,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 78,
+      "to_residue_index": 79,
+      "omega_degrees": 177.23953,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 79,
+      "to_residue_index": 80,
+      "omega_degrees": 179.29909,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 80,
+      "to_residue_index": 81,
+      "omega_degrees": 178.74022,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 81,
+      "to_residue_index": 82,
+      "omega_degrees": 175.36726,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 82,
+      "to_residue_index": 83,
+      "omega_degrees": 178.23592,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 83,
+      "to_residue_index": 84,
+      "omega_degrees": 178.92471,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 84,
+      "to_residue_index": 85,
+      "omega_degrees": 178.41498,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 85,
+      "to_residue_index": 86,
+      "omega_degrees": 178.11502,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 86,
+      "to_residue_index": 87,
+      "omega_degrees": 176.18999,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 87,
+      "to_residue_index": 88,
+      "omega_degrees": 179.83871,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 88,
+      "to_residue_index": 89,
+      "omega_degrees": 175.75168,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 89,
+      "to_residue_index": 90,
+      "omega_degrees": 179.37302,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 90,
+      "to_residue_index": 91,
+      "omega_degrees": 177.85619,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 91,
+      "to_residue_index": 92,
+      "omega_degrees": 178.21986,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 92,
+      "to_residue_index": 93,
+      "omega_degrees": 179.22772,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 93,
+      "to_residue_index": 94,
+      "omega_degrees": 179.52621,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 94,
+      "to_residue_index": 95,
+      "omega_degrees": -178.3437,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 95,
+      "to_residue_index": 96,
+      "omega_degrees": 179.3904,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 96,
+      "to_residue_index": 97,
+      "omega_degrees": -177.24696,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 97,
+      "to_residue_index": 98,
+      "omega_degrees": 178.39009,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 98,
+      "to_residue_index": 99,
+      "omega_degrees": -171.515,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 99,
+      "to_residue_index": 100,
+      "omega_degrees": 178.59218,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 100,
+      "to_residue_index": 101,
+      "omega_degrees": 179.95868,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 101,
+      "to_residue_index": 102,
+      "omega_degrees": 178.62172,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 102,
+      "to_residue_index": 103,
+      "omega_degrees": 178.40463,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 103,
+      "to_residue_index": 104,
+      "omega_degrees": 176.82022,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 104,
+      "to_residue_index": 105,
+      "omega_degrees": -178.8956,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 105,
+      "to_residue_index": 106,
+      "omega_degrees": 175.22736,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 106,
+      "to_residue_index": 107,
+      "omega_degrees": -179.0571,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 107,
+      "to_residue_index": 108,
+      "omega_degrees": -179.82333,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 108,
+      "to_residue_index": 109,
+      "omega_degrees": 179.93208,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 109,
+      "to_residue_index": 110,
+      "omega_degrees": 178.0444,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 110,
+      "to_residue_index": 111,
+      "omega_degrees": 177.13493,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 111,
+      "to_residue_index": 112,
+      "omega_degrees": -179.21217,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 112,
+      "to_residue_index": 113,
+      "omega_degrees": 177.74791,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 113,
+      "to_residue_index": 114,
+      "omega_degrees": 178.07835,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 114,
+      "to_residue_index": 115,
+      "omega_degrees": -179.2093,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 115,
+      "to_residue_index": 116,
+      "omega_degrees": -179.5126,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 116,
+      "to_residue_index": 117,
+      "omega_degrees": -173.1116,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 117,
+      "to_residue_index": 118,
+      "omega_degrees": 176.62743,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 118,
+      "to_residue_index": 119,
+      "omega_degrees": 178.9112,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 119,
+      "to_residue_index": 120,
+      "omega_degrees": 176.16534,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 120,
+      "to_residue_index": 121,
+      "omega_degrees": 177.35097,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 121,
+      "to_residue_index": 122,
+      "omega_degrees": 177.56094,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 122,
+      "to_residue_index": 123,
+      "omega_degrees": 176.61064,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 123,
+      "to_residue_index": 124,
+      "omega_degrees": 179.32176,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 124,
+      "to_residue_index": 125,
+      "omega_degrees": 178.81865,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 125,
+      "to_residue_index": 126,
+      "omega_degrees": -175.17537,
+      "passed": true
+    },
+    {
+      "chain": "A",
+      "from_residue_index": 126,
+      "to_residue_index": 127,
+      "omega_degrees": -177.36485,
+      "passed": true
+    }
+  ],
+  "radius_of_gyration": 15.62935,
+  "passed": true,
+  "fail_reasons": [],
+  "relaxation_attempted": false,
+  "relaxation_fixed": false
+}

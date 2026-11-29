@@ -1,0 +1,39 @@
+warning: unused workspace dependency `numpy`
+  --> Cargo.toml:40:1
+   |
+40 | numpy = "0.20"
+   | ^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `numpy`
+warning: workspace (manifest) generated 1 warning
+   Compiling cc v1.4.6
+   Compiling log v0.4.34
+   Compiling zerocopy v0.8.57
+   Compiling h2 v0.4.19
+   Compiling zopfli v0.8.3
+   Compiling digest v0.10.7
+   Compiling either v1.18.0
+   Compiling sha2 v0.10.9
+   Compiling openssl-sys v0.9.117
+   Compiling itertools v0.13.0
+   Compiling zip v2.4.2
+   Compiling openssl v0.10.81
+   Compiling native-tls v0.2.18
+   Compiling hyper v1.11.1
+   Compiling ppv-lite86 v0.2.21
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.8
+   Compiling hyper-util v0.1.20
+   Compiling tokio-native-tls v0.3.1
+   Compiling hyper-tls v0.6.0
+   Compiling reqwest v0.12.28
+   Compiling boltr-io v0.1.0 (/workspace/boltr-runs/ut113/candidate/boltr-io)
+    Finished `release` profile [optimized] target(s) in 1m 31s
+     Running tests/inference_correctness.rs (/workspace/boltr-runs/ut113/target/release/build/boltr-io/04856e0867a73af3/out/inference_correctness-04856e0867a73af3)
+
+running 1 test
+{"active_templates":0,"atoms":320,"cold_ms":4.475085999999999,"ensembles":1,"msa_depth":1,"path":"diagnostic","process_peak_rss_kib":9008,"tokens":64,"warm_ms":[2.407803,2.131262,2.148057,2.0926080000000002,2.062603],"warmup_ms":2.51529}
+test measure_feature_preparation ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.03s

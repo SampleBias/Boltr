@@ -81,7 +81,7 @@ fi
 # numpy: safetensors.torch serializes tensors through NumPy when exporting checkpoints.
 # Keep NumPy <2 so the optional upstream `boltz` CLI remains dependency-compatible.
 .venv/bin/pip install setuptools wheel "torch==${TORCH_PIN}" safetensors omegaconf "numpy<2"
-# Upstream Python `boltz` CLI: needed for `boltr predict --preprocess boltz|auto` and boltr-web. Opt out: BOLTR_INSTALL_BOLTZ=0
+# Upstream Python `boltz` CLI: needed for `boltr predict --preprocess boltz|auto`. Opt out: BOLTR_INSTALL_BOLTZ=0
 if [[ "${BOLTR_INSTALL_BOLTZ:-1}" != "0" ]]; then
   .venv/bin/pip install boltz
 fi

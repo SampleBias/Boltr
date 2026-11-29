@@ -65,7 +65,7 @@ fn main() {
     let (from_dl, other) = lib_dirs_from_torch_sys_outputs(&build_root);
     let use_pytorch_wheel = std::env::var("LIBTORCH_USE_PYTORCH").ok().as_deref() == Some("1");
     // When both pip and download-libtorch outputs exist after incremental builds, RUNPATH must
-    // match the link target or `boltr-web`'s LD_LIBRARY_PATH prepend causes symbol mismatches.
+    // match the link target or a worker LD_LIBRARY_PATH override causes symbol mismatches.
     let lib = if use_pytorch_wheel {
         other
             .into_iter()

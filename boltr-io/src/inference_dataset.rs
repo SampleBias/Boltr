@@ -15,9 +15,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::a3m::A3mMsa;
-use crate::boltz_const::MAX_MSA_SEQS;
+use crate::boltz_const::{known_method_type_id, method_type_id, MAX_MSA_SEQS};
 use crate::ccd::CcdMolProvider;
 use crate::feature_batch::FeatureBatch;
+use crate::featurizer::process_atom_features::prediction_atom_batch;
+use crate::featurizer::process_symmetry_features::symmetry_feature_batch;
+use crate::featurizer::process_token_features::process_token_features_with_method;
+use crate::featurizer::DummyTemplateTensors;
 use crate::featurizer::{
     inference_ensemble_features, inference_multi_conformer_features, load_dummy_templates_features,
     pad_template_tdim, process_atom_features, process_msa_features,
@@ -554,12 +558,21 @@ pub fn msa_features_from_inference_input_with_limit(
     input: &Boltz2InferenceInput,
     max_msa_seqs: usize,
 ) -> MsaFeatureTensors {
-    assert!(max_msa_seqs > 0, "max_msa_seqs must be positive");
     let aff = affinity_asym_id_from_record(&input.record);
     let (tokens, bonds) = tokenize_structure(&input.structure, aff);
+    msa_features_for_tokens(input, &tokens, &bonds, max_msa_seqs)
+}
+
+fn msa_features_for_tokens(
+    input: &Boltz2InferenceInput,
+    tokens: &[TokenData],
+    bonds: &[TokenBondV2],
+    max_msa_seqs: usize,
+) -> MsaFeatureTensors {
+    assert!(max_msa_seqs > 0, "max_msa_seqs must be positive");
     let mut rng = rand::rngs::StdRng::seed_from_u64(42);
     let mut out = process_msa_features(
-        &tokens,
+        tokens,
         &input.structure,
         &input.msas,
         &mut rng,
@@ -569,12 +582,12 @@ pub fn msa_features_from_inference_input_with_limit(
         false,
         false,
     );
-    if aff.is_some() {
+    if affinity_asym_id_from_record(&input.record).is_some() {
         let mut rng_crop = rand::rngs::StdRng::seed_from_u64(43);
         let cropped = AffinityCropper::default().crop(
             &AffinityTokenized {
-                tokens: tokens.clone(),
-                bonds: bonds.clone(),
+                tokens: tokens.to_vec(),
+                bonds: bonds.to_vec(),
             },
             max_msa_seqs,
             None,
@@ -640,10 +653,20 @@ pub fn template_features_from_tokenized(
 
 /// Validate requested template features before the diagnostic builder's dummy fallback.
 pub fn validate_inference_templates(input: &Boltz2InferenceInput) -> Result<()> {
-    let Some(infos) = input.record.templates.as_ref().filter(|v| !v.is_empty()) else {
+    if input.record.templates.as_ref().is_none_or(Vec::is_empty) {
         return Ok(());
-    };
+    }
     let tokenized = tokenize_boltz2_inference(input);
+    requested_template_features(input, &tokenized).map(|_| ())
+}
+
+fn requested_template_features(
+    input: &Boltz2InferenceInput,
+    tokenized: &Boltz2Tokenized,
+) -> Result<Option<DummyTemplateTensors>> {
+    let Some(infos) = input.record.templates.as_ref().filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
     let templates = input
         .templates
         .as_ref()
@@ -668,7 +691,7 @@ pub fn validate_inference_templates(input: &Boltz2InferenceInput) -> Result<()> 
     if !features.template_mask.iter().any(|&m| m > 0.0) {
         bail!("requested templates produced no active template features");
     }
-    Ok(())
+    Ok(Some(features))
 }
 
 /// All featurizer tensors merged into one [`FeatureBatch`] for a single example.
@@ -711,31 +734,127 @@ pub fn inference_feature_batch_with_msa_limit(
     max_msa_seqs: usize,
 ) -> FeatureBatch {
     let tokenized = tokenize_boltz2_inference(input);
-    let n = tokenized.tokens.len();
+    let templates =
+        template_features_from_tokenized(input, &tokenized, tokenized.tokens.len(), template_dim);
+    let mut batch = feature_batch_for_tokens(
+        input,
+        &tokenized,
+        ensemble_mode,
+        max_msa_seqs,
+        method_type_id("x-ray diffraction"),
+        true,
+    );
+    batch.merge(templates.into_feature_batch());
+    batch
+}
 
-    // Token features
-    let tok = process_token_features(&tokenized.tokens, &tokenized.bonds, None);
-    // MSA features
-    let msa = msa_features_from_inference_input_with_limit(input, max_msa_seqs);
-    // Atom features
-    let atoms = atom_features_from_inference_input_with_ensemble(input, ensemble_mode);
-    // Symmetry features (all_coords, all_resolved_mask, crop_to_all_atom_map)
-    let symm = symmetry_features_for_tokens(input, &tokenized.tokens);
+/// Model inputs and the exact token order needed to export the resulting coordinates and confidence.
+pub struct PredictionFeatures {
+    pub batch: FeatureBatch,
+    pub tokens: Vec<TokenData>,
+    pub method_id: i32,
+}
 
-    let mut batch = tok.to_feature_batch();
-    batch.merge(msa.to_feature_batch());
-    batch.merge(atoms.to_feature_batch());
-    batch.merge(symm.to_feature_batch());
+/// Prepare a single inference example, validating requested templates and omitting the training distogram.
+pub fn prediction_features(
+    input: &Boltz2InferenceInput,
+    template_dim: usize,
+    ensemble_mode: InferenceEnsembleMode,
+    max_msa_seqs: usize,
+    method_override: Option<&str>,
+) -> Result<PredictionFeatures> {
+    if max_msa_seqs == 0 {
+        bail!("max_msa_seqs must be positive");
+    }
+    let method_id = if let Some(method) = method_override {
+        known_method_type_id(method)
+            .with_context(|| format!("unrecognized Boltz method {method:?}"))?
+    } else {
+        input
+            .record
+            .structure
+            .method
+            .as_deref()
+            .and_then(known_method_type_id)
+            .unwrap_or_else(|| method_type_id("x-ray diffraction"))
+    };
+    let tokenized = tokenize_boltz2_inference(input);
+    let templates = match requested_template_features(input, &tokenized)? {
+        Some(templates) => {
+            let rows = templates.template_restype.shape()[0].max(template_dim);
+            pad_template_tdim(templates, rows)
+        }
+        None => load_dummy_templates_features(template_dim.max(1), tokenized.tokens.len()),
+    };
+    let mut batch = feature_batch_for_tokens(
+        input,
+        &tokenized,
+        ensemble_mode,
+        max_msa_seqs,
+        method_id,
+        false,
+    );
+    batch.merge(templates.into_feature_batch());
+    Ok(PredictionFeatures {
+        batch,
+        tokens: tokenized.tokens,
+        method_id,
+    })
+}
 
-    // Residue constraint features (optional, empty tensors when None)
-    let residue_constraint_features =
-        crate::featurizer::process_residue_constraint_features(input.residue_constraints.as_ref());
-    batch.merge(residue_constraint_features.into_feature_batch());
-
-    // Template features (real or dummy)
-    let tmpl = template_features_from_tokenized(input, &tokenized, n, template_dim);
-    batch.merge(tmpl.into_feature_batch());
-
+fn feature_batch_for_tokens(
+    input: &Boltz2InferenceInput,
+    tokenized: &Boltz2Tokenized,
+    ensemble_mode: InferenceEnsembleMode,
+    max_msa_seqs: usize,
+    method_id: i32,
+    include_distogram_target: bool,
+) -> FeatureBatch {
+    let mut batch = process_token_features_with_method(
+        &tokenized.tokens,
+        &tokenized.bonds,
+        None,
+        i64::from(method_id),
+    )
+    .into_feature_batch();
+    batch.merge(
+        msa_features_for_tokens(input, &tokenized.tokens, &tokenized.bonds, max_msa_seqs)
+            .into_feature_batch(),
+    );
+    let standard = StandardAminoAcidRefData::new();
+    let provider = InferenceAtomRefProvider {
+        standard: &standard,
+        extra_mols: input.extra_mols.as_ref(),
+    };
+    let config = AtomFeatureConfig {
+        compute_frames: true,
+        ..Default::default()
+    };
+    let ensemble = ensemble_features_for_inference_mode(ensemble_mode, &input.structure);
+    let atoms = if include_distogram_target {
+        process_atom_features(
+            &tokenized.tokens,
+            &input.structure,
+            &ensemble,
+            &provider,
+            &config,
+        )
+        .into_feature_batch()
+    } else {
+        prediction_atom_batch(
+            &tokenized.tokens,
+            &input.structure,
+            &ensemble,
+            &provider,
+            &config,
+        )
+    };
+    batch.merge(atoms);
+    batch.merge(symmetry_feature_batch(&input.structure, &tokenized.tokens));
+    batch.merge(
+        crate::featurizer::process_residue_constraint_features(input.residue_constraints.as_ref())
+            .into_feature_batch(),
+    );
     batch
 }
 

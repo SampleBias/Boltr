@@ -68,6 +68,7 @@ fn predict_step_random_smoke() {
     };
 
     let emb = InputEmbedderFeats {
+        token_conditioning: None,
         ref_pos: &ref_pos,
         ref_charge: &ref_charge,
         ref_element: &ref_element,

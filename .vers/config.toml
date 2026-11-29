@@ -1,0 +1,16 @@
+version = "0.1"
+timeout_seconds = 600
+
+[[runtime]]
+name = "workstation client version"
+argv = ["cargo", "run", "--locked", "--offline", "--quiet", "-p", "boltr-cli", "--", "--version"]
+expected_exit = 0
+stdout = "boltr 0.1.0\n"
+stderr = ""
+
+[[runtime]]
+name = "fetch without a worker profile"
+argv = ["env", "-u", "BOLTR_RUNPOD_HOST", "cargo", "run", "--locked", "--offline", "--quiet", "-p", "boltr-cli", "--", "fetch", "invalid", "--output", "unused"]
+expected_exit = 1
+stdout = ""
+stderr = "Error: set BOLTR_RUNPOD_HOST or source your Runpod connection profile to submit predictions\n"

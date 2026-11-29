@@ -1,0 +1,6 @@
+2026-11-29T01:34:30.079545Z  INFO boltr: boltr starting
+2026-11-29T01:34:32.752445Z  INFO boltr_io::download: verified cached asset path=/workspace/boltr-runs/ut113/fresh-cache/boltz2_conf.ckpt
+2026-11-29T01:34:34.739465Z  INFO boltr_io::download: verified cached asset path=/workspace/boltr-runs/ut113/fresh-cache/mols.tar
+2026-11-29T01:34:34.743815Z  INFO boltr: verified asset path=/workspace/boltr-runs/ut113/fresh-cache/boltz2_conf.ckpt sha256="090e82ac8c92f5e943fa1b39e7410a44027bea7243c0bbb3caa67a77fc1428e1"
+Wrote 5102 tensors to /workspace/boltr-runs/ut113/fresh-cache/boltz2_conf.safetensors
+2026-11-29T01:34:55.844237Z  INFO boltr: verified asset path=/workspace/boltr-runs/ut113/fresh-cache/mols.tar sha256="39e076d96dbec6b4e86982bbda16f3a53a2a60c9bdc17828d88f6f9a0c7d1fd7"

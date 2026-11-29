@@ -17,6 +17,34 @@ pub fn compute_random_augmentation(
     (r, random_tr)
 }
 
+/// Apply one rigid transform per reference space before atom window padding.
+pub fn augment_reference_conformers(
+    positions: &Tensor,
+    uid: &Tensor,
+    resolved: &Tensor,
+    atom_mask: &Tensor,
+    rotations: &Tensor,
+    translations: &Tensor,
+) -> Tensor {
+    let groups = rotations.size()[0];
+    let options = (positions.kind(), positions.device());
+    let weights = (resolved * atom_mask).unsqueeze(1);
+    let counts = Tensor::zeros([groups, 1], options).index_add(0, uid, &weights);
+    let sums = Tensor::zeros([groups, 3], options).index_add(0, uid, &(positions * &weights));
+    let centers = (sums / counts.clamp_min(1.0)).index_select(0, uid);
+    let centered = (positions - centers).unsqueeze(1);
+    let augmented = centered.bmm(&rotations.index_select(0, uid)).squeeze_dim(1)
+        + translations.squeeze_dim(1).index_select(0, uid);
+    // The pinned featurizer uses range(max(uid)), then pads. Preserve both the
+    // final space and padding even though padded UID values are also zero.
+    let active = uid
+        .lt(groups - 1)
+        .logical_and(&atom_mask.ne(0.0))
+        .unsqueeze(1)
+        .logical_and(&counts.index_select(0, uid).gt(0.0));
+    augmented.where_self(&active, positions)
+}
+
 fn random_quaternions(n: i64, device: Device, kind: Kind) -> Tensor {
     let o = Tensor::randn(&[n, 4], (kind, device));
     let s = o.multiply(&o).sum_dim_intlist(&[1i64][..], false, kind);
@@ -90,50 +118,18 @@ pub fn weighted_rigid_align(
     );
 
     let original_dtype = cov_matrix.kind();
-    // Small 3x3 SVDs are cheap on CPU and avoid CUDA driver incompatibilities in libtorch wheels.
-    let cov_32 = cov_matrix.to_kind(Kind::Float).to_device(Device::Cpu);
+    let cov_32 = cov_matrix.to_kind(Kind::Float);
+    let (u, vh) = if device.is_cuda() {
+        let (u, _, vh) = Tensor::linalg_svd(&cov_32, true, "gesvd");
+        (u, vh)
+    } else {
+        let (u, _, v) = cov_32.svd(true, true);
+        (u, v.transpose(-2, -1))
+    };
 
-    let (u, _s, v) = cov_32.svd(true, true);
-    let u = u.to_device(device);
-    let vh = v.transpose(-2, -1).to_device(device);
-
-    let rot_matrix = u.matmul(&vh).to_kind(Kind::Float);
-
-    let dim = 3i64;
-    let sz = u.size();
-    let batch_rank = sz.len().saturating_sub(2);
-    let mut batch_prefix: Vec<i64> = Vec::new();
-    for i in 0..batch_rank {
-        batch_prefix.push(sz[i]);
-    }
-
-    let mut f = Tensor::eye(dim, (Kind::Float, device));
-    for _ in 0..batch_prefix.len() {
-        f = f.unsqueeze(0);
-    }
-    if !batch_prefix.is_empty() {
-        let mut expand_dims = batch_prefix.clone();
-        expand_dims.push(dim);
-        expand_dims.push(dim);
-        f = f.expand(&expand_dims, true);
-    }
-
-    let det = rot_matrix.det();
-    // F = I with F[..., -1, -1] = det(rot_matrix).
-    let corner_one = Tensor::from_slice(&[0_f32, 0., 0., 0., 0., 0., 0., 0., 1.])
-        .view([dim, dim])
-        .to_device(device);
-    let mut corner = corner_one;
-    for _ in 0..batch_prefix.len() {
-        corner = corner.unsqueeze(0);
-    }
-    if !batch_prefix.is_empty() {
-        let mut expand_dims = batch_prefix.clone();
-        expand_dims.push(dim);
-        expand_dims.push(dim);
-        corner = corner.expand(&expand_dims, true);
-    }
-    let f = &f + (&det.unsqueeze(-1).unsqueeze(-1) - 1.0) * &corner;
+    let det = u.matmul(&vh).det();
+    let ones = Tensor::ones_like(&det);
+    let f = Tensor::stack(&[&ones, &ones, &det], -1).diag_embed(0, -2, -1);
 
     let rot_matrix = u.matmul(&f).matmul(&vh).to_kind(original_dtype);
 

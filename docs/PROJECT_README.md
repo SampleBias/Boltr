@@ -10,7 +10,7 @@ Complete implementation of `boltr-cli` — the user-facing command-line interfac
  ## Architecture
  - **`boltr predict`**: Full prediction pipeline (YAML → featurize → model → output)
  - **`boltr download`**: Model weight and asset downloads
- - **`boltr eval`**: Fixed CPU structure accuracy and performance panel ([usage and metric](ACCURACY_PANEL.md))
+ - **`boltr eval`**: Fixed Runpod CUDA structure accuracy and performance panel ([usage and metric](ACCURACY_PANEL.md))
  - **`boltr msa-to-npz`**: MSA file conversion
  - **`boltr tokens-to-npz`**: Structure tokenization
 

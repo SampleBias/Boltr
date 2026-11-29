@@ -1,0 +1,195 @@
+{
+  "crop_to_all_atom_map_len": 1031,
+  "mapped_atom_count": 1031,
+  "n_atoms_struct": 1031,
+  "n_featurized": 1031,
+  "raw_sample_atom_coords_shape": [
+    1,
+    1056,
+    3
+  ],
+  "record_id": "9smt",
+  "samples": [
+    {
+      "applied_atom_count": 1031,
+      "confidence_available": true,
+      "coord_stats": {
+        "atom_count": 1056,
+        "finite_scalar_count": 3168,
+        "max_xyz": [
+          22.323131561279297,
+          34.372840881347656,
+          19.421905517578125
+        ],
+        "min_xyz": [
+          -25.35169219970703,
+          -23.108022689819336,
+          -18.255475997924805
+        ],
+        "near_zero_atom_count": 0,
+        "non_finite_scalar_count": 0
+      },
+      "fail_reasons": [
+        "backbone bond distance out of tolerance",
+        "omega torsion out of tolerance",
+        "peptide C-N distance out of tolerance",
+        "hard steric overlap detected"
+      ],
+      "first_failed_geometry": {
+        "backbone_bond_distances": [
+          {
+            "bond": "N-CA",
+            "chain": "A",
+            "distance_angstrom": 1.7221051454544067,
+            "passed": false,
+            "residue_index": 22,
+            "residue_name": "GLN"
+          },
+          {
+            "bond": "CA-C",
+            "chain": "A",
+            "distance_angstrom": 2.21734356880188,
+            "passed": false,
+            "residue_index": 22,
+            "residue_name": "GLN"
+          },
+          {
+            "bond": "C-O",
+            "chain": "A",
+            "distance_angstrom": 1.8623591661453247,
+            "passed": false,
+            "residue_index": 22,
+            "residue_name": "GLN"
+          },
+          {
+            "bond": "CA-C",
+            "chain": "A",
+            "distance_angstrom": 1.8032848834991455,
+            "passed": false,
+            "residue_index": 30,
+            "residue_name": "ALA"
+          },
+          {
+            "bond": "C-O",
+            "chain": "A",
+            "distance_angstrom": 1.6173243522644043,
+            "passed": false,
+            "residue_index": 30,
+            "residue_name": "ALA"
+          },
+          {
+            "bond": "N-CA",
+            "chain": "A",
+            "distance_angstrom": 1.7587203979492188,
+            "passed": false,
+            "residue_index": 31,
+            "residue_name": "GLY"
+          },
+          {
+            "bond": "C-O",
+            "chain": "A",
+            "distance_angstrom": 1.4784544706344604,
+            "passed": false,
+            "residue_index": 106,
+            "residue_name": "LEU"
+          },
+          {
+            "bond": "N-CA",
+            "chain": "A",
+            "distance_angstrom": 1.8082489967346191,
+            "passed": false,
+            "residue_index": 107,
+            "residue_name": "GLU"
+          }
+        ],
+        "ca_ca_distances": [],
+        "omega_torsions": [
+          {
+            "chain": "A",
+            "from_residue_index": 1,
+            "omega_degrees": -56.19824981689453,
+            "passed": false,
+            "to_residue_index": 2
+          },
+          {
+            "chain": "A",
+            "from_residue_index": 6,
+            "omega_degrees": 85.3200912475586,
+            "passed": false,
+            "to_residue_index": 7
+          },
+          {
+            "chain": "A",
+            "from_residue_index": 14,
+            "omega_degrees": 82.90674591064453,
+            "passed": false,
+            "to_residue_index": 15
+          },
+          {
+            "chain": "A",
+            "from_residue_index": 15,
+            "omega_degrees": -84.08879852294922,
+            "passed": false,
+            "to_residue_index": 16
+          },
+          {
+            "chain": "A",
+            "from_residue_index": 17,
+            "omega_degrees": 0.9495382308959961,
+            "passed": false,
+            "to_residue_index": 18
+          },
+          {
+            "chain": "A",
+            "from_residue_index": 18,
+            "omega_degrees": 4.68314266204834,
+            "passed": false,
+            "to_residue_index": 19
+          },
+          {
+            "chain": "A",
+            "from_residue_index": 31,
+            "omega_degrees": -83.28399658203125,
+            "passed": false,
+            "to_residue_index": 32
+          },
+          {
+            "chain": "A",
+            "from_residue_index": 32,
+            "omega_degrees": -88.82472229003906,
+            "passed": false,
+            "to_residue_index": 33
+          }
+        ],
+        "peptide_bond_distances": [
+          {
+            "chain": "A",
+            "distance_angstrom": 1.552358865737915,
+            "from_residue_index": 30,
+            "passed": false,
+            "to_residue_index": 31
+          },
+          {
+            "chain": "A",
+            "distance_angstrom": 1.5786926746368408,
+            "from_residue_index": 106,
+            "passed": false,
+            "to_residue_index": 107
+          }
+        ]
+      },
+      "qc_passed_after_relax": false,
+      "qc_passed_before_relax": false,
+      "ranking_metric": "confidence_score",
+      "ranking_score": 0.5678848028182983,
+      "raw_pdb": "diagnostics/raw/sample_0.pdb",
+      "raw_plddt_error": null,
+      "raw_qc_json": "diagnostics/raw/sample_0.qc.json",
+      "relaxation_attempted": true,
+      "relaxation_max_displacement_angstrom": 13.787897109985352,
+      "sample": 0,
+      "steric_clashes": 5
+    }
+  ],
+  "selected_sample_after_qc": null
+}

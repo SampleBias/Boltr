@@ -42,7 +42,7 @@ impl FourierEmbedding {
     /// `times: [B]` → `[B, dim]`.
     pub fn forward(&self, times: &Tensor) -> Tensor {
         let t = times.unsqueeze(-1); // [B, 1]
-        let rand_proj = t.matmul(&self.proj_weight.tr()) + &self.proj_bias;
+        let rand_proj = t.linear(&self.proj_weight, Some(&self.proj_bias));
         (rand_proj * (2.0 * PI)).cos()
     }
 }

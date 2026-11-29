@@ -49,6 +49,8 @@ results/
 *.yaml
 !examples/*.yaml
 !boltr-io/tests/fixtures/**/*.yaml
+!docs/evidence/a40/**/*.yaml
+!docs/evidence/a40/**/*.pdb
 
 # Logs
 logs/

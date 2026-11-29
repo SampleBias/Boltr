@@ -20,6 +20,7 @@ anyhow.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 serde_yaml.workspace = true
 ndarray.workspace = true
 boltr-io = { path = "../boltr-io" }
@@ -27,6 +28,9 @@ boltr-backend-tch = { path = "../boltr-backend-tch", optional = true }
 tch = { version = "0.16", optional = true, features = ["download-libtorch"] }
 dirs.workspace = true
 which = "6"
+tar.workspace = true
+rand.workspace = true
+tempfile = "3"
 
 [features]
 # Enable `tch` for LibTorch-backed inference. By default `torch-sys` downloads a matching CPU
@@ -34,6 +38,3 @@ which = "6"
 # `scripts/cargo-tch` / `LIBTORCH_USE_PYTORCH=1` or set `LIBTORCH` — see README.
 default = []
 tch = ["boltr-backend-tch/tch-backend", "dep:tch"]
-
-[dev-dependencies]
-tempfile = "3"

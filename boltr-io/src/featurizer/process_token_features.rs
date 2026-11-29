@@ -53,38 +53,31 @@ impl TokenFeatureTensors {
     /// Pack into [`FeatureBatch`] with keys matching Python `process_token_features` return dict.
     #[must_use]
     pub fn to_feature_batch(&self) -> FeatureBatch {
+        self.clone().into_feature_batch()
+    }
+
+    #[must_use]
+    pub fn into_feature_batch(self) -> FeatureBatch {
         let mut b = FeatureBatch::new();
-        b.insert_i64("token_index", self.token_index.clone().into_dyn());
-        b.insert_i64("residue_index", self.residue_index.clone().into_dyn());
-        b.insert_i64("asym_id", self.asym_id.clone().into_dyn());
-        b.insert_i64("entity_id", self.entity_id.clone().into_dyn());
-        b.insert_i64("sym_id", self.sym_id.clone().into_dyn());
-        b.insert_i64("mol_type", self.mol_type.clone().into_dyn());
-        b.insert_f32("res_type", self.res_type.clone().into_dyn());
-        b.insert_f32("disto_center", self.disto_center.clone().into_dyn());
-        b.insert_f32("token_bonds", self.token_bonds.clone().into_dyn());
-        b.insert_i64("type_bonds", self.type_bonds.clone().into_dyn());
-        b.insert_f32("token_pad_mask", self.token_pad_mask.clone().into_dyn());
-        b.insert_f32(
-            "token_resolved_mask",
-            self.token_resolved_mask.clone().into_dyn(),
-        );
-        b.insert_f32("token_disto_mask", self.token_disto_mask.clone().into_dyn());
-        b.insert_f32(
-            "contact_conditioning",
-            self.contact_conditioning.clone().into_dyn(),
-        );
-        b.insert_f32(
-            "contact_threshold",
-            self.contact_threshold.clone().into_dyn(),
-        );
-        b.insert_i64("method_feature", self.method_feature.clone().into_dyn());
-        b.insert_i64("modified", self.modified.clone().into_dyn());
-        b.insert_f32("cyclic_period", self.cyclic_period.clone().into_dyn());
-        b.insert_f32(
-            "affinity_token_mask",
-            self.affinity_token_mask.clone().into_dyn(),
-        );
+        b.insert_i64("token_index", self.token_index.into_dyn());
+        b.insert_i64("residue_index", self.residue_index.into_dyn());
+        b.insert_i64("asym_id", self.asym_id.into_dyn());
+        b.insert_i64("entity_id", self.entity_id.into_dyn());
+        b.insert_i64("sym_id", self.sym_id.into_dyn());
+        b.insert_i64("mol_type", self.mol_type.into_dyn());
+        b.insert_f32("res_type", self.res_type.into_dyn());
+        b.insert_f32("disto_center", self.disto_center.into_dyn());
+        b.insert_f32("token_bonds", self.token_bonds.into_dyn());
+        b.insert_i64("type_bonds", self.type_bonds.into_dyn());
+        b.insert_f32("token_pad_mask", self.token_pad_mask.into_dyn());
+        b.insert_f32("token_resolved_mask", self.token_resolved_mask.into_dyn());
+        b.insert_f32("token_disto_mask", self.token_disto_mask.into_dyn());
+        b.insert_f32("contact_conditioning", self.contact_conditioning.into_dyn());
+        b.insert_f32("contact_threshold", self.contact_threshold.into_dyn());
+        b.insert_i64("method_feature", self.method_feature.into_dyn());
+        b.insert_i64("modified", self.modified.into_dyn());
+        b.insert_f32("cyclic_period", self.cyclic_period.into_dyn());
+        b.insert_f32("affinity_token_mask", self.affinity_token_mask.into_dyn());
         b
     }
 }
@@ -110,6 +103,20 @@ pub fn process_token_features(
     tokens: &[TokenData],
     bonds: &[TokenBondV2],
     max_tokens: Option<usize>,
+) -> TokenFeatureTensors {
+    process_token_features_with_method(
+        tokens,
+        bonds,
+        max_tokens,
+        i64::from(method_type_id("x-ray diffraction")),
+    )
+}
+
+pub(crate) fn process_token_features_with_method(
+    tokens: &[TokenData],
+    bonds: &[TokenBondV2],
+    max_tokens: Option<usize>,
+    method_id: i64,
 ) -> TokenFeatureTensors {
     let n = tokens.len();
     let m = max_tokens.map_or(n, |cap| cap.max(n));
@@ -183,8 +190,8 @@ pub fn process_token_features(
         0.0,
     );
 
-    let method_id = i64::from(method_type_id("x-ray diffraction"));
-    let method_feature: Vec<i64> = vec![method_id; m];
+    let mut method_feature = vec![0; m];
+    method_feature[..n].fill(method_id);
 
     let modified: Vec<i64> = pad_1d(
         &tokens

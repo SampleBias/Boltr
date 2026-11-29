@@ -1,11 +1,13 @@
 //! Numerical regression against the padded Python Pairformer fixture.
 
+#[path = "support/device.rs"]
+mod test_device;
+
 use std::path::Path;
 
 use boltr_backend_tch::checkpoint::load_tensor_from_safetensors;
 use boltr_backend_tch::PairformerLayer;
 use tch::nn::VarStore;
-use tch::Device;
 
 fn fixture_path() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -22,7 +24,7 @@ fn pairformer_layer_allclose_python_golden() {
         path.display()
     );
 
-    let device = Device::Cpu;
+    let device = test_device::golden_device();
     let token_s = 32_i64;
     let token_z = 24_i64;
     let num_heads = 4_i64;
@@ -59,6 +61,9 @@ fn pairformer_layer_allclose_python_golden() {
 
     let (s_rust, z_rust) = layer.forward(&s, &z, &mask, &pair_mask, None, false, false);
 
+    assert!(vs.variables().values().all(|p| p.device() == device));
+    assert_eq!((&s).device(), device);
+    assert_eq!(s_rust.device(), device);
     let rtol = 1e-4_f64;
     let atol = 1e-5_f64;
     assert!(mask.eq(0).any().int64_value(&[]) != 0);

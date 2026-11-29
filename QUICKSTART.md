@@ -2,59 +2,53 @@
 
 For a **full** project overview, checklist, and documentation index, read **[`README.md`](README.md)**. For **implementation status**, use **[`TODO.md`](TODO.md)** (master backlog).
 
-## Clone and build (CLI + I/O only)
+## Submit from the workstation
 
-```bash
-git clone https://github.com/SampleBias/Boltr.git
-cd Boltr
-cargo build --release -p boltr-cli
-./target/release/boltr --help
+Build the Rust terminal client and load your Runpod SSH connection profile in the same shell. The workstation needs OpenSSH. The worker needs GNU tar and coreutils, a CUDA-enabled BoltR binary, and its model and chemistry cache.
+
+```sh
+cargo build --release --locked -p boltr-cli
+export BOLTR_RUNPOD_HOST=your-pod-host
+export BOLTR_RUNPOD_PORT=22
+export BOLTR_RUNPOD_USER=root
+export BOLTR_RUNPOD_KEY="$HOME/.ssh/your_runpod_key"
+export BOLTR_RUNPOD_WORKDIR=/workspace/boltr
+export BOLTR_RUNPOD_BOLTR=/workspace/boltr/bin/boltr
+export BOLTR_RUNPOD_CACHE=/workspace/boltr/cache
+./target/release/boltr doctor --remote --json
+./target/release/boltr predict input.yaml --output ./result --device cuda
 ```
 
-No LibTorch required for this path.
+Use the host and mapped SSH port shown by Runpod. An existing profile can provide these variables. `BOLTR_RUNPOD_BOLTR` may point to an executable wrapper that loads the worker's CUDA and chemistry environment. On the pod, follow [worker setup](scripts/bootstrap_worker.sh).
 
-## Build with LibTorch (`tch` backend)
+The client accepts a YAML, Boltz FASTA, or directory of inputs. A directory produces one subdirectory per input stem. The client stages the MSAs, templates, explicit chemistry sidecars, and verified preprocess bundle that belong to each input. Supply checkpoint and cache overrides as worker paths. Worker scripts can run `boltr predict input.yaml --device cuda` directly with `RUNPOD_POD_ID` set. Use `BOLTR_RUNPOD_WORKER=1` on the pod for SSH sessions that omit the platform environment.
 
-`boltr-backend-tch` uses `torch-sys`. Prefer the repo dev venv:
+Each submission prints its job ID, streams the worker log and downloads the results into a new or empty directory. After an interrupted connection, wait for the worker to finish and use the printed job ID to retrieve its output.
 
-```bash
-bash scripts/bootstrap_dev_venv.sh
-bash scripts/cargo-tch build --release -p boltr-cli --features tch
-# or: bash scripts/build-boltr-cli-release.sh
+```sh
+./target/release/boltr fetch JOB_ID --output ./recovered-result
 ```
 
-Or set `LIBTORCH` / `LIBTORCH_USE_PYTORCH=1` and build as above. Details: **[`DEVELOPMENT.md`](DEVELOPMENT.md)**.
+A failed prediction returns the worker's exit status and downloads its diagnostics, including `worker.log` and any QC files. Set `BOLTR_RUNPOD_PREFLIGHT_TIMEOUT_SECS`, `BOLTR_RUNPOD_UPLOAD_TIMEOUT_SECS`, `BOLTR_RUNPOD_PREDICT_TIMEOUT_SECS`, or `BOLTR_RUNPOD_DOWNLOAD_TIMEOUT_SECS` to adjust the default limits of 45, 300, 21600 and 300 seconds. `BOLTR_RUNPOD_TRANSFER_RETRIES` defaults to one retry per upload or download.
 
-If **`Cannot find a libtorch install`** appears (often with `build failed, waiting for other jobs to finish...`), you used plain **`cargo`** without the venv / `LIBTORCH` — use **`scripts/cargo-tch`** or Path A in **[`README.md`](README.md)**.
+For QC studies, set `BOLTR_EVAL_RAW_SAMPLES=1` when submitting. Each ranked sample gets its original PDB and QC report in the record's `diagnostics/raw/` directory. The record's `*_native_predict_debug.json` links those files to the sample index, confidence rank, pre- and post-relaxation QC, and maximum atom displacement in ångströms. The raw coordinates are evidence for scoring and are retained even when QC rejects every sample.
 
-## Web UI + full native cache (one script)
+## Build the worker on Runpod
 
-[`scripts/bootstrap_webui_env.sh`](scripts/bootstrap_webui_env.sh) sets up the dev venv (**including `pip install boltz`** for upstream preprocess unless `BOLTR_INSTALL_BOLTZ=0`), builds **`boltr`** and **`boltr-web`** with `--features tch`, runs **`boltr download --version boltz2`**, exports **`boltz2_conf.ckpt` → `boltz2_conf.safetensors`** (and affinity), and prints **`boltr doctor --json`**.
-
-```bash
-bash scripts/bootstrap_webui_env.sh
+```sh
+bash scripts/bootstrap_worker.sh
 ```
 
-Run the Web UI (recommended: [**`scripts/run_boltr_web.sh`**](scripts/run_boltr_web.sh) sets **`BOLTR`**, **`BOLTR_REPO`**, and **`BOLTR_BOLTZ_COMMAND`**, and runs **`with_dev_venv`** so LibTorch resolves):
+The browser demo and its HTTP API were retired. Worker and CUDA status are available through `boltr doctor --remote --json`. The terminal validates input during submission, prints the job ID, streams progress and retrieves the completed output. Use `boltr fetch` for a later download. [Archived browser demo](https://github.com/SampleBias/Boltr/blob/ec8e5361c08da51908965df79b1b1aeb6c55a31c/boltr-web/README.md)
 
-```bash
-bash scripts/run_boltr_web.sh
-```
-
-Check LibTorch / `tch` linkage anytime:
-
-```bash
-bash scripts/with_dev_venv.sh ./target/release/boltr doctor
-./target/release/boltr doctor --json
-```
-
-Prediction structure files are QC-gated before final export. Successful protein predictions include both `.cif` and `.pdb` plus `{record_id}_model_0.qc.json` / `.qc.txt`; failed geometry is written as `{record_id}_model_0.failed.*` and is not promoted to final output.
+Successful protein predictions include both mmCIF and PDB coordinates, confidence and QC reports. On rejection, the worker returns a failure status and retains diagnostics.
 
 ## Smoke tests
 
 ```bash
-cargo test -p boltr-io
-bash scripts/cargo-tch test -p boltr-backend-tch --features tch-backend --lib
+cargo test --locked -p boltr-io -p boltr-cli
+# On the CUDA worker
+BOLTR_TEST_DEVICE=cuda bash scripts/cargo-tch test --locked -p boltr-backend-tch --features tch-backend --lib
 ```
 
 ## Repository layout (accurate)
@@ -62,7 +56,6 @@ bash scripts/cargo-tch test -p boltr-backend-tch --features tch-backend --lib
 ```
 Boltr/
 ├── boltr-cli/           # boltr binary: download, predict, doctor, msa-to-npz, tokens-to-npz
-├── boltr-web/           # Local prerequisites + YAML validation UI
 ├── boltr-io/            # YAML, featurizer, collate, writers (no LibTorch)
 ├── boltr-backend-tch/   # Boltz2Model, tch (optional feature)
 ├── boltz-reference/     # Vendored Boltz *model* Python (trimmed; see README there)
@@ -77,19 +70,6 @@ Boltr/
 
 - **Boltz upstream:** https://github.com/jwohlwend/boltz  
 - **Vendored in Boltr:** `boltz-reference/src/boltz/model/` — **Boltz2** model sources for parity; **not** a full `boltz` install (no `boltz.data` package in this tree). See [`docs/PYTHON_REMOVAL.md`](docs/PYTHON_REMOVAL.md).
-
-## Common commands
-
-```bash
-boltr download --version boltz2
-# After download, Boltr tries (warn-only) to run export_checkpoint_to_safetensors when a repo
-# checkout + Python with torch/safetensors is found; otherwise export manually (DEVELOPMENT.md).
-# Full model path (needs LibTorch — see build section above):
-# bash scripts/cargo-tch build --release -p boltr-cli --features tch
-boltr predict input.yaml --output ./out --device cpu
-```
-
-With **`--features tch`**, `predict` writes **PDB/mmCIF** when Boltz-style **`manifest.json`** and preprocess **`.npz`** sit next to the input YAML ([`TODO.md` §5.10](TODO.md)); otherwise see run summary / placeholder outputs.
 
 ## Resources
 

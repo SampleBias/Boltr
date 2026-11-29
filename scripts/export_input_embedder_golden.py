@@ -95,7 +95,7 @@ def main() -> int:
 
     sd = m.state_dict()
     tensors: dict[str, torch.Tensor] = {
-        f"input_embedder.{k}": v.detach().float() for k, v in sd.items()
+        f"input_embedder.{k}": v.detach().float().clone() for k, v in sd.items()
     }
     tensors["golden.s_inputs"] = s_inputs.float()
     for name, t in feats.items():

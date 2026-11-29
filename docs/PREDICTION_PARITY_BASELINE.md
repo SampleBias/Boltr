@@ -25,8 +25,7 @@ The other three fixtures are **not** native-eligible (ligand, templates, or cons
 - CLI defaults match Boltz predict: recycling `3`, sampling steps `200`, diffusion samples `1`.
 - `--quality-preset` adds diffusion samples `2`, serial sampling, and high-fidelity Boltz preprocess.
 - Templates: YAML `templates:` is accepted; `TemplateV2Module` is built when the checkpoint has `use_templates`. Dummy all-zero templates contribute zero pair bias.
-- Potentials: `--use-potentials` is accepted. Residue-constraint keys and FK resampling are wired; several potential **gradients** are still stubs (chiral/stereo/planar/VDW/template).
-- Affinity: single-output Rust path; paired/ensemble affinity fields are an open parity decision.
+- Affinity, steering and full PDE requests return capability errors. The fixture matrix records the requested artifacts for future qualification.
 - Confidence ranking runs when `diffusion_samples > 1` (or PAE/PDE / `BOLTR_ENABLE_NATIVE_CONFIDENCE=1`).
 - RunPod uses the same CLI; it should not change numerics except through device, timeout, or transfer failures.
 
@@ -43,19 +42,17 @@ For each fixture, store the upstream and Boltr command lines plus:
 
 ## Opt-In Gate
 
-Always-on CI only checks that fixtures parse and this document names them.
+The default checks verify fixture presence, schema and documentation. Run the opt-in smoke from a workstation with a Runpod connection profile. It submits the small protein fixture to the GPU with 0 recycles and 5 steps, checks the native CUDA receipt and structure, and exercises the affinity and steering capability errors.
 
-Full comparison is GPU- and checkpoint-dependent:
-
-```bash
-# Fixture parse + CLI summary smoke (requires `boltz` on PATH)
-BOLTR_RUN_PREDICT_PARITY=1 scripts/cargo-tch test -p boltr-cli --features tch --test predict_parity
-
-# Same gate, plus boltr-io schema checks (no GPU)
-cargo test -p boltr-io --test parity_fixtures
-
-# Full Boltz preprocess + Boltr predict (GPU, checkpoints, slow)
-scripts/run_predict_parity.sh
+```sh
+cargo test --locked -p boltr-io --test parity_fixtures
+BOLTR_RUN_PREDICT_PARITY=1 cargo test --locked -p boltr-cli --test predict_parity
 ```
 
-Hold recycling `3` / sampling `200` unless you are debugging. The cargo opt-in native smoke for `protein_minimal` uses `0` / `5` only so it can finish on CPU.
+The full matrix uses 3 recycles and 200 sampling steps. Set `BOLTR` to the workstation client and `BOLTR_PARITY_EXTRA_MOLS_DIR` to the worker chemistry directory if needed. Choose a fresh output directory. The script preserves the downloaded files and capability logs.
+
+```sh
+BOLTR=./target/release/boltr scripts/run_predict_parity.sh results/fixture-matrix
+```
+
+These are capability and artifact checks. Accuracy comparisons require the paired evaluator and reference structures.

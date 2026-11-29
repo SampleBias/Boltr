@@ -1,4 +1,4 @@
-//! `boltr doctor` — LibTorch / tch runtime probe for CI and boltr-web status.
+//! `boltr doctor` — LibTorch / tch runtime probe for worker and CI diagnostics.
 
 use anyhow::Result;
 use serde::Serialize;

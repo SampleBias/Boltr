@@ -41,118 +41,67 @@ fn quality_preset_requires_upstream_features_and_reuses_them_without_a_reference
     .unwrap();
     boltr_io::write_native_preprocess_bundle(&input, dir, None, None, None).unwrap();
 
-    let run = |name: &str| {
-        Command::new(boltr_bin())
+    let ready = || {
+        boltr_io::preprocess_bundle_ready_for_source(
+            &input,
+            false,
+            None,
+            Some(boltr_io::BundleSource::Upstream),
+        )
+        .unwrap()
+    };
+    assert!(!ready());
+    boltr_io::write_upstream_bundle_identity(&input, dir, "case", None).unwrap();
+    assert!(ready());
+}
+
+#[test]
+fn workstation_requires_configured_worker_before_creating_outputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    let result = Command::new(boltr_bin())
+        .env_remove("BOLTR_RUNPOD_HOST")
+        .env_remove("BOLTR_RUNPOD_WORKER")
+        .env_remove("RUNPOD_POD_ID")
+        .env_remove("BOLTR_DEVICE")
+        .arg("predict")
+        .arg(minimal_yaml_path())
+        .arg("--output")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("BOLTR_RUNPOD_HOST"));
+    assert!(!out.exists());
+}
+
+#[test]
+fn yaml_and_cli_affinity_requests_share_the_capability_error() {
+    let d = tempfile::tempdir().unwrap();
+    let input = d.path().join("case.yaml");
+    for cli in [true, false] {
+        let mut text = fs::read_to_string(minimal_yaml_path()).unwrap();
+        if !cli {
+            text.push_str("\nproperties:\n  - affinity: {binder: L}\n");
+        }
+        fs::write(&input, text).unwrap();
+        let mut command = Command::new(boltr_bin());
+        command
+            .env("BOLTR_RUNPOD_HOST", "unused.invalid")
+            .env_remove("BOLTR_RUNPOD_WORKER")
+            .env_remove("RUNPOD_POD_ID")
             .env_remove("BOLTR_DEVICE")
-            .env_remove("BOLTR_BOLTZ_PYTHON")
             .arg("predict")
             .arg(&input)
-            .args(["--quality-preset", "--device", "cpu", "--bolt-command"])
-            .arg(dir.join("unavailable-boltz"))
-            .arg("--checkpoint")
-            .arg(dir.join("missing.safetensors"))
             .arg("--output")
-            .arg(dir.join(name))
-            .output()
-            .unwrap()
-    };
-    let native = run("native-receipt");
-    assert!(!native.status.success());
-    assert!(!dir.join("native-receipt/boltr_run_summary.json").exists());
-
-    // The same small fixture can stand in for a verified upstream bundle. Only
-    // its producer changes. No upstream predictor or checkpoint is installed.
-    boltr_io::write_upstream_bundle_identity(&input, dir, "case", None).unwrap();
-    let upstream = run("upstream-receipt");
-    assert!(
-        dir.join("upstream-receipt/boltr_run_summary.json").exists(),
-        "verified upstream features should get past preprocessing: {}",
-        String::from_utf8_lossy(&upstream.stderr)
-    );
-}
-
-#[test]
-fn predict_summary_json_no_tch() {
-    let dir = tempfile::tempdir_in(common::test_temp_root()).unwrap();
-    let out = dir.path().join("output");
-    let input = dir.path().join("input.yaml");
-    fs::copy(minimal_yaml_path(), &input).unwrap();
-
-    let status = Command::new(boltr_bin())
-        .env_remove("BOLTR_DEVICE")
-        .args([
-            "predict",
-            input.to_str().unwrap(),
-            "--output",
-            out.to_str().unwrap(),
-            "--preprocess",
-            "off",
-            "--cache-dir",
-            dir.path().join("empty-cache").to_str().unwrap(),
-        ])
-        .status()
-        .unwrap();
-    assert!(
-        !status.success(),
-        "a build without inference assets must not claim a prediction"
-    );
-
-    // Check boltr_run_summary.json was written
-    let summary_path = out.join("boltr_run_summary.json");
-    assert!(summary_path.is_file(), "missing {}", summary_path.display());
-
-    let text = fs::read_to_string(&summary_path).unwrap();
-    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(v["use_msa_server"], false);
-    let dev = v["device"].as_str().expect("device string");
-    assert!(
-        dev == "cpu" || dev == "cuda" || dev.starts_with("cuda:"),
-        "unexpected resolved device: {dev}"
-    );
-    assert_eq!(v["device_requested"], "auto");
-    assert_eq!(v["affinity"], false);
-}
-
-#[test]
-fn predict_with_affinity_flag() {
-    let dir = tempfile::tempdir_in(common::test_temp_root()).unwrap();
-    let out = dir.path().join("out_aff");
-    let input = dir.path().join("input.yaml");
-    fs::copy(minimal_yaml_path(), &input).unwrap();
-
-    let status = Command::new(boltr_bin())
-        .args([
-            "predict",
-            input.to_str().unwrap(),
-            "--output",
-            out.to_str().unwrap(),
-            "--preprocess",
-            "off",
-            "--cache-dir",
-            dir.path().join("empty-cache").to_str().unwrap(),
-            "--affinity",
-        ])
-        .status()
-        .unwrap();
-    assert!(
-        !status.success(),
-        "unsupported affinity must not claim success"
-    );
-
-    let summary_path = out.join("boltr_run_summary.json");
-    #[cfg(feature = "tch")]
-    {
-        assert!(
-            !summary_path.exists(),
-            "unsupported affinity is rejected before preprocessing"
-        );
-    }
-    #[cfg(not(feature = "tch"))]
-    {
-        assert!(summary_path.is_file());
-        let text = fs::read_to_string(&summary_path).unwrap();
-        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(v["affinity"], true);
+            .arg(d.path().join("out"));
+        if cli {
+            command.arg("--affinity");
+        }
+        let result = command.output().unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr)
+            .contains("affinity prediction is not supported"));
     }
 }
 
@@ -193,7 +142,7 @@ fn predict_help_shows_all_flags() {
     assert!(stdout.contains("--preprocess-post-boltz-empty-cache"));
     assert!(stdout.contains("--device"));
     assert!(stdout.contains("auto"));
-    assert!(stdout.contains("BOLTR_AUTO_MIN_FREE_VRAM_MB"));
+    assert!(stdout.contains("Runpod") || stdout.contains("remote CUDA"));
     assert!(stdout.contains("BOLTR_AUTO_PREPROCESS_BOLTZ_CPU"));
 }
 

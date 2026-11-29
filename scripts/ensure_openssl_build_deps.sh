@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Ensure pkg-config + OpenSSL development files are present so cargo can build openssl-sys
-# (native-tls / HTTPS in boltr-cli, boltr-web). Idempotent; no-op when already satisfied.
+# (native-tls / HTTPS in boltr-cli). Idempotent; no-op when already satisfied.
 #
-# Called from bootstrap_webui_env.sh. Opt out: BOLTR_SKIP_SYSTEM_DEPS=1
+# Called from bootstrap_worker.sh. Opt out: BOLTR_SKIP_SYSTEM_DEPS=1
 #
 # Supports: apt (Debian/Ubuntu), dnf/yum (Fedora/RHEL-like), pacman (Arch). Other Linux: error with hint.
 

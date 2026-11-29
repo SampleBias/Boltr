@@ -9,12 +9,13 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches, Parser};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 #[cfg(any(feature = "tch", test))]
 mod checkpoint_bundle;
 mod doctor;
+mod remote;
 
 #[cfg(feature = "tch")]
 mod collate_predict_bridge;
@@ -23,6 +24,7 @@ mod predict_tch;
 
 mod device_resolve;
 mod gpu_mem;
+#[cfg(any(feature = "tch", test))]
 mod prediction_output;
 mod preprocess_cmd;
 
@@ -105,187 +107,8 @@ struct Cli {
 
 #[derive(Parser, Debug)]
 enum Commands {
-    /// Run structure prediction on input YAML or FASTA files.
-    Predict {
-        /// Input path: a `.yaml`/`.fasta` file, or a directory (processes all `.yaml`/`.fasta` inside).
-        input: String,
-
-        /// Output directory (default: `./output`).
-        #[arg(short, long, default_value = "./output")]
-        output: String,
-
-        /// Compute device: `auto` (CUDA if LibTorch sees a GPU and optional VRAM check via `BOLTR_AUTO_MIN_FREE_VRAM_MB`; else CPU), `cpu`, `gpu` (CUDA required), `cuda`, or `cuda:N` (requires `--features tch` and a CUDA-capable LibTorch for GPU).
-        #[arg(long, default_value = "auto")]
-        device: String,
-
-        /// Model / asset cache directory.
-        /// Falls back to `BOLTZ_CACHE` env var, then `~/.cache/boltr`.
-        #[arg(long)]
-        cache_dir: Option<PathBuf>,
-
-        // ---- Boltz-compatible flags ----
-        /// Use MSA server for sequence alignment (ColabFold-compatible API).
-        #[arg(long)]
-        use_msa_server: bool,
-
-        /// MSA server base URL.
-        #[arg(long, default_value = "https://api.colabfold.com")]
-        msa_server_url: String,
-
-        /// MSA pairing strategy (greedy | complete).
-        #[arg(long, default_value = "greedy")]
-        msa_pairing_strategy: String,
-
-        /// Affinity prediction (expects `pre_affinity_*.npz` layout when preprocessing exists).
-        #[arg(long)]
-        affinity: bool,
-
-        /// Apply inference-time physical potentials / steering.
-        #[arg(long)]
-        use_potentials: bool,
-
-        /// Override trunk recycling iterations (Boltz CLI default: 3).
-        /// Omit to use YAML `predict_args` / checkpoint hparams / defaults.
-        #[arg(long)]
-        recycling_steps: Option<i64>,
-
-        /// LibTorch random seed for reproducible native model sampling.
-        #[arg(long)]
-        seed: Option<i64>,
-
-        /// Diffusion sampler steps (Boltz CLI default: 200).
-        #[arg(long)]
-        sampling_steps: Option<i64>,
-
-        /// Number of structure samples per prediction (multiplicity).
-        #[arg(long)]
-        diffusion_samples: Option<i64>,
-
-        /// Max parallel diffusion samples (steering / potentials path).
-        #[arg(long)]
-        max_parallel_samples: Option<i64>,
-
-        /// Quality extras: `diffusion_samples=2`, `max_parallel_samples=1`, and high-fidelity Boltz
-        /// preprocess when `--preprocess auto`. Recycling 3 / sampling 200 are already the defaults.
-        #[arg(long)]
-        quality_preset: bool,
-
-        /// Boltz2 diffusion step scale (temperature). Default 1.5.
-        #[arg(long, default_value_t = 1.5)]
-        step_scale: f64,
-
-        /// Output structure format (`both` writes PDB and mmCIF).
-        #[arg(long, value_enum, default_value_t = OutputFormat::Mmcif)]
-        output_format: OutputFormat,
-
-        /// Max MSA sequences per chain (Boltz `--max_msa_seqs`).
-        #[arg(long, default_value_t = 8192)]
-        max_msa_seqs: usize,
-
-        /// Record-level default for number of samples when `--diffusion-samples` is omitted.
-        #[arg(long)]
-        num_samples: Option<usize>,
-
-        /// Custom structure confidence checkpoint path (`.ckpt` or `.safetensors`).
-        #[arg(long)]
-        checkpoint: Option<PathBuf>,
-
-        /// Custom affinity checkpoint path.
-        #[arg(long)]
-        affinity_checkpoint: Option<PathBuf>,
-
-        /// Apply molecular weight correction to affinity prediction.
-        #[arg(long)]
-        affinity_mw_correction: bool,
-
-        /// Sampling steps for affinity diffusion.
-        #[arg(long)]
-        sampling_steps_affinity: Option<i64>,
-
-        /// Diffusion samples for affinity prediction.
-        #[arg(long)]
-        diffusion_samples_affinity: Option<i64>,
-
-        /// Number of preprocessing threads (default: num_cpus).
-        #[arg(long)]
-        preprocessing_threads: Option<usize>,
-
-        /// Re-run prediction even if output already exists (Boltz `--override`).
-        #[arg(long)]
-        r#override: bool,
-
-        /// Save full PAE matrix as `.npz`.
-        #[arg(long)]
-        write_full_pae: bool,
-
-        /// Save full PDE matrix as `.npz`.
-        #[arg(long)]
-        write_full_pde: bool,
-
-        /// Only run trunk/weight smoke test (`predict_step_trunk`); skip diffusion + writers.
-        #[arg(long)]
-        spike_only: bool,
-
-        /// When the preprocess bundle beside the YAML is missing or incomplete, generate it first (recommended for structure output).
-        #[arg(long, value_enum, default_value_t = PreprocessCli::Auto)]
-        preprocess: PreprocessCli,
-
-        /// Upstream Boltz executable for `--preprocess boltz` / `--preprocess auto` fallback.
-        #[arg(long, default_value = "boltz")]
-        bolt_command: String,
-
-        /// Staging directory for `--preprocess boltz` (default: temp dir under `std::env::temp_dir()`).
-        #[arg(long)]
-        preprocess_staging: Option<PathBuf>,
-
-        /// Keep Boltz staging directory after `--preprocess boltz`.
-        #[arg(long, default_value_t = false)]
-        preprocess_keep_staging: bool,
-
-        /// Symlink instead of copy when materializing preprocess files next to the YAML.
-        #[arg(long, default_value_t = false)]
-        preprocess_symlink: bool,
-
-        /// Upstream Boltz options for input preparation (repeat for multiple arguments).
-        #[arg(long = "preprocess-bolt-arg")]
-        preprocess_bolt_arg: Vec<String>,
-
-        /// Record id for `--preprocess native` (`manifest.records[0].id`); default: YAML stem.
-        #[arg(long)]
-        preprocess_record_id: Option<String>,
-
-        /// Directory of CCD `*.json` files for ligand/extra residue chemistry (passed to `load_input` as `extra_mols_dir`).
-        #[arg(long)]
-        extra_mols_dir: Option<PathBuf>,
-
-        /// Directory containing `{record_id}.npz` residue constraint files (Boltz preprocess layout).
-        #[arg(long)]
-        constraints_dir: Option<PathBuf>,
-
-        /// When set, look beside the YAML for `mols`/`extra_mols` and `constraints` if the corresponding `--*-dir` flag is omitted.
-        #[arg(long, default_value_t = false)]
-        preprocess_auto_extras: bool,
-
-        /// Ensemble reference indices for atom featurization: `single` (index 0) or `multi` (up to 5 conformers).
-        #[arg(long, value_enum, default_value_t = EnsembleRefCli::Single)]
-        ensemble_ref: EnsembleRefCli,
-
-        /// `CUDA_VISIBLE_DEVICES` for the Boltz preprocess subprocess only (e.g. `1` so Boltz uses another GPU than LibTorch `cuda:0`). Overrides `BOLTR_BOLTZ_CUDA_VISIBLE_DEVICES`.
-        #[arg(long)]
-        preprocess_cuda_visible_devices: Option<String>,
-
-        /// Force upstream Boltz `--accelerator cpu` when LibTorch uses CUDA (OOM fallback). Env: `BOLTR_PREPROCESS_BOLTZ_CPU=1`. With `--device auto` on a single visible GPU, Boltz defaults to CPU unless `BOLTR_AUTO_PREPROCESS_BOLTZ_CPU=0`.
-        #[arg(long, default_value_t = false)]
-        preprocess_boltz_cpu: bool,
-
-        /// With `--device auto` on a single visible GPU, allow Boltz preprocess to use GPU (faster; higher peak VRAM vs LibTorch). Env: `BOLTR_AUTO_BOLTZ_GPU=1`.
-        #[arg(long, default_value_t = false)]
-        preprocess_auto_boltz_gpu: bool,
-
-        /// Deprecated compatibility option: ignored with a warning. A new process cannot clear another process's CUDA allocator.
-        #[arg(long, default_value_t = false)]
-        preprocess_post_boltz_empty_cache: bool,
-    },
+    /// Submit YAML, FASTA, or an input directory to the configured Runpod worker.
+    Predict(PredictOptions),
 
     /// Download model weights and static assets.
     Download {
@@ -296,11 +119,28 @@ enum Commands {
         /// Cache directory (default: `BOLTZ_CACHE` env or `~/.cache/boltr`).
         #[arg(long)]
         cache_dir: Option<PathBuf>,
+        /// The structure profile stages the Boltz2 confidence checkpoint and chemistry archive.
+        #[arg(long, default_value = "full", value_parser = ["structure", "full"])]
+        profile: String,
+
+        /// Require a verified Safetensors export for each selected Boltz2 checkpoint.
+        #[arg(long)]
+        require_export: bool,
     },
 
-    /// Check LibTorch / tch linkage (CPU tensor smoke). Use `--json` for machine-readable output.
+    /// Retrieve a finished remote job into a new or empty output directory.
+    Fetch {
+        job: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+
+    /// Inspect the current binary or the configured Runpod worker.
     Doctor {
-        /// Print JSON (for boltr-web and scripts).
+        /// Verify GPU inference readiness over SSH.
+        #[arg(long)]
+        remote: bool,
+        /// Print machine-readable runtime status.
         #[arg(long)]
         json: bool,
         /// Fail unless this device can run native inference (cpu, cuda, or cuda:N).
@@ -308,13 +148,23 @@ enum Commands {
         require_device: Option<String>,
     },
 
-    /// Benchmark the fixed experimental structure panel on CPU.
+    /// Benchmark the experimental panel on the CUDA worker, or rescore saved predictions.
     Eval {
         /// New directory for the report, predictions, and process logs.
         output: PathBuf,
         /// Structure checkpoint bound to this run (.safetensors for native, .ckpt for Boltz).
+        #[arg(
+            long,
+            required_unless_present = "score_existing",
+            conflicts_with = "score_existing"
+        )]
+        checkpoint: Option<PathBuf>,
+        /// Recompute scores from a saved panel run without running a predictor.
         #[arg(long)]
-        checkpoint: PathBuf,
+        score_existing: bool,
+        /// One sample with 1 recycle / 12 steps (smoke) or 3 recycles / 200 steps.
+        #[arg(long, value_parser = ["smoke", "production"], default_value = "smoke")]
+        profile: String,
         /// Native predictor or the upstream Boltz comparison.
         #[arg(long, value_parser = ["native", "boltz"], default_value = "native")]
         engine: String,
@@ -408,6 +258,192 @@ enum Commands {
     },
 }
 
+#[derive(clap::Args, Debug)]
+struct PredictOptions {
+    /// Input path: a `.yaml`/`.fasta` file, or a directory (processes all `.yaml`/`.fasta` inside).
+    input: String,
+
+    /// Output directory (default: `./output`).
+    #[arg(short, long, default_value = "./output")]
+    output: String,
+
+    /// Worker GPU: auto, gpu, cuda, or cuda:N. All predictions require remote CUDA.
+    #[arg(long, default_value = "auto")]
+    device: String,
+
+    /// Model / asset cache directory.
+    /// Falls back to `BOLTZ_CACHE` env var, then `~/.cache/boltr`.
+    #[arg(long)]
+    cache_dir: Option<PathBuf>,
+
+    // ---- Boltz-compatible flags ----
+    /// Use MSA server for sequence alignment (ColabFold-compatible API).
+    #[arg(long)]
+    use_msa_server: bool,
+
+    /// MSA server base URL.
+    #[arg(long, default_value = "https://api.colabfold.com")]
+    msa_server_url: String,
+
+    /// MSA pairing strategy (greedy | complete).
+    #[arg(long, default_value = "greedy")]
+    msa_pairing_strategy: String,
+
+    /// Affinity prediction (expects `pre_affinity_*.npz` layout when preprocessing exists).
+    #[arg(long)]
+    affinity: bool,
+
+    /// Apply inference-time physical potentials / steering.
+    #[arg(long)]
+    use_potentials: bool,
+
+    /// Override trunk recycling iterations (Boltz CLI default: 3).
+    /// Omit to use YAML `predict_args` / checkpoint hparams / defaults.
+    #[arg(long)]
+    recycling_steps: Option<i64>,
+
+    /// LibTorch random seed for reproducible native model sampling.
+    #[arg(long)]
+    seed: Option<i64>,
+
+    /// Diffusion sampler steps (Boltz CLI default: 200).
+    #[arg(long)]
+    sampling_steps: Option<i64>,
+
+    /// Number of structure samples per prediction (multiplicity).
+    #[arg(long)]
+    diffusion_samples: Option<i64>,
+
+    /// Max parallel diffusion samples (steering / potentials path).
+    #[arg(long)]
+    max_parallel_samples: Option<i64>,
+
+    /// Quality extras: `diffusion_samples=2`, `max_parallel_samples=1`, and high-fidelity Boltz
+    /// preprocess when `--preprocess auto`. Recycling 3 / sampling 200 are already the defaults.
+    #[arg(long)]
+    quality_preset: bool,
+
+    /// Boltz2 diffusion step scale (temperature). Default 1.5.
+    #[arg(long, default_value_t = 1.5)]
+    step_scale: f64,
+
+    /// Output structure format (`both` writes PDB and mmCIF).
+    #[arg(long, value_enum, default_value_t = OutputFormat::Mmcif)]
+    output_format: OutputFormat,
+
+    /// Override Boltz experimental-method conditioning (for example, "electron microscopy").
+    #[arg(long)]
+    method: Option<String>,
+
+    /// Max MSA sequences per chain (Boltz `--max_msa_seqs`).
+    #[arg(long, default_value_t = 8192)]
+    max_msa_seqs: usize,
+
+    /// Record-level default for number of samples when `--diffusion-samples` is omitted.
+    #[arg(long)]
+    num_samples: Option<usize>,
+
+    /// Custom structure confidence checkpoint path (`.ckpt` or `.safetensors`).
+    #[arg(long)]
+    checkpoint: Option<PathBuf>,
+
+    /// Custom affinity checkpoint path.
+    #[arg(long)]
+    affinity_checkpoint: Option<PathBuf>,
+
+    /// Apply molecular weight correction to affinity prediction.
+    #[arg(long)]
+    affinity_mw_correction: bool,
+
+    /// Sampling steps for affinity diffusion.
+    #[arg(long)]
+    sampling_steps_affinity: Option<i64>,
+
+    /// Diffusion samples for affinity prediction.
+    #[arg(long)]
+    diffusion_samples_affinity: Option<i64>,
+
+    /// Number of preprocessing threads (default: num_cpus).
+    #[arg(long)]
+    preprocessing_threads: Option<usize>,
+
+    /// Re-run prediction even if output already exists (Boltz `--override`).
+    #[arg(long)]
+    r#override: bool,
+
+    /// Save full PAE matrix as `.npz`.
+    #[arg(long)]
+    write_full_pae: bool,
+
+    /// Save full PDE matrix as `.npz`.
+    #[arg(long)]
+    write_full_pde: bool,
+
+    /// Only run trunk/weight smoke test (`predict_step_trunk`); skip diffusion + writers.
+    #[arg(long)]
+    spike_only: bool,
+
+    /// When the preprocess bundle beside the YAML is missing or incomplete, generate it first (recommended for structure output).
+    #[arg(long, value_enum, default_value_t = PreprocessCli::Auto)]
+    preprocess: PreprocessCli,
+
+    /// Upstream Boltz executable for `--preprocess boltz` / `--preprocess auto` fallback.
+    #[arg(long, default_value = "boltz")]
+    bolt_command: String,
+
+    /// Staging directory for `--preprocess boltz` (default: temp dir under `std::env::temp_dir()`).
+    #[arg(long)]
+    preprocess_staging: Option<PathBuf>,
+
+    /// Keep Boltz staging directory after `--preprocess boltz`.
+    #[arg(long, default_value_t = false)]
+    preprocess_keep_staging: bool,
+
+    /// Symlink instead of copy when materializing preprocess files next to the YAML.
+    #[arg(long, default_value_t = false)]
+    preprocess_symlink: bool,
+
+    /// Upstream Boltz options for input preparation (repeat for multiple arguments).
+    #[arg(long = "preprocess-bolt-arg")]
+    preprocess_bolt_arg: Vec<String>,
+
+    /// Record id for `--preprocess native` (`manifest.records[0].id`); default: YAML stem.
+    #[arg(long)]
+    preprocess_record_id: Option<String>,
+
+    /// Directory of CCD `*.json` files for ligand/extra residue chemistry (passed to `load_input` as `extra_mols_dir`).
+    #[arg(long)]
+    extra_mols_dir: Option<PathBuf>,
+
+    /// Directory containing `{record_id}.npz` residue constraint files (Boltz preprocess layout).
+    #[arg(long)]
+    constraints_dir: Option<PathBuf>,
+
+    /// When set, look beside the YAML for `mols`/`extra_mols` and `constraints` if the corresponding `--*-dir` flag is omitted.
+    #[arg(long, default_value_t = false)]
+    preprocess_auto_extras: bool,
+
+    /// Ensemble reference indices for atom featurization: `single` (index 0) or `multi` (up to 5 conformers).
+    #[arg(long, value_enum, default_value_t = EnsembleRefCli::Single)]
+    ensemble_ref: EnsembleRefCli,
+
+    /// `CUDA_VISIBLE_DEVICES` for the Boltz preprocess subprocess only (e.g. `1` so Boltz uses another GPU than LibTorch `cuda:0`). Overrides `BOLTR_BOLTZ_CUDA_VISIBLE_DEVICES`.
+    #[arg(long)]
+    preprocess_cuda_visible_devices: Option<String>,
+
+    /// Force upstream Boltz `--accelerator cpu` when LibTorch uses CUDA (OOM fallback). Env: `BOLTR_PREPROCESS_BOLTZ_CPU=1`. With `--device auto` on a single visible GPU, Boltz defaults to CPU unless `BOLTR_AUTO_PREPROCESS_BOLTZ_CPU=0`.
+    #[arg(long, default_value_t = false)]
+    preprocess_boltz_cpu: bool,
+
+    /// With `--device auto` on a single visible GPU, allow Boltz preprocess to use GPU (faster; higher peak VRAM vs LibTorch). Env: `BOLTR_AUTO_BOLTZ_GPU=1`.
+    #[arg(long, default_value_t = false)]
+    preprocess_auto_boltz_gpu: bool,
+
+    /// Deprecated compatibility option: ignored with a warning. A new process cannot clear another process's CUDA allocator.
+    #[arg(long, default_value_t = false)]
+    preprocess_post_boltz_empty_cache: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
 enum PreprocessBundleMode {
     #[default]
@@ -429,8 +465,23 @@ enum EnsembleRefCli {
 // ---------------------------------------------------------------------------
 
 #[tokio::main]
-async fn main() -> Result<()> {
-    let cli = Cli::parse();
+async fn main() -> std::process::ExitCode {
+    match run_cli().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error:#}");
+            std::process::ExitCode::from(
+                error
+                    .downcast_ref::<remote::WorkerExit>()
+                    .map_or(1, |e| e.0),
+            )
+        }
+    }
+}
+
+async fn run_cli() -> Result<()> {
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches)?;
 
     // --- tracing setup ---
     let level = match cli.verbose.log_level_filter() {
@@ -454,135 +505,76 @@ async fn main() -> Result<()> {
         // =======================================================================
         // predict
         // =======================================================================
-        Commands::Predict {
-            input,
-            output,
-            device,
-            cache_dir,
-            use_msa_server,
-            msa_server_url,
-            msa_pairing_strategy,
-            affinity,
-            use_potentials,
-            recycling_steps,
-            sampling_steps,
-            diffusion_samples,
-            max_parallel_samples,
-            quality_preset,
-            seed,
-            step_scale,
-            output_format,
-            max_msa_seqs,
-            num_samples,
-            checkpoint,
-            affinity_checkpoint,
-            affinity_mw_correction,
-            sampling_steps_affinity,
-            diffusion_samples_affinity,
-            preprocessing_threads,
-            r#override,
-            write_full_pae,
-            write_full_pde,
-            spike_only,
-            preprocess,
-            bolt_command,
-            preprocess_staging,
-            preprocess_keep_staging,
-            preprocess_symlink,
-            preprocess_bolt_arg,
-            preprocess_record_id,
-            extra_mols_dir,
-            constraints_dir,
-            preprocess_auto_extras,
-            ensemble_ref,
-            preprocess_cuda_visible_devices,
-            preprocess_boltz_cpu,
-            preprocess_auto_boltz_gpu,
-            preprocess_post_boltz_empty_cache,
-        } => {
-            let cache = resolve_cache_dir(cache_dir.as_deref());
-            let mut preprocess_bolt_arg = preprocess_bolt_arg;
-            if let Some(dir) = cache_dir {
-                upstream_default_arg(
-                    &mut preprocess_bolt_arg,
-                    "--cache",
-                    dir.to_string_lossy().into_owned(),
-                );
+        Commands::Predict(options) => {
+            options.validate()?;
+            let requested =
+                std::env::var("BOLTR_DEVICE").unwrap_or_else(|_| options.device.clone());
+            let device = remote::cuda_device(&requested)?;
+            let auto_requested = requested.trim().eq_ignore_ascii_case("auto");
+            if remote::running_on_worker() {
+                #[cfg(feature = "tch")]
+                return predict_flow(
+                    options,
+                    device,
+                    auto_requested
+                        || std::env::var("BOLTR_RUNPOD_AUTO_DEVICE").as_deref() == Ok("1"),
+                )
+                .await;
+                #[cfg(not(feature = "tch"))]
+                bail!("this Runpod worker binary was built without --features tch");
             }
-            let out_dir = Path::new(&output).to_path_buf();
-            // `BOLTR_DEVICE` replaces CLI `--device` when set (may be `auto`, `cuda:1`, …).
-            let device_str = std::env::var("BOLTR_DEVICE").unwrap_or(device);
-
-            predict_flow(PredictFlowArgs {
-                input,
-                cache,
-                out_dir,
-                device: device_str,
-                use_msa_server,
-                msa_server_url,
-                msa_pairing_strategy,
-                affinity,
-                use_potentials,
-                recycling_steps,
-                sampling_steps,
-                diffusion_samples,
-                max_parallel_samples,
-                quality_preset,
-                seed,
-                step_scale,
-                output_format,
-                max_msa_seqs,
-                num_samples,
-                checkpoint,
-                affinity_checkpoint,
-                affinity_mw_correction,
-                sampling_steps_affinity,
-                diffusion_samples_affinity,
-                preprocessing_threads,
-                override_flag: r#override,
-                write_full_pae,
-                write_full_pde,
-                spike_only,
-                preprocess,
-                bolt_command,
-                preprocess_staging,
-                preprocess_keep_staging,
-                preprocess_symlink,
-                preprocess_bolt_arg,
-                preprocess_record_id,
-                extra_mols_dir,
-                constraints_dir,
-                preprocess_auto_extras,
-                ensemble_ref,
-                preprocess_cuda_visible_devices,
-                preprocess_boltz_cpu,
-                preprocess_auto_boltz_gpu,
-                preprocess_post_boltz_empty_cache,
-            })
-            .await?;
+            let predict = matches
+                .subcommand_matches("predict")
+                .context("missing predict arguments")?;
+            return remote::submit(predict, &options, &device, auto_requested).await;
         }
 
         // =======================================================================
         // download
         // =======================================================================
-        Commands::Download { version, cache_dir } => {
+        Commands::Download {
+            version,
+            cache_dir,
+            profile,
+            require_export,
+        } => {
+            use boltr_io::download::{download_model_assets_for_profile, ModelAssetProfile};
             let cache = resolve_cache_dir(cache_dir.as_deref());
-            tokio::fs::create_dir_all(&cache).await?;
-            tracing::info!(dir = %cache.display(), "downloading into cache");
-            let paths = boltr_io::download_model_assets(&version, &cache).await?;
-            for p in paths {
-                tracing::info!(path = %p.display(), "saved");
+            let selected = if profile == "structure" {
+                ModelAssetProfile::Structure
+            } else {
+                ModelAssetProfile::Full
+            };
+            let boltz2 = version.eq_ignore_ascii_case("boltz2") || version == "2";
+            if require_export && !boltz2 {
+                bail!("--require-export requires Boltz2");
             }
-            if version.to_lowercase() == "boltz2" || version == "2" {
-                try_export_safetensors_after_download(&cache);
+            let assets = download_model_assets_for_profile(&version, &cache, selected).await?;
+            for asset in assets {
+                tracing::info!(path = %asset.path.display(), sha256 = asset.sha256, "verified asset");
+                if boltz2 && asset.path.extension().is_some_and(|ext| ext == "ckpt") {
+                    if let Err(error) = export_downloaded_checkpoint(&asset.path, asset.sha256) {
+                        if require_export {
+                            return Err(error);
+                        }
+                        tracing::warn!(%error, "checkpoint downloaded; safetensors export incomplete");
+                    }
+                }
             }
         }
 
+        Commands::Fetch { job, output } => remote::fetch(&job, &output).await?,
+
         Commands::Doctor {
+            remote,
             json,
             require_device,
         } => {
-            doctor::run(json, require_device.as_deref())?;
+            if remote {
+                remote::doctor(json, require_device.as_deref()).await?;
+            } else {
+                doctor::run(json, require_device.as_deref())?;
+            }
         }
 
         // =======================================================================
@@ -591,19 +583,22 @@ async fn main() -> Result<()> {
         Commands::Eval {
             output,
             checkpoint,
+            score_existing,
+            profile,
             engine,
             bolt_command,
             extra_mols_dir,
             cache_dir,
         } => {
-            let predictor = if engine == "native" {
+            let predictor = if score_existing || engine == "native" {
                 std::env::current_exe()?
             } else {
                 which::which(bolt_command).context("locate upstream boltz executable")?
             };
             let config = serde_json::json!({
-                "engine": engine, "output": output, "checkpoint": checkpoint,
+                "engine": engine, "output": output, "checkpoint": checkpoint, "score_existing": score_existing,
                 "predictor": predictor, "extra_mols_dir": extra_mols_dir, "cache_dir": cache_dir,
+                "profile": profile,
             });
             let status = std::process::Command::new("python3")
                 .args([
@@ -680,7 +675,11 @@ async fn main() -> Result<()> {
                     symlink,
                     keep_staging,
                     &child,
-                    preprocess_cmd::BoltzPreprocessMode::ReferencePrediction,
+                    if remote::running_on_worker() {
+                        preprocess_cmd::BoltzPreprocessMode::ReferencePrediction
+                    } else {
+                        preprocess_cmd::BoltzPreprocessMode::FeaturesOnly
+                    },
                 )?;
             }
             PreprocessBundleMode::Native => preprocess_cmd::run_native_preprocess(
@@ -700,6 +699,7 @@ async fn main() -> Result<()> {
 // ---------------------------------------------------------------------------
 
 /// True if `cmd` is an existing file path, or resolves via [`which::which`].
+#[cfg(feature = "tch")]
 fn command_is_runnable(cmd: &str) -> bool {
     let p = Path::new(cmd);
     if p.is_absolute() || cmd.contains('/') {
@@ -709,6 +709,7 @@ fn command_is_runnable(cmd: &str) -> bool {
 }
 
 /// Forward a Boltr input setting unless the user supplied the corresponding upstream option.
+#[cfg(feature = "tch")]
 fn upstream_default_arg(args: &mut Vec<String>, name: &str, value: String) {
     if !args.iter().any(|arg| arg.split('=').next() == Some(name)) {
         args.push(name.to_string());
@@ -716,60 +717,60 @@ fn upstream_default_arg(args: &mut Vec<String>, name: &str, value: String) {
     }
 }
 
-/// All arguments for the predict flow, collected into a single struct for clarity.
-struct PredictFlowArgs {
-    input: String,
-    cache: PathBuf,
-    out_dir: PathBuf,
-    device: String,
-    use_msa_server: bool,
-    msa_server_url: String,
-    msa_pairing_strategy: String,
-    affinity: bool,
-    use_potentials: bool,
-    recycling_steps: Option<i64>,
-    sampling_steps: Option<i64>,
-    diffusion_samples: Option<i64>,
-    max_parallel_samples: Option<i64>,
-    quality_preset: bool,
-    seed: Option<i64>,
-    step_scale: f64,
-    output_format: OutputFormat,
-    max_msa_seqs: usize,
-    num_samples: Option<usize>,
-    checkpoint: Option<PathBuf>,
-    affinity_checkpoint: Option<PathBuf>,
-    affinity_mw_correction: bool,
-    sampling_steps_affinity: Option<i64>,
-    diffusion_samples_affinity: Option<i64>,
-    preprocessing_threads: Option<usize>,
-    override_flag: bool,
-    write_full_pae: bool,
-    write_full_pde: bool,
-    spike_only: bool,
-    preprocess: PreprocessCli,
-    bolt_command: String,
-    preprocess_staging: Option<PathBuf>,
-    preprocess_keep_staging: bool,
-    preprocess_symlink: bool,
-    preprocess_bolt_arg: Vec<String>,
-    preprocess_record_id: Option<String>,
-    extra_mols_dir: Option<PathBuf>,
-    constraints_dir: Option<PathBuf>,
-    preprocess_auto_extras: bool,
-    ensemble_ref: EnsembleRefCli,
-    preprocess_cuda_visible_devices: Option<String>,
-    preprocess_boltz_cpu: bool,
-    preprocess_auto_boltz_gpu: bool,
-    preprocess_post_boltz_empty_cache: bool,
+impl PredictOptions {
+    fn validate(&self) -> Result<()> {
+        if let Some(method) = &self.method {
+            if boltr_io::boltz_const::known_method_type_id(method).is_none() {
+                bail!("unrecognized Boltz method {method:?}");
+            }
+        }
+        if self.num_samples == Some(0)
+            || self.max_msa_seqs == 0
+            || self.diffusion_samples.is_some_and(|n| n < 1)
+            || self.max_parallel_samples.is_some_and(|n| n < 1)
+            || self.recycling_steps.is_some_and(|n| n < 0)
+            || self.sampling_steps.is_some_and(|n| n < 2)
+            || !self.step_scale.is_finite()
+            || self.step_scale <= 0.0
+        {
+            bail!("invalid prediction settings: sample/MSA caps must be positive, steps >= 2, recycles >= 0, and step scale finite and positive");
+        }
+        Ok(())
+    }
+
+    fn validate_capabilities(&self, input: &boltr_io::BoltzInput) -> Result<()> {
+        if self.affinity || input.affinity_binder().is_some() {
+            bail!("native affinity prediction is not supported by this worker");
+        }
+        if !self.spike_only {
+            if self.write_full_pde {
+                bail!("full PDE export is not supported by this worker");
+            }
+            if self.use_potentials
+                || self.constraints_dir.is_some()
+                || input.constraints.as_ref().is_some_and(|v| !v.is_empty())
+                || input.templates.iter().flatten().any(|t| t.force)
+            {
+                bail!("native constraint/potential gradients are not implemented; use upstream Boltz for constrained requests");
+            }
+        }
+        Ok(())
+    }
 }
 
-async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
-    let PredictFlowArgs {
+#[cfg(feature = "tch")]
+async fn predict_flow(
+    options: PredictOptions,
+    device_in: String,
+    auto_requested: bool,
+) -> Result<()> {
+    let parsed = boltr_io::parse_input_path(&options.input)?;
+    options.validate_capabilities(&parsed)?;
+    let PredictOptions {
         input,
-        cache,
-        out_dir,
-        device: device_in,
+        cache_dir,
+        output,
+        device: _,
         use_msa_server,
         ref msa_server_url,
         msa_pairing_strategy,
@@ -783,6 +784,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         seed,
         step_scale,
         output_format,
+        method,
         max_msa_seqs,
         num_samples,
         ref checkpoint,
@@ -791,7 +793,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         sampling_steps_affinity,
         diffusion_samples_affinity,
         preprocessing_threads,
-        override_flag,
+        r#override: override_flag,
         write_full_pae,
         write_full_pde,
         spike_only,
@@ -800,7 +802,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         preprocess_staging,
         preprocess_keep_staging,
         preprocess_symlink,
-        preprocess_bolt_arg,
+        mut preprocess_bolt_arg,
         preprocess_record_id,
         extra_mols_dir,
         constraints_dir,
@@ -810,21 +812,18 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         preprocess_boltz_cpu,
         preprocess_auto_boltz_gpu,
         preprocess_post_boltz_empty_cache,
-    } = args;
-
-    if num_samples == Some(0)
-        || max_msa_seqs == 0
-        || diffusion_samples.is_some_and(|n| n < 1)
-        || max_parallel_samples.is_some_and(|n| n < 1)
-        || recycling_steps.is_some_and(|n| n < 0)
-        || sampling_steps.is_some_and(|n| n < 2)
-        || !step_scale.is_finite()
-        || step_scale <= 0.0
-    {
-        bail!("invalid prediction settings: sample/MSA caps must be positive, steps >= 2, recycles >= 0, and step scale finite and positive");
+    } = options;
+    let out_dir = PathBuf::from(output);
+    let cache = resolve_cache_dir(cache_dir.as_deref());
+    if let Some(dir) = &cache_dir {
+        upstream_default_arg(
+            &mut preprocess_bolt_arg,
+            "--cache",
+            dir.display().to_string(),
+        );
     }
-
-    let (device, device_requested) = device_resolve::resolve_predict_device(&device_in)?;
+    let (device, _) = device_resolve::resolve_predict_device(&device_in)?;
+    let device_requested = auto_requested.then(|| String::from("auto"));
     if let Some(ref req) = device_requested {
         tracing::info!(requested = %req, resolved = %device, "device resolution");
     } else if device_in.trim() != device {
@@ -835,9 +834,7 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
     tracing::debug!(strategy = %msa_pairing_strategy, "MSA pairing strategy");
     let effective_num_samples = num_samples.unwrap_or(if quality_preset { 2 } else { 1 });
 
-    // 1. Parse input (YAML / FASTA / directory)
     let input_path = Path::new(&input);
-    let parsed = boltr_io::parse_input_path(input_path)?;
     tracing::info!(
         chains = ?parsed.summary_chain_ids(),
         "parsed input YAML"
@@ -850,42 +847,8 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         preprocess
     };
 
-    if affinity {
-        tracing::info!("--affinity: affinity inference path active");
-        if matches!(effective_preprocess, PreprocessCli::Native) {
-            tracing::warn!(
-                "--preprocess native does not emit pre_affinity npz; use Boltz preprocess or omit --affinity"
-            );
-        }
-    }
-    if use_potentials {
-        if affinity {
-            tracing::warn!(
-                "--use-potentials with --affinity: Boltz disables steering on affinity path; \
-                 potentials will not be applied"
-            );
-        } else {
-            tracing::info!("--use-potentials: inference potentials / steering enabled");
-        }
-    }
-
-    // 2. Create output directory
     tokio::fs::create_dir_all(&out_dir).await?;
     prediction_output::retire_completion_markers(&out_dir)?;
-
-    #[cfg(feature = "tch")]
-    if !spike_only {
-        if affinity || write_full_pde {
-            bail!("native affinity and full PDE export are not production-supported yet; use upstream Boltz for these requests");
-        }
-        if use_potentials
-            || constraints_dir.is_some()
-            || parsed.constraints.as_ref().is_some_and(|v| !v.is_empty())
-            || parsed.templates.iter().flatten().any(|t| t.force)
-        {
-            bail!("native constraint/potential gradients are not implemented; use upstream Boltz for constrained requests");
-        }
-    }
 
     // Canonical YAML parent matches preprocess writers (`canonicalize`); relative CLI paths
     // still resolve to the same `manifest.json` + `.npz` directory as the predict bridge.
@@ -1092,17 +1055,6 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         preprocess_cmd::maybe_post_boltz_empty_cache(Some(bolt_command.as_str()))?;
     }
 
-    // 4. Determine backend note
-    let backend_note = predict_backend_note();
-
-    // 5. Determine boltr_predict_args.json path
-    let boltr_predict_args_path = if cfg!(feature = "tch") {
-        Some("boltr_predict_args.json".to_string())
-    } else {
-        None
-    };
-
-    // 6. Write run summary
     let summary = boltr_io::PredictionRunSummary::from_input(
         input.as_str(),
         &parsed,
@@ -1110,239 +1062,115 @@ async fn predict_flow(args: PredictFlowArgs) -> Result<()> {
         device.as_str(),
         device_requested.clone(),
         effective_num_samples,
-        backend_note,
+        "tch backend linked; full predict pipeline available",
         affinity,
         use_potentials,
         spike_only,
-        boltr_predict_args_path.clone(),
+        Some("boltr_predict_args.json".into()),
     );
     let summary_path = out_dir.join("boltr_run_summary.json");
     summary.write_json(&summary_path)?;
     tracing::info!(path = %summary_path.display(), "wrote run summary");
 
-    // 7. Backend-specific predict
-    #[cfg(feature = "tch")]
-    {
-        use boltr_backend_tch::PredictArgsCliOverrides;
+    use boltr_backend_tch::PredictArgsCliOverrides;
 
-        let ensemble_mode = match ensemble_ref {
-            EnsembleRefCli::Single => boltr_io::InferenceEnsembleMode::Single,
-            EnsembleRefCli::Multi => boltr_io::InferenceEnsembleMode::Multi,
-        };
+    let ensemble_mode = match ensemble_ref {
+        EnsembleRefCli::Single => boltr_io::InferenceEnsembleMode::Single,
+        EnsembleRefCli::Multi => boltr_io::InferenceEnsembleMode::Multi,
+    };
 
-        let mut effective_recycling_steps = recycling_steps;
-        let mut effective_sampling_steps = sampling_steps;
-        let mut effective_diffusion_samples = diffusion_samples.or_else(|| {
-            if quality_preset {
-                None
-            } else {
-                Some(effective_num_samples as i64)
-            }
-        });
-        let mut effective_max_parallel_samples = max_parallel_samples;
-        if quality_preset {
-            let q = boltr_backend_tch::Boltz2PredictArgs::quality_preset();
-            effective_recycling_steps.get_or_insert(q.recycling_steps);
-            if effective_sampling_steps.is_none() {
-                effective_sampling_steps = q.sampling_steps;
-            }
-            effective_diffusion_samples.get_or_insert(q.diffusion_samples);
-            effective_max_parallel_samples.get_or_insert(q.max_parallel_samples.unwrap_or(1));
+    let mut effective_recycling_steps = recycling_steps;
+    let mut effective_sampling_steps = sampling_steps;
+    let mut effective_diffusion_samples = diffusion_samples.or(num_samples
+        .map(i64::try_from)
+        .transpose()
+        .context("sample count exceeds the supported range")?);
+    let mut effective_max_parallel_samples = max_parallel_samples;
+    if quality_preset {
+        let q = boltr_backend_tch::Boltz2PredictArgs::quality_preset();
+        effective_recycling_steps.get_or_insert(q.recycling_steps);
+        if effective_sampling_steps.is_none() {
+            effective_sampling_steps = q.sampling_steps;
         }
-
-        let overrides = PredictArgsCliOverrides {
-            recycling_steps: effective_recycling_steps,
-            sampling_steps: effective_sampling_steps,
-            diffusion_samples: effective_diffusion_samples,
-            max_parallel_samples: effective_max_parallel_samples,
-        };
-
-        predict_tch::run_predict_tch(predict_tch::PredictTchArgs {
-            input_path: input_path.to_path_buf(),
-            cache,
-            out_dir,
-            device,
-            affinity,
-            use_potentials,
-            quality_preset,
-            seed,
-            overrides,
-            step_scale,
-            output_format,
-            max_msa_seqs,
-            num_samples: effective_num_samples,
-            checkpoint: checkpoint.clone(),
-            affinity_checkpoint: affinity_checkpoint.clone(),
-            affinity_mw_correction,
-            sampling_steps_affinity,
-            diffusion_samples_affinity,
-            preprocessing_threads,
-            override_flag,
-            write_full_pae,
-            write_full_pde,
-            spike_only,
-            extra_mols_dir: extra_mols_dir.clone(),
-            constraints_dir: constraints_dir.clone(),
-            preprocess_auto_extras,
-            ensemble_mode,
-            device_requested,
-            parsed: &parsed,
-        })
-        .await?;
+        effective_diffusion_samples.get_or_insert(q.diffusion_samples);
+        effective_max_parallel_samples.get_or_insert(q.max_parallel_samples.unwrap_or(1));
     }
 
-    #[cfg(not(feature = "tch"))]
-    {
-        let _ = (
-            seed,
-            &cache,
-            recycling_steps,
-            sampling_steps,
-            diffusion_samples,
-            max_parallel_samples,
-            step_scale,
-            output_format,
-            max_msa_seqs,
-            checkpoint,
-            affinity_checkpoint,
-            affinity_mw_correction,
-            sampling_steps_affinity,
-            extra_mols_dir,
-            constraints_dir,
-            preprocess_auto_extras,
-            ensemble_ref,
-            diffusion_samples_affinity,
-            preprocessing_threads,
-            override_flag,
-            write_full_pae,
-            write_full_pde,
-            &parsed,
-        );
-        // Same layout as `predict_tch` placeholder so UIs can parse `status` / `note`.
-        let record_id = input_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("prediction")
-            .to_string();
-        let record_dir = out_dir.join(&record_id);
-        tokio::fs::create_dir_all(&record_dir).await?;
-        let marker = record_dir.join("boltr_predict_complete.txt");
-        let info = serde_json::json!({
-            "record_id": record_id,
-            "status": "no_tch_backend",
-            "affinity": affinity,
-            "note": "This boltr binary was built without --features tch. Rebuild with `cargo build --release -p boltr-cli --features tch` or `cargo build-boltr` (LibTorch is fetched automatically); set `BOLTR` to that binary."
-        });
-        let j = serde_json::to_string_pretty(&info)?;
-        tokio::fs::write(&marker, j).await?;
-        tracing::info!(path = %marker.display(), "wrote boltr_predict_complete.txt (no tch backend)");
+    let overrides = PredictArgsCliOverrides {
+        recycling_steps: effective_recycling_steps,
+        sampling_steps: effective_sampling_steps,
+        diffusion_samples: effective_diffusion_samples,
+        max_parallel_samples: effective_max_parallel_samples,
+    };
 
-        if spike_only {
-            tracing::warn!(
-                "rebuild with `cargo build --release -p boltr-cli --features tch` or `cargo build-boltr` for model execution"
-            );
-        }
-        bail!("no tch backend linked: preprocessing/summary artifacts are diagnostics, not a prediction; rebuild with --features tch");
-    }
-
-    #[cfg(feature = "tch")]
+    let cached_chemistry = cache.join("canonical-chemistry");
+    let extra_mols_dir =
+        boltr_io::resolve_preprocess_load_dirs(&yaml_parent, extra_mols_dir.as_deref(), None, true)
+            .0
+            .or_else(|| cached_chemistry.is_dir().then_some(cached_chemistry));
+    predict_tch::run_predict_tch(predict_tch::PredictTchArgs {
+        input_path: input_path.to_path_buf(),
+        cache,
+        out_dir,
+        device,
+        affinity,
+        use_potentials,
+        quality_preset,
+        seed,
+        overrides,
+        step_scale,
+        output_format,
+        method,
+        max_msa_seqs,
+        num_samples: effective_num_samples,
+        checkpoint: checkpoint.clone(),
+        affinity_checkpoint: affinity_checkpoint.clone(),
+        affinity_mw_correction,
+        sampling_steps_affinity,
+        diffusion_samples_affinity,
+        preprocessing_threads,
+        override_flag,
+        write_full_pae,
+        write_full_pde,
+        spike_only,
+        extra_mols_dir,
+        constraints_dir,
+        preprocess_auto_extras,
+        ensemble_mode,
+        device_requested,
+        parsed: &parsed,
+    })
+    .await?;
     Ok(())
 }
 
-fn predict_backend_note() -> &'static str {
-    #[cfg(feature = "tch")]
-    {
-        "tch backend linked; full predict pipeline available"
-    }
-    #[cfg(not(feature = "tch"))]
-    {
-        "rebuild with: cargo build --release -p boltr-cli --features tch or cargo build-boltr (LibTorch fetched automatically)"
-    }
-}
-
-/// Locate repo root containing `scripts/export_checkpoint_to_safetensors.py` (cwd, then exe ancestors).
-fn boltr_repo_root() -> Option<PathBuf> {
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut d = cwd;
-        for _ in 0..12 {
-            if d.join("scripts/export_checkpoint_to_safetensors.py")
-                .is_file()
-            {
-                return Some(d);
+fn export_downloaded_checkpoint(source: &Path, sha256: &str) -> Result<()> {
+    let python = std::env::var_os("BOLTR_EXPORT_PYTHON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            if Path::new(".venv/bin/python").is_file() {
+                PathBuf::from(".venv/bin/python")
+            } else {
+                PathBuf::from("python3")
             }
-            if !d.pop() {
-                break;
-            }
-        }
-    }
-    let mut d = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    for _ in 0..12 {
-        if d.join("scripts/export_checkpoint_to_safetensors.py")
-            .is_file()
-        {
-            return Some(d);
-        }
-        if !d.pop() {
-            break;
-        }
-    }
-    None
-}
-
-/// Best-effort `.ckpt` → `.safetensors` after `boltr download` (warn-only on failure).
-fn try_export_safetensors_after_download(cache: &Path) {
-    let Some(repo) = boltr_repo_root() else {
-        tracing::warn!(
-            "could not locate Boltr repo (scripts/export_checkpoint_to_safetensors.py); \
-             skipping automatic safetensors export. Export manually:\n  \
-             python scripts/export_checkpoint_to_safetensors.py {} {}",
-            cache.join("boltz2_conf.ckpt").display(),
-            cache.join("boltz2_conf.safetensors").display()
+        });
+    let status = std::process::Command::new(&python)
+        .args([
+            "-c",
+            include_str!("../../scripts/export_checkpoint_to_safetensors.py"),
+        ])
+        .arg(source)
+        .arg(source.with_extension("safetensors"))
+        .args(["--expected-source-sha256", sha256])
+        .status()
+        .with_context(|| format!("run checkpoint exporter using {}", python.display()))?;
+    if !status.success() {
+        bail!(
+            "checkpoint export failed for {} ({status})",
+            source.display()
         );
-        return;
-    };
-    let script = repo.join("scripts/export_checkpoint_to_safetensors.py");
-    let py = if repo.join(".venv/bin/python").is_file() {
-        repo.join(".venv/bin/python")
-    } else {
-        PathBuf::from("python3")
-    };
-    for (ckpt_name, sf_name) in [
-        ("boltz2_conf.ckpt", "boltz2_conf.safetensors"),
-        ("boltz2_aff.ckpt", "boltz2_aff.safetensors"),
-    ] {
-        let ckpt = cache.join(ckpt_name);
-        let out = cache.join(sf_name);
-        if !ckpt.is_file() {
-            continue;
-        }
-        let status = std::process::Command::new(&py)
-            .arg(&script)
-            .arg(&ckpt)
-            .arg(&out)
-            .status();
-        match status {
-            Ok(s) if s.success() => {
-                tracing::info!(path = %out.display(), "exported safetensors after download");
-            }
-            Ok(s) => {
-                tracing::warn!(
-                    code = ?s.code(),
-                    ckpt = %ckpt.display(),
-                    out = %out.display(),
-                    "export_checkpoint_to_safetensors failed; run manually (see DEVELOPMENT.md)"
-                );
-            }
-            Err(e) => {
-                tracing::warn!(
-                    error = %e,
-                    py = %py.display(),
-                    "could not run Python for safetensors export; use repo .venv or: python scripts/export_checkpoint_to_safetensors.py"
-                );
-                return;
-            }
-        }
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

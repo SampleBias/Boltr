@@ -11,7 +11,7 @@
 //!
 //! Use [`AtomEncoderPlaceholder`] only for shape tests when bypassing the atom stack.
 
-use tch::nn::{linear, LinearConfig, Module, Path};
+use tch::nn::{embedding, linear, Embedding, Linear, LinearConfig, Module, Path};
 use tch::{Device, Kind, Tensor};
 
 use crate::tch_compat::{layer_norm_1d, linear_no_bias};
@@ -37,6 +37,21 @@ impl AtomEncoderPlaceholder {
     }
 }
 
+pub struct TokenConditioningFeats<'a> {
+    pub method: &'a Tensor,
+    pub modified: &'a Tensor,
+    pub cyclic_period: &'a Tensor,
+    pub mol_type: &'a Tensor,
+}
+
+#[derive(Default)]
+struct TokenConditioning {
+    method: Option<Embedding>,
+    modified: Option<Embedding>,
+    cyclic: Option<Linear>,
+    mol_type: Option<Embedding>,
+}
+
 /// Collate-aligned tensors for [`InputEmbedder::forward`].
 pub struct InputEmbedderFeats<'a> {
     pub ref_pos: &'a Tensor,
@@ -50,10 +65,12 @@ pub struct InputEmbedderFeats<'a> {
     pub deletion_mean: &'a Tensor,
     pub profile_affinity: Option<&'a Tensor>,
     pub deletion_mean_affinity: Option<&'a Tensor>,
+    pub token_conditioning: Option<TokenConditioningFeats<'a>>,
     pub atom_encoder_batch: Option<&'a AtomEncoderBatchFeats<'a>>,
 }
 
 pub struct InputEmbedder {
+    conditioning: TokenConditioning,
     atom_encoder: Option<AtomEncoder>,
     atom_enc_proj_z_ln: Option<tch::nn::LayerNorm>,
     atom_enc_proj_z_lin: Option<tch::nn::Linear>,
@@ -131,6 +148,7 @@ impl InputEmbedder {
             },
         );
         Self {
+            conditioning: TokenConditioning::default(),
             atom_encoder,
             atom_enc_proj_z_ln,
             atom_enc_proj_z_lin,
@@ -163,6 +181,7 @@ impl InputEmbedder {
             },
         );
         Self {
+            conditioning: TokenConditioning::default(),
             atom_encoder: None,
             atom_enc_proj_z_ln: None,
             atom_enc_proj_z_lin: None,
@@ -172,6 +191,30 @@ impl InputEmbedder {
             token_s,
             device,
         }
+    }
+
+    pub(super) fn with_token_conditioning(
+        mut self,
+        path: Path<'_>,
+        cfg: &crate::architecture::EmbedderSettings,
+    ) -> Self {
+        let embedding_for =
+            |name, classes| embedding(path.sub(name), classes, self.token_s, Default::default());
+        self.conditioning = TokenConditioning {
+            method: cfg
+                .add_method_conditioning
+                .then(|| embedding_for("method_conditioning_init", 12)),
+            modified: cfg
+                .add_modified_flag
+                .then(|| embedding_for("modified_conditioning_init", 2)),
+            cyclic: cfg
+                .add_cyclic_flag
+                .then(|| linear_no_bias(path.sub("cyclic_conditioning_init"), 1, self.token_s)),
+            mol_type: cfg
+                .add_mol_type_feat
+                .then(|| embedding_for("mol_type_conditioning_init", 4)),
+        };
+        self
     }
 
     pub fn token_s(&self) -> i64 {
@@ -240,8 +283,34 @@ impl InputEmbedder {
         };
         let dm = deletion_mean.unsqueeze(-1);
         let msa_in = Tensor::cat(&[profile.shallow_clone(), dm], -1);
-        a + self.res_type_encoding.forward(feats.res_type)
-            + self.msa_profile_encoding.forward(&msa_in)
+        let mut s = a
+            + self.res_type_encoding.forward(feats.res_type)
+            + self.msa_profile_encoding.forward(&msa_in);
+        let token_feats = || {
+            feats
+                .token_conditioning
+                .as_ref()
+                .expect("learned token conditioning requires collated token features")
+        };
+        if let Some(layer) = &self.conditioning.method {
+            s += layer.forward(token_feats().method);
+        }
+        if let Some(layer) = &self.conditioning.modified {
+            s += layer.forward(token_feats().modified);
+        }
+        if let Some(layer) = &self.conditioning.cyclic {
+            s += layer.forward(
+                &token_feats()
+                    .cyclic_period
+                    .to_kind(Kind::Float)
+                    .clamp_max(1.0)
+                    .unsqueeze(-1),
+            );
+        }
+        if let Some(layer) = &self.conditioning.mol_type {
+            s += layer.forward(token_feats().mol_type);
+        }
+        s
     }
 
     /// Python `s = a + res_type_encoding(res_type) + msa_profile_encoding(cat(profile, deletion_mean))`.

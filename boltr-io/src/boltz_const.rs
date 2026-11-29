@@ -386,7 +386,13 @@ pub const NUM_METHOD_TYPES: usize = 12;
 
 #[must_use]
 pub fn method_type_id(method: &str) -> i32 {
-    match method.trim().to_ascii_lowercase().as_str() {
+    known_method_type_id(method.trim()).unwrap_or(4)
+}
+
+/// Boltz method embedding ID for a recognized, case-insensitive experimental method.
+#[must_use]
+pub fn known_method_type_id(method: &str) -> Option<i32> {
+    Some(match method.to_ascii_lowercase().as_str() {
         "md" => 0,
         "x-ray diffraction" => 1,
         "electron microscopy" => 2,
@@ -409,8 +415,8 @@ pub fn method_type_id(method: &str) -> i32 {
         "future3" => 9,
         "future4" => 10,
         "future5" => 11,
-        _ => 4,
-    }
+        _ => return None,
+    })
 }
 
 /// Half-open bins in Kelvin: `[265,280)`, `[280,295)`, `[295,310)`; else `"other"` index.

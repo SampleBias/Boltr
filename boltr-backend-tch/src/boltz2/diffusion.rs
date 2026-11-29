@@ -366,7 +366,7 @@ impl AtomDiffusion {
 
     fn c_skip(&self, sigma: &Tensor) -> Tensor {
         let sd2 = self.sigma_data * self.sigma_data;
-        sd2 / (sigma.pow_tensor_scalar(2) + sd2)
+        (sigma.pow_tensor_scalar(2) + sd2).reciprocal() * sd2
     }
 
     fn c_out(&self, sigma: &Tensor) -> Tensor {
@@ -375,11 +375,22 @@ impl AtomDiffusion {
     }
 
     fn c_in(&self, sigma: &Tensor) -> Tensor {
-        1.0 / (sigma.pow_tensor_scalar(2) + self.sigma_data * self.sigma_data).sqrt()
+        (sigma.pow_tensor_scalar(2) + self.sigma_data * self.sigma_data)
+            .sqrt()
+            .reciprocal()
     }
 
     fn c_noise(&self, sigma: &Tensor) -> Tensor {
         (sigma / self.sigma_data).clamp_min(1e-20).log() * 0.25
+    }
+
+    fn sampling_gamma(&self, next_sigma: f64) -> f64 {
+        // torch.where builds a float32 gamma vector before Python extracts .item().
+        if next_sigma > self.gamma_min {
+            f64::from(self.gamma_0 as f32)
+        } else {
+            0.0
+        }
     }
 
     fn advance_coords(
@@ -591,6 +602,8 @@ impl AtomDiffusion {
                 s,
                 potential_feats,
                 max_parallel_samples,
+                |shape, device| Tensor::randn(shape, (Kind::Float, device)),
+                compute_random_augmentation,
             ),
         }
     }
@@ -623,11 +636,7 @@ impl AtomDiffusion {
         for step_idx in 0..(num_steps as usize) {
             let sigma_tm = f64::try_from(sigmas.select(0, step_idx as i64)).unwrap();
             let sigma_t = f64::try_from(sigmas.select(0, (step_idx + 1) as i64)).unwrap();
-            let gamma = if sigma_t > self.gamma_min {
-                self.gamma_0
-            } else {
-                0.0
-            };
+            let gamma = self.sampling_gamma(sigma_t);
 
             // Center coordinates
             atom_coords = &atom_coords - atom_coords.mean_dim(&[-2i64][..], true, Kind::Float);
@@ -679,6 +688,8 @@ impl AtomDiffusion {
         steering: &SteeringParams,
         potential_feats: Option<&PotentialBatchFeats<'_>>,
         max_parallel_samples: Option<i64>,
+        mut normal_draw: impl FnMut(&[i64], Device) -> Tensor,
+        mut rigid_draw: impl FnMut(i64, Device, Kind) -> (Tensor, Tensor),
     ) -> DiffusionSampleOutput {
         let device = s_trunk.device();
         let num_steps = num_sampling_steps.unwrap_or(self.num_sampling_steps);
@@ -704,7 +715,7 @@ impl AtomDiffusion {
 
         let init_sigma =
             f64::try_from(sigmas.select(0, 0)).unwrap_or(self.sigma_max * self.sigma_data);
-        let mut atom_coords = Tensor::randn(&shape, (Kind::Float, device)) * init_sigma;
+        let mut atom_coords = normal_draw(&shape, device) * init_sigma;
         let mut atom_coords_denoised: Option<Tensor> = None;
         let mut scaled_guidance_update: Option<Tensor> = None;
         let mut energy_traj: Option<Tensor> = None;
@@ -727,13 +738,9 @@ impl AtomDiffusion {
         for step_idx in 0..(num_steps as usize) {
             let sigma_tm = f64::try_from(sigmas.select(0, step_idx as i64)).unwrap();
             let sigma_t = f64::try_from(sigmas.select(0, (step_idx + 1) as i64)).unwrap();
-            let gamma = if sigma_t > self.gamma_min {
-                self.gamma_0
-            } else {
-                0.0
-            };
+            let gamma = self.sampling_gamma(sigma_t);
 
-            let (random_r, random_tr) = compute_random_augmentation(mult_eff, device, Kind::Float);
+            let (random_r, random_tr) = rigid_draw(mult_eff, device, Kind::Float);
             let mut ac = atom_coords.shallow_clone();
             let ac_mean = ac.mean_dim(&[-2i64][..], true, Kind::Float);
             ac = ac - ac_mean;
@@ -762,7 +769,7 @@ impl AtomDiffusion {
             let noise_var =
                 self.noise_scale * self.noise_scale * (t_hat * t_hat - sigma_tm * sigma_tm);
             let step_shape = [atom_coords.size()[0], atom_coords.size()[1], 3i64];
-            let eps = Tensor::randn(&step_shape, (Kind::Float, device)) * noise_var.sqrt();
+            let eps = normal_draw(&step_shape, device) * noise_var.sqrt();
             let mut atom_coords_noisy = &atom_coords + &eps;
 
             let t_hat_tensor =
@@ -907,12 +914,19 @@ fn fk_resample_indices(resample_weights: &Tensor, num_draw: i64, device: Device)
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod test_device {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/device.rs"
+        ));
+    }
 
     #[test]
     fn denoiser_matches_fixed_noise_python_reference() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/diffusion_golden/diffusion_step_golden.safetensors");
-        let mut vs = tch::nn::VarStore::new(Device::Cpu);
+        let device = test_device::golden_device();
+        let mut vs = tch::nn::VarStore::new(device);
         let model = AtomDiffusion::new(
             vs.root(),
             16,
@@ -928,12 +942,13 @@ mod tests {
             2,
             1,
             AtomDiffusionConfig::default(),
-            Device::Cpu,
+            device,
         );
         vs.load(&path).unwrap();
         let tensors: std::collections::HashMap<_, _> = Tensor::read_safetensors(path)
             .unwrap()
             .into_iter()
+            .map(|(key, value)| (key, value.to_device(device)))
             .collect();
         let get = |name: &str| &tensors[&format!("golden.{name}")];
         let conditioning = DiffusionConditioningOutput {
@@ -964,6 +979,9 @@ mod tests {
             1,
             None,
         );
+        assert!(vs.variables().values().all(|p| p.device() == device));
+        assert_eq!(get("coords").device(), device);
+        assert_eq!(actual.device(), device);
         assert!(
             actual.allclose(expected, 1e-4, 1e-5, false),
             "denoiser max error {}",
@@ -981,7 +999,7 @@ mod tests {
     #[test]
     fn bounded_denoiser_matches_full_for_multiple_inputs() {
         tch::no_grad(|| {
-            let device = Device::Cpu;
+            let device = test_device::golden_device();
             let vs = tch::nn::VarStore::new(device);
             let ad = AtomDiffusion::new(
                 vs.root(),
@@ -1109,3 +1127,7 @@ mod tests {
         assert!((3..6).contains(&v1), "sample 1 index in 3..6, got {v1}");
     }
 }
+
+#[cfg(test)]
+#[path = "diffusion_replay.rs"]
+mod release_replay;

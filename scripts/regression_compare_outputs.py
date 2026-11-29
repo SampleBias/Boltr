@@ -73,6 +73,18 @@ def compare_array(label, expected, actual, rtol, atol, errors) -> int:
     return 1
 
 
+def align_complex(expected, actual):
+    """Fit one proper rigid transform on all matched atoms, including all chains."""
+    if not np.isfinite(expected).all() or not np.isfinite(actual).all():
+        raise ValueError("nonfinite coordinates")
+    reference = expected - expected.mean(axis=0)
+    moving = actual - actual.mean(axis=0)
+    u, _, vt = np.linalg.svd(moving.T @ reference)
+    if np.linalg.det(u @ vt) < 0:
+        u[:, -1] *= -1
+    return reference, moving @ (u @ vt)
+
+
 def compare_outputs(boltz_dir, boltr_dir, args) -> tuple[list[str], int]:
     errors, compared = [], 0
     try:
@@ -92,7 +104,8 @@ def compare_outputs(boltz_dir, boltr_dir, args) -> tuple[list[str], int]:
             if bz_atoms != br_atoms:
                 errors.append(f"{label}: atom identity/order mismatch")
             else:
-                compared += compare_array(label + "/coords", bz_coords, br_coords, args.coord_rtol, args.coord_atol, errors)
+                reference, aligned = align_complex(bz_coords, br_coords)
+                compared += compare_array(label + "/coords", reference, aligned, args.coord_rtol, args.coord_atol, errors)
                 compared += compare_array(label + "/plddt", bz_plddt, br_plddt, args.plddt_rtol, args.plddt_atol, errors)
             filename = f"confidence_{record}_model_{sample}.json"
             bz_conf, br_conf = (json.loads((p.parent / filename).read_text()) for p in (bz, br))

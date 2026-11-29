@@ -11,7 +11,7 @@
 #   - `boltz` on PATH (pip install boltz) — upstream Python CLI
 #   - `boltr` on PATH — `cargo build --release -p boltr-cli --features tch`
 #   - Python 3 with numpy
-#   - LibTorch via system / venv as required by `boltr` (CPU is fine)
+#   - Runpod CUDA worker with the matching LibTorch runtime
 #
 # USAGE:
 #   BOLTR_REGRESSION=1 bash scripts/regression_compare_predict.sh <input.yaml> [output_dir]
@@ -110,6 +110,12 @@ if [[ ! -f "${SCRIPT_DIR}/regression_compare_outputs.py" ]]; then
     exit 1
 fi
 
+if [[ -z "${RUNPOD_POD_ID:-}" && "${BOLTR_RUNPOD_WORKER:-}" != 1 ]]; then
+    echo "Run the comparison on the configured Runpod worker." >&2
+    exit 1
+fi
+export BOLTR_DEVICE=cuda
+boltr doctor --json --require-device cuda
 mkdir -p "${OUTDIR}"
 
 BOLTZ_DIR="${OUTDIR}/boltz_output"
@@ -120,7 +126,7 @@ echo "--- Step 1: boltz predict (Python) ---"
 boltz predict "${INPUT_YAML}" \
     --out_dir "${BOLTZ_DIR}" \
     --output_format pdb \
-    --accelerator cpu \
+    --accelerator gpu --devices 1 --seed 42 --no_kernels --write_full_pae \
     --override \
     --diffusion_samples 1 \
     --recycling_steps 0 \
@@ -138,7 +144,7 @@ boltr predict "${INPUT_YAML}" \
     --output "${BOLTR_DIR}" \
     --output-format pdb \
     --write-full-pae \
-    --device cpu \
+    --device cuda --seed 42 \
     --diffusion-samples 1 \
     --recycling-steps 0 \
     --sampling-steps 10 \
@@ -160,7 +166,7 @@ python3 "${SCRIPT_DIR}/regression_compare_outputs.py" \
     --coord-atol "${COORD_ATOL}" \
     --plddt-rtol "${PLDDT_RTOL}" \
     --plddt-atol "${PLDDT_ATOL}" \
-    --pae-rtol "${PAE_RTOL}" \
+    --require-matrix pae --pae-rtol "${PAE_RTOL}" \
     --pae-atol "${PAE_ATOL}"
 compare_rc=$?
 set -e

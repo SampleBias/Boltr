@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 source = Path(__file__).resolve().parents[1] / "boltr-cli/src/accuracy_panel.py"
 spec = importlib.util.spec_from_file_location("accuracy_panel", source)
@@ -47,7 +48,8 @@ if name == 'failed':
 output = pathlib.Path(sys.argv[sys.argv.index('--output') + 1]) / name
 output.mkdir(parents=True)
 weights = pathlib.Path(sys.argv[sys.argv.index('--checkpoint') + 1])
-receipt = dict(record_id=name, status='predict_step_complete', seed=42, structure_source='native_diffusion',
+assert sys.argv[sys.argv.index('--device') + 1] == 'cuda'
+receipt = dict(engine='native', device='cuda:0', record_id=name, status='predict_step_complete', seed=42, structure_source='native_diffusion',
                checkpoint_sha256=hashlib.sha256(weights.read_bytes()).hexdigest(), step_scale=1.5,
                predict_args=dict(recycling_steps=1, sampling_steps=12, diffusion_samples=1, max_parallel_samples=1))
 if name == 'wrong_steps':
@@ -62,7 +64,8 @@ if name == 'wrong_steps':
             output = root / "run"
             settings = dict(engine="native", output=str(output), checkpoint=str(weights),
                             predictor=str(predictor), extra_mols_dir=None, cache_dir=None)
-            self.assertFalse(panel.run(settings, cases))
+            with patch.object(panel, "gpu_inventory", return_value=["mock A40"]):
+                self.assertFalse(panel.run(settings, cases))
             failed, wrong_steps, good = json.loads((output / "report.json").read_text())["cases"]
             self.assertEqual(failed["exit_code"], 17)
             self.assertIsNone(failed["lddt_ca"])
@@ -72,3 +75,17 @@ if name == 'wrong_steps':
             self.assertEqual(good["lddt_ca"], 1)
             self.assertGreater(good["peak_rss_bytes"], 0)
             self.assertGreater(good["wall_seconds"], 0)
+            self.assertIn("raw_evidence_error", good)
+            # The score remains independently verifiable even when the mock has no raw evidence.
+            with patch.object(panel, "gpu_inventory", side_effect=AssertionError):
+                self.assertFalse(panel.rescore(output, cases))
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    panel.rescore(output, cases[:-1])
+                (output / "good/out/good/good_model_0.pdb").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    panel.rescore(output, cases)
+
+    def test_workstation_cannot_launch_gpu_panel(self):
+        with patch.dict(panel.os.environ, {}, clear=True), patch.object(panel.subprocess, "run", side_effect=AssertionError):
+            with self.assertRaisesRegex(ValueError, "Runpod worker"):
+                panel.gpu_inventory()

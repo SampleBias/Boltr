@@ -3,12 +3,14 @@
 //! 1. Generate: `PYTHONPATH=boltz-reference/src python3 scripts/export_input_embedder_golden.py`
 //! 2. Opt-in: `BOLTR_RUN_INPUT_EMBEDDER_GOLDEN=1 scripts/cargo-tch test -p boltr-backend-tch --features tch-backend input_embedder_allclose_python_golden`
 
+#[path = "support/device.rs"]
+mod test_device;
+
 use std::path::Path;
 
 use boltr_backend_tch::checkpoint::load_tensor_from_safetensors;
 use boltr_backend_tch::{AtomEncoderFlags, InputEmbedder, InputEmbedderFeats};
 use tch::nn::VarStore;
-use tch::Device;
 
 fn fixture_path() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -23,7 +25,7 @@ fn golden_requested() -> bool {
 
 #[test]
 fn input_embedder_allclose_python_golden() {
-    if !golden_requested() {
+    if !golden_requested() && test_device::golden_device() == tch::Device::Cpu {
         return;
     }
     tch::maybe_init_cuda();
@@ -34,7 +36,7 @@ fn input_embedder_allclose_python_golden() {
         path.display()
     );
 
-    let device = Device::Cpu;
+    let device = test_device::golden_device();
     let token_s = 32_i64;
     let token_z = 16_i64;
     let atom_s = 16_i64;
@@ -68,8 +70,10 @@ fn input_embedder_allclose_python_golden() {
         flags,
         device,
     );
-    vs.load_partial(&path)
+    let missing = vs
+        .load_partial(&path)
         .unwrap_or_else(|e| panic!("VarStore::load_partial {}: {e}", path.display()));
+    assert!(missing.is_empty(), "missing weights: {missing:?}");
 
     let ref_pos = load_tensor_from_safetensors(&path, "golden.in_ref_pos", device).unwrap();
     let ref_charge = load_tensor_from_safetensors(&path, "golden.in_ref_charge", device).unwrap();
@@ -86,6 +90,7 @@ fn input_embedder_allclose_python_golden() {
         load_tensor_from_safetensors(&path, "golden.in_deletion_mean", device).unwrap();
 
     let feats = InputEmbedderFeats {
+        token_conditioning: None,
         ref_pos: &ref_pos,
         ref_charge: &ref_charge,
         ref_element: &ref_element,
@@ -101,6 +106,9 @@ fn input_embedder_allclose_python_golden() {
     };
 
     let out = emb.forward(&feats, false);
+    assert!(vs.variables().values().all(|p| p.device() == device));
+    assert_eq!((&ref_pos).device(), device);
+    assert_eq!(out.device(), device);
     let ref_out = load_tensor_from_safetensors(&path, "golden.s_inputs", device).unwrap();
     let diff = (out - &ref_out).abs().max();
     let rtol = 1e-4_f64;

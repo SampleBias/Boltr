@@ -38,7 +38,11 @@ if [[ ! -d "$VENV" ]]; then
 fi
 
 "$VENV/bin/pip" install -U pip
-"$VENV/bin/pip" install boltz
+packages=("boltz==2.2.1")
+if [[ -n "${BOLTR_BOLTZ_TORCH_VERSION:-}" ]]; then
+  packages+=("torch==$BOLTR_BOLTZ_TORCH_VERSION")
+fi
+"$VENV/bin/pip" install "${packages[@]}"
 
 "$VENV/bin/python" - <<'PY'
 import json

@@ -2,7 +2,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+#[cfg(any(feature = "tch", test))]
+use std::process::Stdio;
 
 use anyhow::{bail, Context, Result};
 use tracing::info;
@@ -30,22 +32,26 @@ pub fn predict_device_is_cuda(device: &str) -> bool {
 }
 
 /// True when the user already passed `--accelerator …` to the Boltz subprocess.
+#[cfg(any(feature = "tch", test))]
 fn user_set_boltz_accelerator(bolt_extra: &[String]) -> bool {
     bolt_extra
         .iter()
         .any(|arg| arg == "--accelerator" || arg.starts_with("--accelerator="))
 }
 
+#[cfg(any(feature = "tch", test))]
 fn user_set_boltz_kernel_mode(bolt_extra: &[String]) -> bool {
     bolt_extra
         .iter()
         .any(|arg| arg == "--no_kernels" || arg == "--no-kernels")
 }
 
+#[cfg(any(feature = "tch", test))]
 fn should_disable_boltz_kernels_by_default() -> bool {
     !boltz_kernel_probe_allows_enable()
 }
 
+#[cfg(any(feature = "tch", test))]
 fn env_truthy(name: &str) -> bool {
     std::env::var(name)
         .map(|v| {
@@ -55,6 +61,7 @@ fn env_truthy(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(any(feature = "tch", test))]
 fn boltz_kernel_probe_allows_enable() -> bool {
     if !env_truthy("BOLTR_BOLTZ_USE_KERNELS") {
         return false;
@@ -146,6 +153,7 @@ pub fn resolve_boltz_matmul_precision() -> Option<String> {
 }
 
 /// `--preprocess-boltz-cpu` or `BOLTR_PREPROCESS_BOLTZ_CPU=1`.
+#[cfg(feature = "tch")]
 pub fn resolve_force_boltz_cpu(cli_flag: bool) -> bool {
     cli_flag
         || std::env::var("BOLTR_PREPROCESS_BOLTZ_CPU")
@@ -155,6 +163,7 @@ pub fn resolve_force_boltz_cpu(cli_flag: bool) -> bool {
 
 /// Detect explicit use of the deprecated post-Boltz cache-clear option so we can warn.
 /// Disabled by default; no subprocess is started even when requested.
+#[cfg(any(feature = "tch", test))]
 pub fn resolve_post_boltz_empty_cache(cli_flag: bool, predict_cuda: bool) -> bool {
     if !predict_cuda {
         return false;
@@ -175,6 +184,7 @@ pub fn resolve_post_boltz_empty_cache(cli_flag: bool, predict_cuda: bool) -> boo
 ///
 /// Used for `--device auto` memory policy: when exactly **one** GPU is visible, Boltz preprocess defaults to CPU
 /// so its peak does not stack with LibTorch on the same card (unless opted out).
+#[cfg(any(feature = "tch", test))]
 pub fn parent_visible_cuda_device_count() -> usize {
     if let Ok(s) = std::env::var("CUDA_VISIBLE_DEVICES") {
         let t = s.trim();
@@ -196,6 +206,7 @@ pub fn parent_visible_cuda_device_count() -> usize {
 /// Opt out of `--device auto` defaulting Boltz to CPU on a single visible GPU (restore Boltz GPU for speed).
 ///
 /// CLI `--preprocess-auto-boltz-gpu` or env `BOLTR_AUTO_BOLTZ_GPU=1` / `true`.
+#[cfg(feature = "tch")]
 pub fn resolve_auto_boltz_gpu_opt_out(cli_flag: bool) -> bool {
     cli_flag
         || std::env::var("BOLTR_AUTO_BOLTZ_GPU")
@@ -209,6 +220,7 @@ pub fn resolve_auto_boltz_gpu_opt_out(cli_flag: bool) -> bool {
 /// When true, Boltz subprocess should use `--accelerator cpu` for memory: only for `--device auto` with LibTorch on CUDA,
 /// a single visible GPU, and no opt-out.
 #[must_use]
+#[cfg(any(feature = "tch", test))]
 pub fn auto_default_boltz_cpu_for_memory(
     device_requested: Option<&str>,
     predict_cuda: bool,
@@ -276,7 +288,7 @@ fn auto_boltz_gpu_allowed_by_free_vram() -> bool {
     }
 }
 
-#[cfg(not(feature = "tch"))]
+#[cfg(all(not(feature = "tch"), test))]
 fn auto_boltz_gpu_allowed_by_free_vram() -> bool {
     false
 }
@@ -287,6 +299,7 @@ fn auto_boltz_gpu_allowed_by_free_vram() -> bool {
 /// - On a **single** GPU, Boltz defaults to **`--accelerator gpu`** (upstream default); set **`--preprocess-boltz-cpu`** to force CPU Boltz if LibTorch OOMs after Boltz.
 /// - When **`--device auto`** resolves to CUDA and exactly one GPU is visible, **`auto_default_boltz_cpu`** defaults Boltz to CPU unless **`--preprocess-auto-boltz-gpu`** / `BOLTR_AUTO_BOLTZ_GPU`.
 /// - When **`--device cpu`** for LibTorch, upstream Boltz must also get **`--accelerator cpu`**, or it keeps the default GPU path and can fail (e.g. cuSOLVER) despite the user choosing CPU.
+#[cfg(any(feature = "tch", test))]
 pub fn bolt_preprocess_args_for_predict(
     device: &str,
     bolt_extra: &[String],
@@ -318,6 +331,7 @@ pub fn bolt_preprocess_args_for_predict(
 }
 
 /// Compatibility no-op: a fresh process cannot clear another process's CUDA allocator.
+#[cfg(feature = "tch")]
 pub fn maybe_post_boltz_empty_cache(_bolt_command: Option<&str>) -> Result<()> {
     tracing::warn!("post-Boltz empty_cache is deprecated and ignored: a new Python process cannot release the native worker's allocator; Boltz process exit already releases its allocations");
     Ok(())

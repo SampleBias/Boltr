@@ -1,5 +1,7 @@
 # Boltr prediction quality and performance review
 
+This document describes the pre-migration baseline and its proposed changes. The current submission and worker setup are in the [terminal quickstart](../QUICKSTART.md).
+
 Review date: 2026-09-16. Reviewed checkout: `9a0e336e256c4f5ecde346b437207237cfcaa74c` on `main`.
 
 Status: proposed implementation plan for approval. Application source is unchanged. This review covers the active CLI, preprocessing, featurization, native model, sampling, confidence/affinity, output/QC, web job execution, RunPod transport, build configuration, and validation paths. It distinguishes verified code behavior from improvements that still require GPU measurements.

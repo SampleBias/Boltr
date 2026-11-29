@@ -142,7 +142,7 @@ fn align_token_atom_onehot(t: Tensor, n_tok: i64, n_atom: i64, key: &str) -> Res
     Ok(out.to_kind(Kind::Float))
 }
 
-/// Boltz `frames_idx`: int64 `[B, N_tokens, 3]`. Squeezes a trailing ensemble dim of size 1.
+/// Boltz frame indices use the single inference ensemble and the collated token axis.
 fn take_frames_idx(batch: &FeatureBatch, n_tok: i64, device: Device) -> Result<Tensor> {
     let b = match batch.get_f32("token_pad_mask") {
         Some(a) => a.shape()[0] as i64,
@@ -154,7 +154,10 @@ fn take_frames_idx(batch: &FeatureBatch, n_tok: i64, device: Device) -> Result<T
         );
         return Ok(Tensor::zeros(&[b, n_tok, 3], (Kind::Int64, device)));
     };
-    let mut t = i64_to_tensor(a, device);
+    normalize_frames_idx(i64_to_tensor(a, device), n_tok)
+}
+
+fn normalize_frames_idx(mut t: Tensor, n_tok: i64) -> Result<Tensor> {
     let dims = t.size();
     match dims.len() {
         3 => {}
@@ -239,6 +242,30 @@ impl OwnedTemplateTensors {
     fn from_collate(batch: &FeatureBatch, n_tok: i64, device: Device) -> Result<Option<Self>> {
         if batch.tensors.get("template_restype").is_none() {
             tracing::debug!("collate missing template_restype; template pair bias will be omitted");
+            return Ok(None);
+        }
+        let mask = batch
+            .get_f32("template_mask")
+            .context("missing f32 template_mask")?;
+        let tokens = match mask.shape() {
+            [batch_size, templates, tokens] | [batch_size, 1, templates, tokens]
+                if *batch_size > 0 && *templates > 0 =>
+            {
+                *tokens
+            }
+            shape => bail!("invalid template_mask shape {shape:?}"),
+        };
+        anyhow::ensure!(
+            tokens >= n_tok as usize,
+            "template_mask is shorter than the token axis"
+        );
+        let has_force = match batch.tensors.get("template_force") {
+            None => false,
+            Some(FeatureTensor::F32(force)) => force.iter().any(|&f| f != 0.0),
+            Some(_) => bail!("template_force must be f32"),
+        };
+        // Masked aggregation followed by ReLU and a bias-free projection yields zero.
+        if !has_force && mask.iter().all(|&v| v == 0.0) {
             return Ok(None);
         }
         let restype = align_template_token_dim(
@@ -434,6 +461,7 @@ pub struct OwnedPredictTensors {
     atom_backbone_feat: Option<Tensor>,
     /// Token-level `modified` (int); used when checkpoint enables `use_residue_feats_atoms`.
     modified: Tensor,
+    method_feature: Tensor,
     affinity_token_mask: Option<Tensor>,
     affinity_mw: Option<Tensor>,
     /// Dummy or real template block from the featurizer (`template_restype`, frames, masks).
@@ -442,10 +470,66 @@ pub struct OwnedPredictTensors {
     potentials: OwnedPotentialTensors,
 }
 
+/// Center and rotate the native CCD conformers on the worker CPU before GPU transfer.
+pub(super) fn native_reference_positions(batch: &FeatureBatch) -> Result<Tensor> {
+    use boltr_backend_tch::boltz2::diffusion_geometry::{
+        augment_reference_conformers, compute_random_augmentation,
+    };
+    let raw = take_f32(batch, "ref_pos", Device::Cpu)?;
+    let uid = batch
+        .get_i64("ref_space_uid")
+        .context("missing ref_space_uid")?;
+    let uid_tensor = i64_to_tensor(uid, Device::Cpu);
+    let atom_mask = take_f32(batch, "atom_pad_mask", Device::Cpu)?;
+    let resolved = take_f32(batch, "atom_resolved_mask", Device::Cpu)?;
+    anyhow::ensure!(
+        uid.ndim() == 2
+            && uid_tensor.size() == resolved.size()
+            && resolved.size() == atom_mask.size()
+            && raw.size() == [uid.shape()[0] as i64, uid.shape()[1] as i64, 3],
+        "invalid reference atom feature shapes"
+    );
+    let mut positions = Vec::with_capacity(uid.shape()[0]);
+    for (b, row) in uid.outer_iter().enumerate() {
+        let last = row
+            .iter()
+            .copied()
+            .max()
+            .context("empty reference atom input")?;
+        anyhow::ensure!(
+            last >= 0 && last < row.len() as i64 && row.iter().all(|&id| id >= 0),
+            "invalid reference space IDs"
+        );
+        let b = b as i64;
+        if last == 0 {
+            positions.push(raw.get(b));
+        } else {
+            let (rotations, translations) =
+                compute_random_augmentation(last + 1, Device::Cpu, Kind::Float);
+            positions.push(augment_reference_conformers(
+                &raw.get(b),
+                &uid_tensor.get(b),
+                &resolved.get(b),
+                &atom_mask.get(b),
+                &rotations,
+                &translations,
+            ));
+        }
+    }
+    Ok(Tensor::stack(&positions, 0))
+}
+
 impl OwnedPredictTensors {
     pub fn from_collate(coll: &InferenceCollateResult, device: Device) -> Result<Self> {
+        Self::with_ref_pos(coll, device, take_f32(&coll.batch, "ref_pos", device)?)
+    }
+
+    fn with_ref_pos(
+        coll: &InferenceCollateResult,
+        device: Device,
+        ref_pos: Tensor,
+    ) -> Result<Self> {
         let batch = &coll.batch;
-        let ref_pos = take_f32(batch, "ref_pos", device)?;
         let ref_charge = take_f32(batch, "ref_charge", device)?;
         let ref_element = take_f32(batch, "ref_element", device)?;
         let atom_pad_mask = take_f32(batch, "atom_pad_mask", device)?;
@@ -546,6 +630,7 @@ impl OwnedPredictTensors {
             ref_atom_name_chars,
             atom_backbone_feat,
             modified,
+            method_feature: take_i64(batch, "method_feature", device)?,
             affinity_token_mask,
             affinity_mw,
             templates,
@@ -558,6 +643,12 @@ impl OwnedPredictTensors {
         atom_encoder_batch: Option<&'a AtomEncoderBatchFeats<'a>>,
     ) -> InputEmbedderFeats<'a> {
         InputEmbedderFeats {
+            token_conditioning: Some(boltr_backend_tch::TokenConditioningFeats {
+                method: &self.method_feature,
+                modified: &self.modified,
+                cyclic_period: &self.cyclic_period,
+                mol_type: &self.mol_type,
+            }),
             ref_pos: &self.ref_pos,
             ref_charge: &self.ref_charge,
             ref_element: &self.ref_element,
@@ -683,14 +774,11 @@ impl OwnedPredictTensors {
     }
 }
 
-/// Run full `predict_step` from a collated batch (single-example or multi-example stack).
-///
-/// Template tensors from the featurizer (real or dummy zeros) are passed when the model was built
-/// with `TemplateV2Module` (`use_templates` in checkpoint hparams). Dummy all-zero templates match
-/// Python inference with no YAML templates: the module still runs, mask-weighted bias is ~zero.
-pub fn predict_step_from_collate(
+/// Run the native featurizer's collated, unaugmented chemistry through structure prediction.
+pub fn predict_step_from_native_features(
     model: &Boltz2Model,
     coll: &InferenceCollateResult,
+    ref_pos: &Tensor,
     recycling_steps: Option<i64>,
     sampling_steps: Option<i64>,
     diffusion_samples: i64,
@@ -698,7 +786,7 @@ pub fn predict_step_from_collate(
     use_potentials: bool,
 ) -> Result<PredictStepOutput> {
     let device = model.device();
-    let owned = OwnedPredictTensors::from_collate(coll, device)?;
+    let owned = OwnedPredictTensors::with_ref_pos(coll, device, ref_pos.to_device(device))?;
     tch::no_grad(|| {
         let atom_encoder_batch = AtomEncoderBatchFeats {
             ref_atom_name_chars: Some(&owned.ref_atom_name_chars),
@@ -735,7 +823,7 @@ pub fn predict_step_from_collate(
         let steering = Some(SteeringParams::from_use_potentials(use_potentials));
         let potential_feats = owned.potential_batch_feats();
         let tmpl = owned.template_feats();
-        if model.use_templates() && tmpl.is_none() {
+        if model.use_templates() && !coll.batch.tensors.contains_key("template_restype") {
             bail!(
                 "checkpoint enables templates, but collated features are missing template_restype (and sibling template_* tensors)"
             );
@@ -787,6 +875,30 @@ mod tests {
     }
 
     #[test]
+    fn seeded_reference_conformers_repeat_exactly_before_cuda_transfer() {
+        let mut batch = FeatureBatch::new();
+        batch.insert_f32(
+            "ref_pos",
+            ndarray::array![[[0_f32, 0., 0.], [1., 0., 0.], [3., 4., 5.], [0., 0., 0.]]].into_dyn(),
+        );
+        batch.insert_i64(
+            "ref_space_uid",
+            ndarray::array![[0_i64, 0, 1, 0]].into_dyn(),
+        );
+        for key in ["atom_resolved_mask", "atom_pad_mask"] {
+            batch.insert_f32(key, ndarray::array![[1_f32, 1., 1., 0.]].into_dyn());
+        }
+        tch::manual_seed(42);
+        let first = native_reference_positions(&batch).unwrap();
+        tch::manual_seed(42);
+        let second = native_reference_positions(&batch).unwrap();
+        let raw = take_f32(&batch, "ref_pos", Device::Cpu).unwrap();
+        assert!(first.equal(&second));
+        assert!(first.narrow(1, 2, 2).equal(&raw.narrow(1, 2, 2)));
+        assert!(!first.narrow(1, 0, 2).equal(&raw.narrow(1, 0, 2)));
+    }
+
+    #[test]
     fn from_collate_uses_featurizer_token_to_rep_atom_not_zeros() {
         tch::maybe_init_cuda();
         let coll = load_input_smoke_collate();
@@ -821,13 +933,19 @@ mod tests {
     }
 
     #[test]
-    fn from_collate_loads_dummy_template_restype() {
+    fn from_collate_skips_empty_templates_and_preserves_active_templates() {
         tch::maybe_init_cuda();
-        let coll = load_input_smoke_collate();
+        let mut coll = load_input_smoke_collate();
+        let owned = OwnedPredictTensors::from_collate(&coll, Device::Cpu).expect("from_collate");
+        assert!(owned.template_feats().is_none());
+        let Some(FeatureTensor::F32(mask)) = coll.batch.tensors.get_mut("template_mask") else {
+            panic!("fixture needs a template mask")
+        };
+        *mask.iter_mut().next().unwrap() = 1.0;
         let owned = OwnedPredictTensors::from_collate(&coll, Device::Cpu).expect("from_collate");
         let restype = owned
             .template_restype()
-            .expect("smoke collate includes dummy template_restype");
+            .expect("an active template row must be transferred");
         let dims = restype.size();
         assert_eq!(
             dims.len(),
@@ -860,3 +978,9 @@ mod tests {
         assert!(feats.chiral_atom_index.is_some());
     }
 }
+
+#[cfg(test)]
+mod replay;
+
+#[cfg(test)]
+mod input_parity;

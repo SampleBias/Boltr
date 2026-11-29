@@ -51,6 +51,19 @@ The confidence frame fixture runs by default in backend library tests:
 | pTM, ipTM, ligand/protein ipTM and directional chain-pair ipTM | `1e-5` | `1e-7` | Same reference fixture; sampled geometry includes invalid frames and padding |
 | Confidence sample chunking | `1e-4` | `1e-5` | [`confidence.rs`](../boltr-backend-tch/src/boltz2/confidence.rs), mixed protein/ligand inputs |
 
+### Released-checkpoint CUDA replay
+
+Run the capture on a Runpod GPU with Boltz 2.2.1 and an untemplated, unconstrained input. The capture uses one sample, one recycle, 12 sampler steps, float32 math and unfused reference kernels. It records each Gaussian draw, rigid transform, conditioning tensor, denoised coordinate set and confidence output during that prediction.
+
+```sh
+python scripts/export_structure_replay.py case.yaml "$BOLTZ_CACHE/boltz2_conf.ckpt" "$BOLTZ_CACHE" capture
+export BOLTR_REPLAY_FIXTURE="$PWD/capture/structure_replay.safetensors"
+export BOLTR_REPLAY_CHECKPOINT="$BOLTZ_CACHE/boltz2_conf.safetensors"
+bash scripts/cargo-tch test --locked --release -p boltr-backend-tch --features tch-backend --lib replay_release_diffusion_and_confidence -- --ignored --nocapture
+```
+
+The test uses the captured trunk tensors and verifies the release export hashes. It compares conditioning, each individual denoiser and update with its captured upstream inputs, and the final coordinates from the uninterrupted native sampler with identical draws. Confidence uses the upstream coordinates and predicted distogram to isolate its stack and heads. The log reports shape agreement, maximum and mean absolute error, and the fraction of elements outside tolerance for each comparison. Window indexing and coordinate handoff must match exactly. Confidence TM scores use `rtol=1e-5, atol=1e-7`. Other float activations use `rtol=1e-4, atol=1e-5`.
+
 ## End-to-end regression (`boltr` vs `boltz`)
 
 Default env-based tolerances in [`scripts/regression_compare_predict.sh`](../scripts/regression_compare_predict.sh) and [`scripts/regression_tol.env.example`](../scripts/regression_tol.env.example). These are **looser** than layer goldens: full-pipeline outputs vary with dtype, ordering, and writer details.

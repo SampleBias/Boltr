@@ -1,0 +1,115 @@
+{
+  "source_job": "[redacted]",
+  "worker": "A40 48 GB",
+  "worker_executable": "/workspace/boltr-runs/ut113/bin/boltr-v4",
+  "worker_executable_sha256": {
+    "/workspace/boltr-runs/ut113/bin/boltr-v4": "cd113652833a0726942fa7e7f3e90926aec93887386b60daf9de3f7cdc9bccef",
+    "/workspace/boltr-runs/ut113/bin/native-v4": "039adc3f4af1fc6aa8f077dc064d2532c6667fdca056fb3bca9c302d56d00d20"
+  },
+  "same_job_sha256_exact_count": 13,
+  "direct_repeat": {
+    "worker_exit": 0,
+    "elapsed_seconds": 20.533710681949742,
+    "source_job": "[redacted]",
+    "source_script_sha256": "9617296b00451128f2dcc24f2a2d2ecbc5004e04b5fb6fbd4392aa54dc61ec27"
+  },
+  "command_change": "output directory only",
+  "predeclared_coordinate_rtol": 0.001,
+  "predeclared_coordinate_atol_angstrom": 0.0001,
+  "atom_count": 1031,
+  "component_count": 3093,
+  "aligned_components_outside_gate": 0,
+  "aligned_max_component_delta_angstrom": 1.0658141036401503e-14,
+  "aligned_all_atom_rmsd_angstrom": 5.007673178281615e-15,
+  "pdb_plddt_max_delta_points": 0.0,
+  "comparator_exit": 0,
+  "comparator_log": "Numerical comparisons executed: 6\nAll required comparisons passed.\n",
+  "sha256": {
+    "9smt/9smt_model_0.cif": {
+      "on_pod_submitted_job": "6ca72798520c3f5ab49c9325d675ec37afa4538be7bb969234f3029f623c8a8d",
+      "terminal_download": "6ca72798520c3f5ab49c9325d675ec37afa4538be7bb969234f3029f623c8a8d",
+      "independent_direct_repeat": "6ca72798520c3f5ab49c9325d675ec37afa4538be7bb969234f3029f623c8a8d"
+    },
+    "9smt/9smt_model_0.pdb": {
+      "on_pod_submitted_job": "be63bcaefcb038b22e31c46b13a210ec63cf94c1087a32ed977f16e59df02c17",
+      "terminal_download": "be63bcaefcb038b22e31c46b13a210ec63cf94c1087a32ed977f16e59df02c17",
+      "independent_direct_repeat": "be63bcaefcb038b22e31c46b13a210ec63cf94c1087a32ed977f16e59df02c17"
+    },
+    "9smt/9smt_model_0.qc.json": {
+      "on_pod_submitted_job": "6f912d7ada4b054ccd29cec96ff39a5edad4bcb95dcd310fe6531232ee9124c9",
+      "terminal_download": "6f912d7ada4b054ccd29cec96ff39a5edad4bcb95dcd310fe6531232ee9124c9",
+      "independent_direct_repeat": "6f912d7ada4b054ccd29cec96ff39a5edad4bcb95dcd310fe6531232ee9124c9"
+    },
+    "9smt/9smt_model_0.qc.txt": {
+      "on_pod_submitted_job": "c01684e549d4a8b9808e40eb801c4e8a79bd65943b3a67b414dfc96fdcf5e39d",
+      "terminal_download": "c01684e549d4a8b9808e40eb801c4e8a79bd65943b3a67b414dfc96fdcf5e39d",
+      "independent_direct_repeat": "c01684e549d4a8b9808e40eb801c4e8a79bd65943b3a67b414dfc96fdcf5e39d"
+    },
+    "9smt/9smt_native_predict_debug.json": {
+      "on_pod_submitted_job": "c243b5d03c66457f8e065c73466331b4a8d44c6db48a3f239cee7bb27ab707f5",
+      "terminal_download": "c243b5d03c66457f8e065c73466331b4a8d44c6db48a3f239cee7bb27ab707f5",
+      "independent_direct_repeat": "c243b5d03c66457f8e065c73466331b4a8d44c6db48a3f239cee7bb27ab707f5"
+    },
+    "9smt/boltr_predict_complete.txt": {
+      "on_pod_submitted_job": "3c82dd03b1f04f70aaa24d77d4e9a5930f36fc5dc6c9c1ca13aa189512a6912c",
+      "terminal_download": "3c82dd03b1f04f70aaa24d77d4e9a5930f36fc5dc6c9c1ca13aa189512a6912c",
+      "independent_direct_repeat": "3c82dd03b1f04f70aaa24d77d4e9a5930f36fc5dc6c9c1ca13aa189512a6912c"
+    },
+    "9smt/confidence_9smt_model_0.json": {
+      "on_pod_submitted_job": "fea372f70d49c2376a3f322690d9e8037332bdc16831fd3582198ea146edda8c",
+      "terminal_download": "fea372f70d49c2376a3f322690d9e8037332bdc16831fd3582198ea146edda8c",
+      "independent_direct_repeat": "fea372f70d49c2376a3f322690d9e8037332bdc16831fd3582198ea146edda8c"
+    },
+    "9smt/diagnostics/raw/sample_0.pdb": {
+      "on_pod_submitted_job": "be63bcaefcb038b22e31c46b13a210ec63cf94c1087a32ed977f16e59df02c17",
+      "terminal_download": "be63bcaefcb038b22e31c46b13a210ec63cf94c1087a32ed977f16e59df02c17",
+      "independent_direct_repeat": "be63bcaefcb038b22e31c46b13a210ec63cf94c1087a32ed977f16e59df02c17"
+    },
+    "9smt/diagnostics/raw/sample_0.qc.json": {
+      "on_pod_submitted_job": "4ef7d38a8b4c6b71e9c700dd6c229896fba63dcd6b1f918014b8586884fe2cdc",
+      "terminal_download": "4ef7d38a8b4c6b71e9c700dd6c229896fba63dcd6b1f918014b8586884fe2cdc",
+      "independent_direct_repeat": "4ef7d38a8b4c6b71e9c700dd6c229896fba63dcd6b1f918014b8586884fe2cdc"
+    },
+    "boltr_architecture.json": {
+      "on_pod_submitted_job": "14be83af745eab34d028cfd0f1f5d6e902f30ce143fc920f4f7c8be926491f8a",
+      "terminal_download": "14be83af745eab34d028cfd0f1f5d6e902f30ce143fc920f4f7c8be926491f8a",
+      "independent_direct_repeat": "14be83af745eab34d028cfd0f1f5d6e902f30ce143fc920f4f7c8be926491f8a"
+    },
+    "boltr_predict_args.json": {
+      "on_pod_submitted_job": "112081dccc9358081c5c1f91046c717fb15a89c5876176e8f2db1b612d05fa4f",
+      "terminal_download": "112081dccc9358081c5c1f91046c717fb15a89c5876176e8f2db1b612d05fa4f",
+      "independent_direct_repeat": "112081dccc9358081c5c1f91046c717fb15a89c5876176e8f2db1b612d05fa4f"
+    },
+    "boltr_run_summary.json": {
+      "on_pod_submitted_job": "54bf76fa0c10b47560061ce14d2880ea14774690508f2b2e0196949b60c3acd1",
+      "terminal_download": "54bf76fa0c10b47560061ce14d2880ea14774690508f2b2e0196949b60c3acd1",
+      "independent_direct_repeat": "54bf76fa0c10b47560061ce14d2880ea14774690508f2b2e0196949b60c3acd1"
+    },
+    "worker.log": {
+      "on_pod_submitted_job": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "terminal_download": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "independent_direct_repeat": null
+    }
+  },
+  "9smt/9smt_model_0.qc.json": {
+    "compared_floating_values": 760,
+    "max_absolute_delta": 0.0,
+    "outside": 0
+  },
+  "9smt/confidence_9smt_model_0.json": {
+    "compared_floating_values": 7,
+    "max_absolute_delta": 0.0,
+    "outside": 0
+  },
+  "9smt/9smt_native_predict_debug.json": {
+    "compared_floating_values": 8,
+    "max_absolute_delta": 0.0,
+    "outside": 0
+  },
+  "9smt/boltr_predict_complete.txt": {
+    "compared_floating_values": 12,
+    "max_absolute_delta": 0.0,
+    "outside": 0
+  },
+  "retirement_gate": "passed"
+}

@@ -1,0 +1,53 @@
+{
+  "crop_to_all_atom_map_len": 1013,
+  "mapped_atom_count": 1013,
+  "n_atoms_struct": 1013,
+  "n_featurized": 1013,
+  "raw_sample_atom_coords_shape": [
+    1,
+    1024,
+    3
+  ],
+  "record_id": "9wgh",
+  "samples": [
+    {
+      "applied_atom_count": 1013,
+      "confidence_available": true,
+      "coord_stats": {
+        "atom_count": 1024,
+        "finite_scalar_count": 3072,
+        "max_xyz": [
+          29.43490982055664,
+          20.711517333984375,
+          21.684947967529297
+        ],
+        "min_xyz": [
+          -28.034587860107422,
+          -12.166013717651367,
+          -24.47150230407715
+        ],
+        "near_zero_atom_count": 0,
+        "non_finite_scalar_count": 0
+      },
+      "fail_reasons": [],
+      "first_failed_geometry": {
+        "backbone_bond_distances": [],
+        "ca_ca_distances": [],
+        "omega_torsions": [],
+        "peptide_bond_distances": []
+      },
+      "qc_passed_after_relax": true,
+      "qc_passed_before_relax": true,
+      "ranking_metric": "confidence_score",
+      "ranking_score": 0.5596117377281189,
+      "raw_pdb": "diagnostics/raw/sample_0.pdb",
+      "raw_plddt_error": null,
+      "raw_qc_json": "diagnostics/raw/sample_0.qc.json",
+      "relaxation_attempted": false,
+      "relaxation_max_displacement_angstrom": 0.0,
+      "sample": 0,
+      "steric_clashes": 0
+    }
+  ],
+  "selected_sample_after_qc": 0
+}

@@ -104,8 +104,8 @@ pub use tokenize::boltz2::{compute_frame, tokenize_structure, TokenBondV2, Token
 /// Backward-compatible name for parsed YAML root.
 pub type BoltzConfig = BoltzInput;
 pub use collate_pad::{
-    collate_inference_batches, pad_to_max_f32, InferenceCollateError, InferenceCollateResult,
-    PadToMaxResult,
+    collate_inference_batches, collate_single_inference_batch, pad_to_max_f32,
+    InferenceCollateError, InferenceCollateResult, PadToMaxResult,
 };
 pub use download::download_model_assets;
 pub use feature_batch::{
@@ -123,13 +123,14 @@ pub use inference_dataset::{
     atom_features_from_inference_input_with_ensemble, ensemble_features_for_inference_mode,
     featurized_atom_token_sum, inference_feature_batch_with_msa_limit, load_input,
     msa_features_from_inference_input, msa_features_from_inference_input_with_limit,
-    parse_manifest_json, parse_manifest_path, symmetry_features_from_inference_input,
-    template_features_from_tokenized, token_features_from_inference_input,
-    tokenize_boltz2_inference, trunk_smoke_feature_batch_from_inference_input,
+    parse_manifest_json, parse_manifest_path, prediction_features,
+    symmetry_features_from_inference_input, template_features_from_tokenized,
+    token_features_from_inference_input, tokenize_boltz2_inference,
+    trunk_smoke_feature_batch_from_inference_input,
     trunk_smoke_feature_batch_from_inference_input_with_ensemble, validate_inference_chemistry,
     validate_inference_templates, Boltz2ChainInfo, Boltz2InferenceInput, Boltz2InterfaceInfo,
     Boltz2Manifest, Boltz2Record, Boltz2Tokenized, Boltz2Tokenizer, InferenceEnsembleMode,
-    StructureInfo, TemplateInfo, TokenizeBoltz2Input,
+    PredictionFeatures, StructureInfo, TemplateInfo, TokenizeBoltz2Input,
 };
 pub use ligand_exclusion::{is_ligand_excluded, LIGAND_EXCLUSION_CODES, LIGAND_EXCLUSION_COUNT};
 pub use msa::{write_a3m, MsaProcessor};

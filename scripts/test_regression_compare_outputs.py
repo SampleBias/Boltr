@@ -41,6 +41,14 @@ class ComparisonTests(unittest.TestCase):
         self.fixture()
         self.assertEqual(self.compare(), 0)
 
+    def test_single_proper_rigid_transform_for_entire_complex(self):
+        xyz = np.array([[0., 0, 0], [1, 0, 0], [0, 1, 0], [2, 1, 3], [2, 2, 3], [2, 1, 4]])
+        moving = xyz[:, [1, 2, 0]] + [5, 2, -3]
+        self.assertTrue(np.allclose(*comparator.align_complex(xyz, moving)))
+        moving[3:] += [2, 0, 0]
+        self.assertFalse(np.allclose(*comparator.align_complex(xyz, moving)))
+        self.assertFalse(np.allclose(*comparator.align_complex(xyz, xyz * [-1, 1, 1])))
+
     def test_missing_confidence_fails(self):
         self.fixture()
         (self.right / "confidence_case_model_0.json").unlink()

@@ -1,0 +1,122 @@
+{
+  "atom_s": 128,
+  "atom_z": 16,
+  "token_s": 384,
+  "token_z": 128,
+  "num_bins": 64,
+  "embedder_args": {
+    "atom_encoder_depth": 3,
+    "atom_encoder_heads": 4,
+    "add_mol_type_feat": true,
+    "add_method_conditioning": true,
+    "add_modified_flag": true,
+    "add_cyclic_flag": true
+  },
+  "msa_args": {
+    "msa_s": 64,
+    "msa_blocks": 4,
+    "msa_dropout": 0.15,
+    "z_dropout": 0.25,
+    "miniformer_blocks": false,
+    "pairwise_head_width": 32,
+    "pairwise_num_heads": 4,
+    "use_paired_feature": true,
+    "activation_checkpointing": true,
+    "use_trifast": true
+  },
+  "pairformer_args": {
+    "num_blocks": 64,
+    "num_heads": 16,
+    "dropout": 0.25,
+    "post_layer_norm": false,
+    "activation_checkpointing": true,
+    "use_trifast": true
+  },
+  "score_model_args": {
+    "sigma_data": 16,
+    "dim_fourier": 256,
+    "atom_encoder_depth": 3,
+    "atom_encoder_heads": 4,
+    "token_transformer_depth": 24,
+    "token_transformer_heads": 16,
+    "atom_decoder_depth": 3,
+    "atom_decoder_heads": 4,
+    "conditioning_transition_layers": 2,
+    "transformer_post_ln": false,
+    "activation_checkpointing": true
+  },
+  "diffusion_process_args": {
+    "sigma_min": 0.0004,
+    "sigma_max": 160.0,
+    "sigma_data": 16.0,
+    "rho": 7,
+    "P_mean": -1.2,
+    "P_std": 1.5,
+    "gamma_0": 0.8,
+    "gamma_min": 1.0,
+    "noise_scale": 1.0,
+    "step_scale": 1.0,
+    "step_scale_random": [
+      1.0,
+      1.1,
+      1.2,
+      1.3,
+      1.4,
+      1.5
+    ],
+    "mse_rotational_alignment": true,
+    "coordinate_augmentation": true,
+    "alignment_reverse_diff": true,
+    "synchronize_sigmas": false
+  },
+  "confidence_model_args": {
+    "use_gaussian": false,
+    "num_dist_bins": 64,
+    "max_dist": 22,
+    "use_miniformer": false,
+    "no_trunk_feats": false,
+    "add_s_to_z_prod": true,
+    "add_s_input_to_s": true,
+    "use_s_diffusion": false,
+    "add_z_input_to_z": true,
+    "pairformer_args": {
+      "num_blocks": 8,
+      "num_heads": 16,
+      "dropout": 0.25
+    },
+    "confidence_args": {
+      "num_plddt_bins": 50,
+      "num_pde_bins": 64,
+      "num_pae_bins": 64,
+      "relative_confidence": "none",
+      "use_separate_heads": true
+    }
+  },
+  "atom_feature_dim": 388,
+  "template_args": {
+    "template_dim": 64,
+    "template_blocks": 2,
+    "activation_checkpointing": true,
+    "use_trifast": true
+  },
+  "confidence_prediction": true,
+  "affinity_prediction": false,
+  "token_level_confidence": true,
+  "skip_run_structure": false,
+  "atoms_per_window_queries": 32,
+  "atoms_per_window_keys": 128,
+  "min_dist": 2.0,
+  "max_dist": 22.0,
+  "fix_sym_check": true,
+  "cyclic_pos_enc": true,
+  "aggregate_distogram": true,
+  "bond_type_feature": true,
+  "use_no_atom_char": false,
+  "use_atom_backbone_feat": false,
+  "use_residue_feats_atoms": false,
+  "conditioning_cutoff_min": 4.0,
+  "conditioning_cutoff_max": 20.0,
+  "use_templates": true,
+  "predict_bfactor": true,
+  "use_templates_v2": true
+}

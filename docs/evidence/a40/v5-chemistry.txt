@@ -1,0 +1,3 @@
+Exported 20 molecules; supply --extra-mols-dir cache-reuse/.boltr-chemistry-l3jq8tsm/json
+Verified canonical chemistry cache-reuse/canonical-chemistry
+Reused verified canonical chemistry cache-reuse/canonical-chemistry

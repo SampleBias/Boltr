@@ -1,0 +1,328 @@
+warning: unused workspace dependency `numpy`
+  --> Cargo.toml:40:1
+   |
+40 | numpy = "0.20"
+   | ^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `numpy`
+warning: workspace (manifest) generated 1 warning
+warning: unused import: `Kind`
+ --> boltr-backend-tch/src/boltz2/featurizer_bridge.rs:8:19
+  |
+8 | use tch::{Device, Kind, Tensor};
+  |                   ^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `q_len`
+   --> boltr-backend-tch/src/attention/pair_bias.rs:225:13
+    |
+225 |         let q_len = s.size()[1];
+    |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_q_len`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `k_len`
+   --> boltr-backend-tch/src/attention/pair_bias.rs:226:13
+    |
+226 |         let k_len = k_in.size()[1];
+    |             ^^^^^ help: if this is intentional, prefix it with an underscore: `_k_len`
+
+warning: variable does not need to be mutable
+   --> boltr-backend-tch/src/boltz2/confidence.rs:589:13
+    |
+589 |         let mut z = z.repeat_interleave_self_int(multiplicity, Some(0), None);
+    |             ----^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `s_inputs`
+   --> boltr-backend-tch/src/boltz2/confidence.rs:590:13
+    |
+590 |         let s_inputs = s_inputs.repeat_interleave_self_int(multiplicity, Some(0), None);
+    |             ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_s_inputs`
+
+warning: variable does not need to be mutable
+   --> boltr-backend-tch/src/boltz2/confidence.rs:884:13
+    |
+884 |         let mut contacts =
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: value assigned to `atom_coords` is never read
+   --> boltr-backend-tch/src/boltz2/diffusion.rs:863:21
+    |
+863 |                     atom_coords = atom_coords.index_select(0, &idx);
+    |                     ^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `atom_coords_denoised` is never read
+   --> boltr-backend-tch/src/boltz2/diffusion.rs:750:17
+    |
+750 |                 atom_coords_denoised = Some(adn);
+    |                 ^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+
+warning: unused variable: `sigma_data`
+  --> boltr-backend-tch/src/boltz2/encoders.rs:67:9
+   |
+67 |         sigma_data: f64,
+   |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_sigma_data`
+
+warning: field `device` is never read
+  --> boltr-backend-tch/src/attention/pair_bias.rs:40:5
+   |
+22 | pub struct AttentionPairBiasV2 {
+   |            ------------------- field in this struct
+...
+40 |     device: Device,
+   |     ^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `token_z` and `head_s` are never read
+   --> boltr-backend-tch/src/boltz2/affinity.rs:161:5
+    |
+150 | struct AffinityHeads {
+    |        ------------- fields in this struct
+...
+161 |     token_z: i64,
+    |     ^^^^^^^
+162 |     head_s: i64,
+    |     ^^^^^^
+
+warning: field `token_z` is never read
+   --> boltr-backend-tch/src/boltz2/affinity.rs:313:5
+    |
+302 | pub struct AffinityModule {
+    |            -------------- field in this struct
+...
+313 |     token_z: i64,
+    |     ^^^^^^^
+
+warning: fields `device`, `no_update_s`, and `token_level_confidence` are never read
+   --> boltr-backend-tch/src/boltz2/confidence.rs:253:5
+    |
+249 | pub struct ConfidenceModule {
+    |            ---------------- fields in this struct
+...
+253 |     device: Device,
+    |     ^^^^^^
+...
+263 |     no_update_s: bool,
+    |     ^^^^^^^^^^^
+264 |     token_level_confidence: bool,
+    |     ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: fields `sigma_data` and `token_s` are never read
+  --> boltr-backend-tch/src/boltz2/diffusion.rs:31:5
+   |
+30 | pub struct DiffusionModule {
+   |            --------------- fields in this struct
+31 |     sigma_data: f64,
+   |     ^^^^^^^^^^
+...
+39 |     token_s: i64,
+   |     ^^^^^^^
+
+warning: field `token_s` is never read
+   --> boltr-backend-tch/src/boltz2/diffusion.rs:220:5
+    |
+207 | pub struct AtomDiffusion {
+    |            ------------- field in this struct
+...
+220 |     token_s: i64,
+    |     ^^^^^^^
+
+warning: fields `atom_s` and `atom_z` are never read
+   --> boltr-backend-tch/src/boltz2/encoders.rs:297:5
+    |
+279 | pub struct AtomEncoder {
+    |            ----------- fields in this struct
+...
+297 |     atom_s: i64,
+    |     ^^^^^^
+298 |     atom_z: i64,
+    |     ^^^^^^
+
+warning: field `token_s_out` is never read
+   --> boltr-backend-tch/src/boltz2/encoders.rs:596:5
+    |
+591 | pub struct AtomAttentionEncoder {
+    |            -------------------- field in this struct
+...
+596 |     token_s_out: i64,
+    |     ^^^^^^^^^^^
+
+warning: field `atom_s` is never read
+   --> boltr-backend-tch/src/boltz2/encoders.rs:719:5
+    |
+714 | pub struct AtomAttentionDecoder {
+    |            -------------------- field in this struct
+...
+719 |     atom_s: i64,
+    |     ^^^^^^
+
+warning: fields `token_s`, `token_z`, and `msa_s` are never read
+   --> boltr-backend-tch/src/boltz2/msa_module.rs:123:5
+    |
+122 | pub struct MsaModule {
+    |            --------- fields in this struct
+123 |     token_s: i64,
+    |     ^^^^^^^
+124 |     token_z: i64,
+    |     ^^^^^^^
+125 |     msa_s: i64,
+    |     ^^^^^
+
+warning: field `token_z` is never read
+  --> boltr-backend-tch/src/boltz2/template_module.rs:65:5
+   |
+61 | pub struct TemplateV2Module {
+   |            ---------------- field in this struct
+...
+65 |     token_z: i64,
+   |     ^^^^^^^
+
+warning: field `c_s` is never read
+   --> boltr-backend-tch/src/boltz2/transformers.rs:125:5
+    |
+120 | pub struct DiffusionTransformerLayer {
+    |            ------------------------- field in this struct
+...
+125 |     c_s: i64,
+    |     ^^^
+
+warning: fields `c_m` and `device` are never read
+  --> boltr-backend-tch/src/layers/outer_product_mean.rs:16:5
+   |
+15 | pub struct OuterProductMean {
+   |            ---------------- fields in this struct
+16 |     c_m: i64,
+   |     ^^^
+...
+21 |     device: Device,
+   |     ^^^^^^
+
+warning: field `c_m` is never read
+  --> boltr-backend-tch/src/layers/pair_weighted_averaging.rs:10:5
+   |
+ 9 | pub struct PairWeightedAveraging {
+   |            --------------------- field in this struct
+10 |     c_m: i64,
+   |     ^^^
+
+warning: fields `token_z`, `num_heads`, and `post_layer_norm` are never read
+  --> boltr-backend-tch/src/layers/pairformer.rs:23:5
+   |
+22 | pub struct PairformerLayer {
+   |            --------------- fields in this struct
+23 |     token_z: i64,
+   |     ^^^^^^^
+24 |     dropout: f64,
+25 |     num_heads: i64,
+   |     ^^^^^^^^^
+26 |     post_layer_norm: bool,
+   |     ^^^^^^^^^^^^^^^
+
+warning: fields `token_z`, `dropout`, `num_heads`, `post_layer_norm`, and `activation_checkpointing` are never read
+   --> boltr-backend-tch/src/layers/pairformer.rs:301:5
+    |
+300 | pub struct PairformerModule {
+    |            ---------------- fields in this struct
+301 |     token_z: i64,
+    |     ^^^^^^^
+302 |     num_blocks: i64,
+303 |     dropout: f64,
+    |     ^^^^^^^
+304 |     num_heads: i64,
+    |     ^^^^^^^^^
+305 |     post_layer_norm: bool,
+    |     ^^^^^^^^^^^^^^^
+306 |     activation_checkpointing: bool,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `hidden` is never read
+  --> boltr-backend-tch/src/layers/transition.rs:21:5
+   |
+16 | pub struct Transition {
+   |            ---------- field in this struct
+...
+21 |     hidden: i64,
+   |     ^^^^^^
+
+warning: field `c_in` is never read
+  --> boltr-backend-tch/src/layers/triangular_attention.rs:14:5
+   |
+13 | pub struct TriangleAttention {
+   |            ----------------- field in this struct
+14 |     c_in: i64,
+   |     ^^^^
+
+warning: field `dim` is never read
+  --> boltr-backend-tch/src/layers/triangular_mult.rs:27:5
+   |
+20 | pub struct TriangleMultiplicationOutgoing {
+   |            ------------------------------ field in this struct
+...
+27 |     dim: i64,
+   |     ^^^
+
+warning: field `dim` is never read
+   --> boltr-backend-tch/src/layers/triangular_mult.rs:161:5
+    |
+154 | pub struct TriangleMultiplicationIncoming {
+    |            ------------------------------ field in this struct
+...
+161 |     dim: i64,
+    |     ^^^
+
+warning: `boltr-backend-tch` (lib) generated 29 warnings (run `cargo fix --lib -p boltr-backend-tch` to apply 7 suggestions)
+warning: boltr-cli@0.1.0: boltr-cli: could not read LibTorch lib dir from torch-sys build output under /workspace/boltr-runs/ut113/target/release/build — run `boltr` with `LD_LIBRARY_PATH` set to the PyTorch `lib/` dir, or use `scripts/with_dev_venv.sh`.
+   Compiling boltr-cli v0.1.0 (/workspace/boltr-runs/ut113/candidate/boltr-cli)
+warning: multiple fields are never read
+   --> boltr-cli/src/predict_tch.rs:852:9
+    |
+838 | pub struct PredictTchArgs<'a> {
+    |            -------------- fields in this struct
+...
+852 |     pub num_samples: usize,
+    |         ^^^^^^^^^^^
+853 |     pub checkpoint: Option<PathBuf>,
+854 |     pub affinity_checkpoint: Option<PathBuf>,
+    |         ^^^^^^^^^^^^^^^^^^^
+855 |     pub affinity_mw_correction: bool,
+    |         ^^^^^^^^^^^^^^^^^^^^^^
+856 |     pub sampling_steps_affinity: Option<i64>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^
+857 |     pub diffusion_samples_affinity: Option<i64>,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+858 |     pub preprocessing_threads: Option<usize>,
+    |         ^^^^^^^^^^^^^^^^^^^^^
+859 |     pub override_flag: bool,
+    |         ^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `boltr-cli` (bin "boltr" test) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 44.45s
+     Running unittests src/main.rs (/workspace/boltr-runs/ut113/target/release/build/boltr-cli/63042c2fde59771f/out/boltr-63042c2fde59771f)
+
+running 1 test
+input_embedder: max_abs=0.00000000 mean_abs=0.00000000 out_of_tolerance_fraction=0.00000000
+s_init: max_abs=0.00000000 mean_abs=0.00000000 out_of_tolerance_fraction=0.00000000
+rel_pos: max_abs=0.00000000 mean_abs=0.00000000 out_of_tolerance_fraction=0.00000000
+recycle_0.s: max_abs=0.00000000 mean_abs=0.00000000 out_of_tolerance_fraction=0.00000000
+recycle_0.z: max_abs=0.00000000 mean_abs=0.00000000 out_of_tolerance_fraction=0.00000000
+recycle_1.s: max_abs=0.00000000 mean_abs=0.00000000 out_of_tolerance_fraction=0.00000000
+recycle_1.z: max_abs=0.00000000 mean_abs=0.00000000 out_of_tolerance_fraction=0.00000000
+test collate_predict_bridge::replay::replay_structure_activations ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 15.35s

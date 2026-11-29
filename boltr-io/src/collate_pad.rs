@@ -193,6 +193,25 @@ pub fn pad_to_max_f32(data: &[ArrayD<f32>], value: f32) -> Result<PadToMaxResult
     })
 }
 
+/// Add a batch axis to owned tensors without copying a single prediction example.
+#[must_use]
+pub fn collate_single_inference_batch(features: FeatureBatch) -> InferenceCollateResult {
+    let mut collated = InferenceCollateResult::default();
+    for (key, tensor) in features.tensors {
+        if INFERENCE_COLLATE_EXCLUDED_KEYS.contains(&key.as_str()) {
+            collated.excluded.insert(key, vec![tensor]);
+        } else {
+            let tensor = match tensor {
+                FeatureTensor::F32(a) => FeatureTensor::F32(a.insert_axis(Axis(0))),
+                FeatureTensor::I64(a) => FeatureTensor::I64(a.insert_axis(Axis(0))),
+                FeatureTensor::I32(a) => FeatureTensor::I32(a.insert_axis(Axis(0))),
+            };
+            collated.batch.tensors.insert(key, tensor);
+        }
+    }
+    collated
+}
+
 /// Collate like Python `Boltz2InferenceDataModule.collate`: stack when shapes match; else `pad_to_max` with `value`.
 /// Excluded keys are **not** stacked; each is collected as `Vec<FeatureTensor>` (one per example).
 pub fn collate_inference_batches(

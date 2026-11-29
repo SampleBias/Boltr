@@ -1,0 +1,255 @@
+{
+  "schema_version": 3,
+  "engine": "native",
+  "device": "cuda",
+  "gpus": [
+    "GPU-A40, NVIDIA A40, 46068 MiB, 595.112.07"
+  ],
+  "cpu": "Intel(R) Xeon(R) Gold 6342 CPU @ 2.80GHz",
+  "panel_members": [
+    "9smt",
+    "9wgh"
+  ],
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "seed": 42,
+  "threads": 2,
+  "profile": "smoke",
+  "sampling_steps": 12,
+  "recycling_steps": 1,
+  "diffusion_samples": 1,
+  "step_scale": 1.5,
+  "checkpoint_sha256": "c31b7f2ccb6e3cb4311d276778515aeadd40ea19d1f7527eee4333f416f251a9",
+  "predictor_sha256": "35ecc8a1c5106bb958926301dc14b75b94b2d179f1b3fe04133cbf33bf7345a9",
+  "runner": {
+    "launcher": "/workspace/boltr-runs/ut113/bin/native-v5",
+    "launcher_sha256": "35ecc8a1c5106bb958926301dc14b75b94b2d179f1b3fe04133cbf33bf7345a9",
+    "native_executable_sha256": "35ecc8a1c5106bb958926301dc14b75b94b2d179f1b3fe04133cbf33bf7345a9"
+  },
+  "cases": [
+    {
+      "id": "9smt",
+      "command": [
+        "/workspace/boltr-runs/ut113/bin/native-v5",
+        "predict",
+        "/workspace/boltr-runs/ut113/v5-smoke-1/9smt/9smt.yaml",
+        "--checkpoint",
+        "/workspace/boltr/cache/boltz2_conf.safetensors",
+        "--seed",
+        "42",
+        "--device",
+        "cuda",
+        "--output",
+        "/workspace/boltr-runs/ut113/v5-smoke-1/9smt/out",
+        "--output-format",
+        "pdb",
+        "--preprocess",
+        "native",
+        "--recycling-steps",
+        "1",
+        "--sampling-steps",
+        "12",
+        "--diffusion-samples",
+        "1",
+        "--max-parallel-samples",
+        "1",
+        "--step-scale",
+        "1.5",
+        "--extra-mols-dir",
+        "/workspace/boltr-runs/ut113/ccd",
+        "--cache-dir",
+        "/workspace/boltr/cache"
+      ],
+      "input_sha256": "25d084f958fa37f3dc6ef28fbc0f03dba96e6093282ec564fba1488990ced3a1",
+      "reference_cif_sha256": "0d8f6480a9e025e96bcd22ee3fd2ad713685ef507a338020d114f1b977c702d9",
+      "lddt_ca": null,
+      "exit_code": 1,
+      "wall_seconds": 7.604462872957811,
+      "peak_rss_bytes": 4686786560,
+      "sampled_process_peak_gpu_mib": {
+        "GPU-A40": 2760
+      },
+      "sampled_device_peak_gpu_mib": {
+        "GPU-A40": 2769
+      },
+      "stage_times_ms": [
+        {
+          "stage": "checkpoint_verification",
+          "ms": 2207.552
+        },
+        {
+          "stage": "model_construction_and_weight_load",
+          "ms": 2395.87
+        },
+        {
+          "stage": "features_and_collation",
+          "ms": 4.836
+        },
+        {
+          "stage": "trunk",
+          "ms": 764.038
+        },
+        {
+          "stage": "diffusion_conditioning",
+          "ms": 24.15
+        },
+        {
+          "stage": "diffusion_sampling",
+          "ms": 346.141
+        },
+        {
+          "stage": "output_heads",
+          "ms": 76.496
+        },
+        {
+          "stage": "model_including_transfer",
+          "ms": 1390.717
+        },
+        {
+          "stage": "sample_ranking_and_qc",
+          "ms": 224.691
+        }
+      ],
+      "raw_samples": [
+        {
+          "sample": 0,
+          "raw_pdb": "diagnostics/raw/sample_0.pdb",
+          "prediction_sha256": "9ba27c5a6b3022c53ebde102d3ff29baebd3825818a31a7bea679c3e178e07d9",
+          "lddt_ca": 0.5307106598984772,
+          "reference_pairs": 2955,
+          "reference_ca": 127,
+          "matched_ca": 127,
+          "ranking_score": 0.5678848028182983,
+          "qc_passed_before_relax": false,
+          "qc_passed_after_relax": false,
+          "relaxation_attempted": true,
+          "relaxation_max_displacement_angstrom": 13.787897109985352
+        }
+      ],
+      "error": "prediction failed: boltr_stage_ms\toutput_heads\t76.496 boltr_stage_ms\tmodel_including_transfer\t1390.717 boltr_stage_ms\tsample_ranking_and_qc\t224.691 Error: all native samples failed geometry QC; see native_predict_debug.json (no fallback prediction was substituted)"
+    },
+    {
+      "id": "9wgh",
+      "command": [
+        "/workspace/boltr-runs/ut113/bin/native-v5",
+        "predict",
+        "/workspace/boltr-runs/ut113/v5-smoke-1/9wgh/9wgh.yaml",
+        "--checkpoint",
+        "/workspace/boltr/cache/boltz2_conf.safetensors",
+        "--seed",
+        "42",
+        "--device",
+        "cuda",
+        "--output",
+        "/workspace/boltr-runs/ut113/v5-smoke-1/9wgh/out",
+        "--output-format",
+        "pdb",
+        "--preprocess",
+        "native",
+        "--recycling-steps",
+        "1",
+        "--sampling-steps",
+        "12",
+        "--diffusion-samples",
+        "1",
+        "--max-parallel-samples",
+        "1",
+        "--step-scale",
+        "1.5",
+        "--extra-mols-dir",
+        "/workspace/boltr-runs/ut113/ccd",
+        "--cache-dir",
+        "/workspace/boltr/cache"
+      ],
+      "input_sha256": "eaf862dfeb980b3f45d1803e7c0de13d6f689ad9690cd4ae122910ea6d8b029f",
+      "reference_cif_sha256": "1b069f80a74b2cb28f27b19472e181a0d34b5ae5e9a2d1ffdd907741b350841c",
+      "lddt_ca": null,
+      "exit_code": 1,
+      "wall_seconds": 7.859569679014385,
+      "peak_rss_bytes": 4685221888,
+      "sampled_process_peak_gpu_mib": {
+        "GPU-A40": 2762
+      },
+      "sampled_device_peak_gpu_mib": {
+        "GPU-A40": 2771
+      },
+      "stage_times_ms": [
+        {
+          "stage": "checkpoint_verification",
+          "ms": 2380.958
+        },
+        {
+          "stage": "model_construction_and_weight_load",
+          "ms": 2632.73
+        },
+        {
+          "stage": "features_and_collation",
+          "ms": 2.444
+        },
+        {
+          "stage": "trunk",
+          "ms": 771.399
+        },
+        {
+          "stage": "diffusion_conditioning",
+          "ms": 23.161
+        },
+        {
+          "stage": "diffusion_sampling",
+          "ms": 391.237
+        },
+        {
+          "stage": "output_heads",
+          "ms": 78.248
+        },
+        {
+          "stage": "model_including_transfer",
+          "ms": 1425.58
+        },
+        {
+          "stage": "sample_ranking_and_qc",
+          "ms": 229.242
+        }
+      ],
+      "raw_samples": [
+        {
+          "sample": 0,
+          "raw_pdb": "diagnostics/raw/sample_0.pdb",
+          "prediction_sha256": "f9ec68cc3923114588d776629cc101e112e26805c99c085d3042479f34fcbe89",
+          "lddt_ca": 0.39716796875,
+          "reference_pairs": 2560,
+          "reference_ca": 128,
+          "matched_ca": 128,
+          "ranking_score": 0.3523670434951782,
+          "qc_passed_before_relax": false,
+          "qc_passed_after_relax": false,
+          "relaxation_attempted": true,
+          "relaxation_max_displacement_angstrom": 11.951456069946289
+        }
+      ],
+      "error": "prediction failed: boltr_stage_ms\toutput_heads\t78.248 boltr_stage_ms\tmodel_including_transfer\t1425.580 boltr_stage_ms\tsample_ranking_and_qc\t229.242 Error: all native samples failed geometry QC; see native_predict_debug.json (no fallback prediction was substituted)"
+    }
+  ],
+  "checkpoint_manifest_sha256": "fefa836dcf14d43ea7f891508270bbfb8c44145e88ef8196784366841d252132",
+  "chemistry_sha256": {
+    "ALA.json": "8ced080dff3d3e5db4db35df4d29b73d979c6c2dfef487cc99da75807a2b87c3",
+    "ARG.json": "c7f9e325772e4370c9aecf59e1b271d886931e6f0699717116d154a3d13a92ee",
+    "ASN.json": "fa95ab983252e323d716139f322acf8a3448347014071b4037fe0d16116b72fa",
+    "ASP.json": "c812f19be319208306105ee30488fa458085fe8c16dae901bff4fb54334e4030",
+    "CYS.json": "9e76099061ed7fc3c1b2a4716571317026c7c5664c531c9a0b057cdc60da0607",
+    "GLN.json": "dfd59b8b399b9f92686fddd42c7319cabd98080163dd9a91432af9ebf9c55e6a",
+    "GLU.json": "db92085b1cce319744b762a33c98c68cc9608b8117338f769662223ec24b8fa6",
+    "GLY.json": "50118778b5ecfaac03e616442719de104abccf620d87aab12d8d566b2066ea72",
+    "HIS.json": "ba91dcb81c455d6a792fd7d7478cb1e48c9bdbc4670e0dd7b4a8f349e34eb11e",
+    "ILE.json": "f0d1ee3c663d1a4d23be6769160ec1ac244481559e9f5d8fc087ead3525c7bbf",
+    "LEU.json": "521e011cc61397d280484e03e4ddea95e91feece70d226163379b7aead49f26f",
+    "LYS.json": "afb5c78bf4594be9926090e3d8cb86bbfa6b41c6c682024309d9bb9ff2b67e89",
+    "MET.json": "307d8a8e3732430f7c98938200b97f99ad09831cf724c70fcdcfca38bc5bf20e",
+    "PHE.json": "f70af9419c3650fa942f7ed3e18e9ebfb2513bbf2c22a2d85605f17ecbfc120d",
+    "PRO.json": "de8e637046394a9a9453ae2d0609540a8f19d612398eaace70a15450777d3dcc",
+    "SER.json": "74895e0ba515836f230ab10f6b222fa01ef9105cf6c8d5acde2d42e9a5ef1558",
+    "THR.json": "b2d5f4331531abbc23871b710c43330fe5d806ec48f93fab5867d15ecfe56751",
+    "TRP.json": "cf80aa45d0a04bad86c4a992e71a2b2d9d719d89a81241a37328aabb6d2ad6c8",
+    "TYR.json": "ebb2477778d5040c6582d0f3d573c6e3184d7695d53bb322506dcdc75f731727",
+    "VAL.json": "d75354fe2a3bd719495973db86a1ed7f4cbd9aefc4da9ae5d413380fcffe1fc8"
+  }
+}

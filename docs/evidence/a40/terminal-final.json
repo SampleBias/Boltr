@@ -1,0 +1,159 @@
+{
+  "source_job": "[redacted]",
+  "worker": "A40 48 GB",
+  "public_command": [
+    "predict",
+    "/tmp/boltr-ut-113/clean-defaults-v5/input/9smt.yaml",
+    "--output",
+    "/tmp/boltr-ut-113/clean-defaults-v5/output",
+    "--device",
+    "cuda",
+    "--recycling-steps",
+    "3",
+    "--sampling-steps",
+    "200",
+    "--diffusion-samples",
+    "1",
+    "--max-parallel-samples",
+    "1",
+    "--seed",
+    "42",
+    "--step-scale",
+    "1.5",
+    "--output-format",
+    "pdb"
+  ],
+  "terminal_client_sha256": "9588b54537d80d2fcfcd677d0c539772b3d9ace00db638aa0cb5f6bd59196ae4",
+  "worker_wrapper": "/workspace/boltr-runs/ut113/bin/boltr-v5",
+  "default_model_cache": "/workspace/boltr-runs/ut113/cache-reuse",
+  "input_sha256": "25d084f958fa37f3dc6ef28fbc0f03dba96e6093282ec564fba1488990ced3a1",
+  "input_count": 1,
+  "elapsed_seconds_including_transfer": 29.338020662999043,
+  "terminal_exit_code": 0,
+  "remote": {
+    "worker_wrapper_sha256": "1ec5eed1044f7df371c388add4c696ec0cf01532c0a2d2052e2f210b349655b1",
+    "native_worker_sha256": "35ecc8a1c5106bb958926301dc14b75b94b2d179f1b3fe04133cbf33bf7345a9",
+    "clean_build_sha256": "35ecc8a1c5106bb958926301dc14b75b94b2d179f1b3fe04133cbf33bf7345a9",
+    "wrapper_targets_native": true,
+    "job_script_sha256": "4ec74a0dd31adc08e9cf103809d2f4419b4ca50d111aa3428393960b58c81a3d",
+    "script_targets_wrapper": true,
+    "script_targets_cache": true,
+    "explicit_checkpoint_or_chemistry": false,
+    "input_sha256": "25d084f958fa37f3dc6ef28fbc0f03dba96e6093282ec564fba1488990ced3a1",
+    "per_input_chemistry_directories": [],
+    "exit_code": 0,
+    "checkpoint_manifest_sha256": "fefa836dcf14d43ea7f891508270bbfb8c44145e88ef8196784366841d252132",
+    "checkpoint_export_sha256": "c31b7f2ccb6e3cb4311d276778515aeadd40ea19d1f7527eee4333f416f251a9",
+    "canonical_chemistry_manifest_sha256": "b03c0328aabf026f8c0450806b0b9d70140efeaadbe329e3f03c0229ff88e188",
+    "canonical_chemistry_count": 20,
+    "canonical_chemistry_hashes_valid": true
+  },
+  "transfer_equal": true,
+  "sha256": {
+    "9smt/9smt_model_0.cif": {
+      "on_pod": "6ca72798520c3f5ab49c9325d675ec37afa4538be7bb969234f3029f623c8a8d",
+      "downloaded": "6ca72798520c3f5ab49c9325d675ec37afa4538be7bb969234f3029f623c8a8d"
+    },
+    "9smt/9smt_model_0.pdb": {
+      "on_pod": "be63bcaefcb038b22e31c46b13a210ec63cf94c1087a32ed977f16e59df02c17",
+      "downloaded": "be63bcaefcb038b22e31c46b13a210ec63cf94c1087a32ed977f16e59df02c17"
+    },
+    "9smt/9smt_model_0.qc.json": {
+      "on_pod": "6f912d7ada4b054ccd29cec96ff39a5edad4bcb95dcd310fe6531232ee9124c9",
+      "downloaded": "6f912d7ada4b054ccd29cec96ff39a5edad4bcb95dcd310fe6531232ee9124c9"
+    },
+    "9smt/9smt_model_0.qc.txt": {
+      "on_pod": "c01684e549d4a8b9808e40eb801c4e8a79bd65943b3a67b414dfc96fdcf5e39d",
+      "downloaded": "c01684e549d4a8b9808e40eb801c4e8a79bd65943b3a67b414dfc96fdcf5e39d"
+    },
+    "9smt/9smt_native_predict_debug.json": {
+      "on_pod": "2f59d8afb2e8feea484e4666999c7d21616322951dc042933cb3fa1b379c2b8d",
+      "downloaded": "2f59d8afb2e8feea484e4666999c7d21616322951dc042933cb3fa1b379c2b8d"
+    },
+    "9smt/boltr_predict_complete.txt": {
+      "on_pod": "3c82dd03b1f04f70aaa24d77d4e9a5930f36fc5dc6c9c1ca13aa189512a6912c",
+      "downloaded": "3c82dd03b1f04f70aaa24d77d4e9a5930f36fc5dc6c9c1ca13aa189512a6912c"
+    },
+    "9smt/confidence_9smt_model_0.json": {
+      "on_pod": "fea372f70d49c2376a3f322690d9e8037332bdc16831fd3582198ea146edda8c",
+      "downloaded": "fea372f70d49c2376a3f322690d9e8037332bdc16831fd3582198ea146edda8c"
+    },
+    "boltr_architecture.json": {
+      "on_pod": "14be83af745eab34d028cfd0f1f5d6e902f30ce143fc920f4f7c8be926491f8a",
+      "downloaded": "14be83af745eab34d028cfd0f1f5d6e902f30ce143fc920f4f7c8be926491f8a"
+    },
+    "boltr_predict_args.json": {
+      "on_pod": "112081dccc9358081c5c1f91046c717fb15a89c5876176e8f2db1b612d05fa4f",
+      "downloaded": "112081dccc9358081c5c1f91046c717fb15a89c5876176e8f2db1b612d05fa4f"
+    },
+    "boltr_run_summary.json": {
+      "on_pod": "fbfa8f9aa4a3d07fe7c62599d24cce6baa7463ddd52ab783c3da7352804bd3ab",
+      "downloaded": "fbfa8f9aa4a3d07fe7c62599d24cce6baa7463ddd52ab783c3da7352804bd3ab"
+    },
+    "worker.log": {
+      "on_pod": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "downloaded": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "score": {
+    "lddt_ca": 0.815989847715736,
+    "reference_pairs": 2955,
+    "reference_ca": 127,
+    "matched_ca": 127
+  },
+  "completion_receipt": {
+    "affinity": false,
+    "checkpoint_hparams_sha256": "049a8e4be800889eef08f31c974a75742ef6d2f2c67df2408a8894be0db857a3",
+    "checkpoint_sha256": "c31b7f2ccb6e3cb4311d276778515aeadd40ea19d1f7527eee4333f416f251a9",
+    "confidence_available": true,
+    "confidence_coordinate_source": "native_diffusion_before_optional_qc_relaxation",
+    "device": "cuda:0",
+    "effective_diffusion_process_args": {
+      "P_mean": -1.2,
+      "P_std": 1.5,
+      "alignment_reverse_diff": true,
+      "coordinate_augmentation": true,
+      "gamma_0": 0.8,
+      "gamma_min": 1.0,
+      "noise_scale": 1.003,
+      "rho": 7.0,
+      "sigma_data": 16.0,
+      "sigma_max": 160.0,
+      "sigma_min": 0.0001,
+      "step_scale": 1.5,
+      "synchronize_sigmas": true
+    },
+    "engine": "native",
+    "method_feature_id": 1,
+    "method_override": null,
+    "note": "Structure written from native Rust diffusion after QC passed.",
+    "output_format": "pdb",
+    "predict_args": {
+      "diffusion_samples": 1,
+      "max_parallel_samples": 1,
+      "recycling_steps": 3,
+      "sampling_steps": 200
+    },
+    "quality_preset": false,
+    "ranking_metric": "confidence_score",
+    "ranking_score": 0.9402445554733276,
+    "record_id": "9smt",
+    "seed": 42,
+    "selected_sample": 0,
+    "source_checkpoint_sha256": "090e82ac8c92f5e943fa1b39e7410a44027bea7243c0bbb3caa67a77fc1428e1",
+    "status": "predict_step_complete",
+    "step_scale": 1.5,
+    "structure_source": "native_diffusion",
+    "use_potentials": false
+  },
+  "matches_v4_byte_for_byte": {
+    "9smt/9smt_model_0.cif": true,
+    "9smt/9smt_model_0.pdb": true,
+    "9smt/9smt_model_0.qc.json": true,
+    "9smt/9smt_model_0.qc.txt": true,
+    "9smt/confidence_9smt_model_0.json": true,
+    "9smt/boltr_predict_complete.txt": true
+  },
+  "evidence_only_raw_diagnostics_present": false,
+  "result": "passed"
+}

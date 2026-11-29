@@ -372,7 +372,7 @@ impl AtomRefDataProvider for InferenceAtomRefProvider<'_> {
 
 /// Atom-level tensors for one example (no batch axis), aligned with Python atom_features dict.
 #[derive(Debug, Clone)]
-pub struct AtomFeatureTensors {
+pub struct AtomFeatureTensors<Distogram = Array4<f32>> {
     /// One-hot backbone feature, `[max_atoms, NUM_BACKBONE_FEAT_CLASSES]`.
     pub atom_backbone_feat: Array2<f32>,
     /// Atom padding mask, `[max_atoms]`.
@@ -388,7 +388,7 @@ pub struct AtomFeatureTensors {
     /// Distogram center coords `[n_ensemble, n_tokens, 3]`.
     pub disto_coords_ensemble: Array3<f32>,
     /// Distogram target `[n_tokens, n_tokens, n_ensemble, num_bins]`.
-    pub disto_target: Array4<f32>,
+    pub disto_target: Distogram,
     /// pLDDT per atom, `[max_atoms]`.
     pub plddt: Array1<f32>,
     /// One-hot r_set to rep atom `[1, max_atoms]`.
@@ -428,51 +428,42 @@ impl AtomFeatureTensors {
     /// Pack into [`FeatureBatch`] with keys matching Python `process_atom_features` return dict.
     #[must_use]
     pub fn to_feature_batch(&self) -> FeatureBatch {
+        self.clone().into_feature_batch()
+    }
+}
+
+impl<D: Into<Option<Array4<f32>>>> AtomFeatureTensors<D> {
+    #[must_use]
+    pub fn into_feature_batch(self) -> FeatureBatch {
         let mut b = FeatureBatch::new();
-        b.insert_f32(
-            "atom_backbone_feat",
-            self.atom_backbone_feat.clone().into_dyn(),
-        );
-        b.insert_f32("atom_pad_mask", self.atom_pad_mask.clone().into_dyn());
-        b.insert_f32(
-            "atom_resolved_mask",
-            self.atom_resolved_mask.clone().into_dyn(),
-        );
-        b.insert_f32("atom_to_token", self.atom_to_token.clone().into_dyn());
-        b.insert_f32("bfactor", self.bfactor.clone().into_dyn());
-        b.insert_f32("coords", self.coords.clone().into_dyn());
+        b.insert_f32("atom_backbone_feat", self.atom_backbone_feat.into_dyn());
+        b.insert_f32("atom_pad_mask", self.atom_pad_mask.into_dyn());
+        b.insert_f32("atom_resolved_mask", self.atom_resolved_mask.into_dyn());
+        b.insert_f32("atom_to_token", self.atom_to_token.into_dyn());
+        b.insert_f32("bfactor", self.bfactor.into_dyn());
+        b.insert_f32("coords", self.coords.into_dyn());
         b.insert_f32(
             "disto_coords_ensemble",
-            self.disto_coords_ensemble.clone().into_dyn(),
+            self.disto_coords_ensemble.into_dyn(),
         );
-        b.insert_f32("disto_target", self.disto_target.clone().into_dyn());
-        b.insert_f32("plddt", self.plddt.clone().into_dyn());
-        b.insert_f32(
-            "r_set_to_rep_atom",
-            self.r_set_to_rep_atom.clone().into_dyn(),
-        );
-        b.insert_f32(
-            "ref_atom_name_chars",
-            self.ref_atom_name_chars.clone().into_dyn(),
-        );
-        b.insert_f32("ref_charge", self.ref_charge.clone().into_dyn());
-        b.insert_i64("ref_chirality", self.ref_chirality.clone().into_dyn());
-        b.insert_f32("ref_element", self.ref_element.clone().into_dyn());
-        b.insert_f32("ref_pos", self.ref_pos.clone().into_dyn());
-        b.insert_i64("ref_space_uid", self.ref_space_uid.clone().into_dyn());
-        b.insert_f32(
-            "token_to_center_atom",
-            self.token_to_center_atom.clone().into_dyn(),
-        );
-        b.insert_f32(
-            "token_to_rep_atom",
-            self.token_to_rep_atom.clone().into_dyn(),
-        );
-        if let Some(frames) = &self.frames_idx {
-            b.insert_i64("frames_idx", frames.clone().into_dyn());
+        if let Some(target) = self.disto_target.into() {
+            b.insert_f32("disto_target", target.into_dyn());
         }
-        if let Some(mask) = &self.frame_resolved_mask {
-            b.insert_f32("frame_resolved_mask", mask.clone().into_dyn());
+        b.insert_f32("plddt", self.plddt.into_dyn());
+        b.insert_f32("r_set_to_rep_atom", self.r_set_to_rep_atom.into_dyn());
+        b.insert_f32("ref_atom_name_chars", self.ref_atom_name_chars.into_dyn());
+        b.insert_f32("ref_charge", self.ref_charge.into_dyn());
+        b.insert_i64("ref_chirality", self.ref_chirality.into_dyn());
+        b.insert_f32("ref_element", self.ref_element.into_dyn());
+        b.insert_f32("ref_pos", self.ref_pos.into_dyn());
+        b.insert_i64("ref_space_uid", self.ref_space_uid.into_dyn());
+        b.insert_f32("token_to_center_atom", self.token_to_center_atom.into_dyn());
+        b.insert_f32("token_to_rep_atom", self.token_to_rep_atom.into_dyn());
+        if let Some(frames) = self.frames_idx {
+            b.insert_i64("frames_idx", frames.into_dyn());
+        }
+        if let Some(mask) = self.frame_resolved_mask {
+            b.insert_f32("frame_resolved_mask", mask.into_dyn());
         }
         b
     }
@@ -737,6 +728,31 @@ impl Default for AtomFeatureConfig {
     }
 }
 
+fn distogram_target(coords: &Array3<f32>, config: &AtomFeatureConfig) -> Array4<f32> {
+    let (ensembles, tokens, _) = coords.dim();
+    let padded = config.max_tokens.unwrap_or(tokens).max(tokens);
+    let mut target = Array4::zeros((padded, padded, ensembles, config.num_bins));
+    let boundaries: Vec<_> = (1..config.num_bins)
+        .map(|i| {
+            config.min_dist
+                + (config.max_dist - config.min_dist) * (i as f32) / ((config.num_bins - 1) as f32)
+        })
+        .collect();
+    for e in 0..ensembles {
+        for i in 0..tokens {
+            for j in 0..tokens {
+                let dx = coords[[e, i, 0]] - coords[[e, j, 0]];
+                let dy = coords[[e, i, 1]] - coords[[e, j, 1]];
+                let dz = coords[[e, i, 2]] - coords[[e, j, 2]];
+                let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+                let bin = boundaries.iter().filter(|&&b| distance > b).count();
+                target[[i, j, e, bin]] = 1.0;
+            }
+        }
+    }
+    target
+}
+
 /// Port of Python `process_atom_features`.
 ///
 /// # Arguments
@@ -756,6 +772,42 @@ pub fn process_atom_features(
     ref_provider: &dyn AtomRefDataProvider,
     config: &AtomFeatureConfig,
 ) -> AtomFeatureTensors {
+    atom_features_with_target(
+        tokens,
+        structure,
+        ensemble_features,
+        ref_provider,
+        config,
+        |coords| distogram_target(coords, config),
+    )
+}
+
+pub(crate) fn prediction_atom_batch(
+    tokens: &[TokenData],
+    structure: &StructureV2Tables,
+    ensemble_features: &EnsembleFeatures,
+    ref_provider: &dyn AtomRefDataProvider,
+    config: &AtomFeatureConfig,
+) -> FeatureBatch {
+    atom_features_with_target(
+        tokens,
+        structure,
+        ensemble_features,
+        ref_provider,
+        config,
+        |_| None::<Array4<f32>>,
+    )
+    .into_feature_batch()
+}
+
+fn atom_features_with_target<D>(
+    tokens: &[TokenData],
+    structure: &StructureV2Tables,
+    ensemble_features: &EnsembleFeatures,
+    ref_provider: &dyn AtomRefDataProvider,
+    config: &AtomFeatureConfig,
+    target: impl FnOnce(&Array3<f32>) -> D,
+) -> AtomFeatureTensors<D> {
     let protein_chain = chain_type_id("PROTEIN").unwrap() as i8;
     let dna_chain = chain_type_id("DNA").unwrap() as i8;
     let rna_chain = chain_type_id("RNA").unwrap() as i8;
@@ -935,56 +987,7 @@ pub fn process_atom_features(
 
     let total_atoms = atom_idx as usize;
 
-    // ─── Distogram ─────────────────────────────────────────────────────────
-    let idx_list: Vec<usize> = if config.disto_use_ensemble {
-        (0..ensemble_features.ensemble_ref_idxs.len()).collect()
-    } else {
-        ensemble_features.ensemble_ref_idxs.clone()
-    };
-
-    // disto_coords_ensemble: [n_tokens, n_ensemble, 3] → gather selected ensembles
-    let n_ens = ensemble_features.ensemble_ref_idxs.len();
-    let mut disto_centers = vec![0.0f32; num_tokens * n_ens * 3];
-    // disto_coords_ensemble was built as [n_tokens * n_ens * 3] in token order
-    disto_centers.copy_from_slice(&disto_coords_ensemble);
-
-    let mut disto_target = Array4::zeros((num_tokens, num_tokens, idx_list.len(), config.num_bins));
-    let boundaries: Vec<f32> = (1..config.num_bins)
-        .map(|i| {
-            config.min_dist
-                + (config.max_dist - config.min_dist) * (i as f32) / ((config.num_bins - 1) as f32)
-        })
-        .collect();
-
-    for (e_i, _e_idx) in idx_list.iter().enumerate() {
-        for i in 0..num_tokens {
-            let ci = [
-                disto_centers[(i * n_ens + e_i) * 3],
-                disto_centers[(i * n_ens + e_i) * 3 + 1],
-                disto_centers[(i * n_ens + e_i) * 3 + 2],
-            ];
-            for j in 0..num_tokens {
-                let cj = [
-                    disto_centers[(j * n_ens + e_i) * 3],
-                    disto_centers[(j * n_ens + e_i) * 3 + 1],
-                    disto_centers[(j * n_ens + e_i) * 3 + 2],
-                ];
-                let dx = ci[0] - cj[0];
-                let dy = ci[1] - cj[1];
-                let dz = ci[2] - cj[2];
-                let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-                let _bin_idx = boundaries
-                    .iter()
-                    .position(|&b| dist <= b)
-                    .unwrap_or(config.num_bins - 1);
-                // Inverse: count how many boundaries the distance exceeds
-                let bin_count = boundaries.iter().filter(|&&b| dist > b).count();
-                disto_target[[i, j, e_i, bin_count]] = 1.0;
-            }
-        }
-    }
-
-    // ─── Distogram coords ensemble: reshape → [n_ens, n_tokens, 3] ─────────
+    let n_ens = ensemble_atom_starts.len();
     let mut disto_coords_arr = Array3::zeros((n_ens, num_tokens, 3));
     for t in 0..num_tokens {
         for e in 0..n_ens {
@@ -993,6 +996,8 @@ pub fn process_atom_features(
             }
         }
     }
+
+    let disto_target = target(&disto_coords_arr);
 
     // ─── Coordinate centering ──────────────────────────────────────────────
     let n_ens_total = ensemble_features.ensemble_ref_idxs.len();
@@ -1046,9 +1051,23 @@ pub fn process_atom_features(
         NUM_BACKBONE_FEAT_CLASSES,
     );
 
+    let pad_len = if let Some(max_a) = config.max_atoms {
+        assert_eq!(
+            max_a % config.atoms_per_window_queries,
+            0,
+            "max_atoms must be divisible by atoms_per_window_queries"
+        );
+        max_a.saturating_sub(total_atoms)
+    } else {
+        let window = config.atoms_per_window_queries;
+        ((total_atoms + window - 1) / window) * window - total_atoms
+    };
+
+    let max_atoms_padded = total_atoms + pad_len;
+
     // One-hot atom name chars: [total_atoms * 4] → reshape → [total_atoms, 4, 64]
     let name_chars_flat = Array1::from(ref_atom_name_chars_raw);
-    let mut ref_atom_name_chars = Array3::zeros((total_atoms, 4, ATOM_NAME_VOCAB_SIZE));
+    let mut ref_atom_name_chars = Array3::zeros((max_atoms_padded, 4, ATOM_NAME_VOCAB_SIZE));
     for a in 0..total_atoms {
         for c in 0..4 {
             let v = name_chars_flat[[a * 4 + c]];
@@ -1092,36 +1111,9 @@ pub fn process_atom_features(
     let token_to_center_atom = one_hot_1d(ttca_indices.as_slice().unwrap(), total_atoms);
 
     // ─── Padding ───────────────────────────────────────────────────────────
-    let pad_len = if let Some(max_a) = config.max_atoms {
-        assert_eq!(
-            max_a % config.atoms_per_window_queries,
-            0,
-            "max_atoms must be divisible by atoms_per_window_queries"
-        );
-        max_a.saturating_sub(total_atoms)
-    } else {
-        let window = config.atoms_per_window_queries;
-        ((total_atoms + window - 1) / window) * window - total_atoms
-    };
-
-    let max_atoms_padded = total_atoms + pad_len;
-
     let pad_mask = pad_1d_f32(&pad_mask, max_atoms_padded);
     let ref_pos = pad_2d_f32(&ref_pos, max_atoms_padded);
     let resolved_mask = pad_1d_f32(&resolved_mask, max_atoms_padded);
-
-    // ref_atom_name_chars: [atoms, 4, 64]
-    {
-        let mut padded = Array3::zeros((max_atoms_padded, 4, ATOM_NAME_VOCAB_SIZE));
-        padded
-            .slice_mut(ndarray::s![..total_atoms, .., ..])
-            .assign(&ref_atom_name_chars);
-        // ref_atom_name_chars is already owned, reassign
-    }
-    let mut ref_atom_name_chars_padded = Array3::zeros((max_atoms_padded, 4, ATOM_NAME_VOCAB_SIZE));
-    ref_atom_name_chars_padded
-        .slice_mut(ndarray::s![..total_atoms, .., ..])
-        .assign(&ref_atom_name_chars);
 
     let ref_element = pad_2d_f32(&ref_element, max_atoms_padded);
     let ref_charge = pad_1d_f32(&ref_charge, max_atoms_padded);
@@ -1195,21 +1187,17 @@ pub fn process_atom_features(
 
             // r_set_to_rep_atom: extend rows to max_tokens
             let mut rstra_final = Array2::zeros((max_t, max_atoms_padded));
-            rstra_final
-                .slice_mut(ndarray::s![..n_rset, ..])
-                .assign(&rstra_padded);
+            if n_rset > 0 {
+                rstra_final
+                    .slice_mut(ndarray::s![..n_rset, ..])
+                    .assign(&rstra_padded);
+            }
 
             // token_to_center_atom: extend rows to max_tokens
             let mut ttca_final = Array2::zeros((max_t, max_atoms_padded));
             ttca_final
                 .slice_mut(ndarray::s![..num_tokens, ..])
                 .assign(&ttca_padded);
-
-            // disto_target: pad dims 0 and 1
-            let mut disto_final = Array4::zeros((max_t, max_t, idx_list.len(), config.num_bins));
-            disto_final
-                .slice_mut(ndarray::s![..num_tokens, ..num_tokens, .., ..])
-                .assign(&disto_target);
 
             // disto_coords_arr: pad dim 1
             let mut disto_coords_final = Array3::zeros((n_ens, max_t, 3));
@@ -1232,10 +1220,10 @@ pub fn process_atom_features(
                 bfactor,
                 coords: coords_padded,
                 disto_coords_ensemble: disto_coords_final,
-                disto_target: disto_final,
+                disto_target,
                 plddt,
                 r_set_to_rep_atom: rstra_final,
-                ref_atom_name_chars: ref_atom_name_chars_padded,
+                ref_atom_name_chars,
                 ref_charge,
                 ref_chirality,
                 ref_element,
@@ -1260,7 +1248,7 @@ pub fn process_atom_features(
         disto_target,
         plddt,
         r_set_to_rep_atom: rstra_padded,
-        ref_atom_name_chars: ref_atom_name_chars_padded,
+        ref_atom_name_chars,
         ref_charge,
         ref_chirality,
         ref_element,
@@ -1447,6 +1435,37 @@ mod tests {
             mean[c] /= 5.0;
             assert!(mean[c].abs() < 1e-4, "mean[{c}] = {}", mean[c]);
         }
+    }
+
+    #[test]
+    fn diagnostic_distogram_preserves_ensemble_bins_and_zero_padding() {
+        let config = AtomFeatureConfig {
+            max_tokens: Some(4),
+            num_bins: 3,
+            min_dist: 0.,
+            max_dist: 2.,
+            ..Default::default()
+        };
+        let coords = ndarray::array![
+            [[0., 0., 0.], [1., 0., 0.], [2.5, 0., 0.]],
+            [[0., 0., 0.], [1.5, 0., 0.], [2., 0., 0.]],
+        ];
+        let target = distogram_target(&coords, &config);
+        assert_eq!(target.dim(), (4, 4, 2, 3));
+        for (e, bins) in [
+            [[0, 0, 2], [0, 0, 1], [2, 1, 0]],
+            [[0, 1, 1], [1, 0, 0], [1, 0, 0]],
+        ]
+        .iter()
+        .enumerate()
+        {
+            for (i, row) in bins.iter().enumerate() {
+                for (j, &bin) in row.iter().enumerate() {
+                    assert_eq!(target[[i, j, e, bin]], 1.);
+                }
+            }
+        }
+        assert_eq!(target.sum(), 18.);
     }
 
     #[test]
