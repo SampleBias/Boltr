@@ -1,6 +1,6 @@
 # Boltr — implementation backlog (checkpoint)
 
-Rust port of **Boltz2** inference (`boltz-reference/`) using **`tch-rs` + LibTorch** (CPU or CUDA). This file is the **master checklist**; narrative history: **[docs/activity.md](docs/activity.md)**. Rolling featurizer notes: **[tasks/todo.md](tasks/todo.md)**.
+This is the **master implementation checklist** for the Rust port of Boltz2 inference using `tch-rs` and LibTorch. For measured results and the scope of the tested worker, see the [A40 benchmark](docs/A40_BUILD_RESULTS.md).
 
 **Parity target:** PyTorch **fallback** path (`use_kernels=False`). Prefer **golden tensors** vs Python on fixed fixtures before marking work complete.
 
@@ -63,7 +63,7 @@ flowchart TB
 
 ## 2b. `boltr-io` featurizer + collate — ordered plan
 
-Single path for preprocess → features → batch. See also [`.cursor/plans/featurizer_collate_parity_e7ccf120.plan.md`](.cursor/plans/featurizer_collate_parity_e7ccf120.plan.md).
+This section tracks the path from preprocessing through feature generation to a collated batch.
 
 | Order | Deliverable | Status | Notes |
 |-------|-------------|--------|--------|
@@ -74,7 +74,10 @@ Single path for preprocess → features → batch. See also [`.cursor/plans/feat
 | **4** | `process_atom_features` | [x] | Rust + [inference merge](boltr-io/src/inference_dataset.rs); ALA allclose all keys ([atom_features_golden.rs](boltr-io/src/featurizer/atom_features_golden.rs)). **TBD:** multi-residue / ligands via [AtomRefDataProvider](boltr-io/src/featurizer/process_atom_features.rs) + additional goldens. |
 | **5** | §4.4 collate acceptance (full dict) | [x] | [post_collate_golden.rs](boltr-io/tests/post_collate_golden.rs) per-key `allclose` vs [trunk_smoke_collate.safetensors](boltr-io/tests/fixtures/collate_golden/trunk_smoke_collate.safetensors); regen: `cargo run -p boltr-io --bin write_trunk_collate_from_fixture`. [collate_two_msa_golden](boltr-io/tests/fixtures/collate_golden/collate_two_msa_golden.safetensors) exercises `pad_to_max` on `msa`. |
 
-*Follow-ups (scheduled elsewhere): optional Python↔Rust cross-check goldens; symmetry/constraint fixtures with real CCD/ligand maps at scale.*
+Open validation work:
+
+- Compare ligand symmetry and multi-conformer features with Python on a fixture that loads CCD JSON from disk. Validate diffusion behavior against the checkpoint before changing the single-conformer default.
+- Extend the full-batch comparison to inputs with different MSA depths and template counts. The A40 measurements provide a performance baseline for single-row MSAs. [Fixture guide](boltr-io/tests/fixtures/README.md) · [Collate timings](docs/A40_BUILD_RESULTS.md#feature-preparation)
 
 ---
 
@@ -219,6 +222,7 @@ Single path for preprocess → features → batch. See also [`.cursor/plans/feat
 | Status | Task | Note |
 |--------|------|------|
 | [x] | Inference potentials | [`SteeringParams`](boltr-backend-tch/src/boltz2/steering.rs), [`PotentialBatchFeats`](boltr-backend-tch/src/boltz2/potentials/feats.rs) + [`get_potentials_boltz2`](boltr-backend-tch/src/boltz2/potentials/registry.rs); extended [`AtomDiffusion::sample_with_steering`](boltr-backend-tch/src/boltz2/diffusion.rs); [`Boltz2Model::predict_step`](boltr-backend-tch/src/boltz2/model.rs) / `forward_diffusion_sample` threading; CLI `--use-potentials`. FK resampling still partial. |
+| [ ] | Qualify constrained predictions | The tensor bridge carries constraint features. Full native predictions reject constrained requests pending gradient support and validation against the reference. [Worker capability check](boltr-cli/src/main.rs) · [Qualification plan](docs/BOLTR_BUILD_PLAN.md#6-qualify-affinity-steering-and-optional-outputs-separately) |
 
 ### 5.10 Top-level forward
 
@@ -252,6 +256,8 @@ Single path for preprocess → features → batch. See also [`.cursor/plans/feat
 | [x] | Numerical tolerances | [docs/NUMERICAL_TOLERANCES.md](docs/NUMERICAL_TOLERANCES.md) (registry); [docs/TENSOR_CONTRACT.md](docs/TENSOR_CONTRACT.md) §6.5 summary. |
 | [x] | Regression harness | [scripts/regression_compare_predict.sh](scripts/regression_compare_predict.sh) + [scripts/regression_compare_outputs.py](scripts/regression_compare_outputs.py); prerequisites, `BOLTR_REGRESSION_TOL_FILE`, [scripts/regression_tol.env.example](scripts/regression_tol.env.example); gated `BOLTR_REGRESSION=1`. |
 | [x] | Backend unit tests | [scripts/cargo-tch](scripts/cargo-tch) documents `--test collate_predict_trunk` and goldens; [collate_predict_trunk.rs](boltr-backend-tch/tests/collate_predict_trunk.rs). CI: [boltr-io-test.yml](.github/workflows/boltr-io-test.yml) for `boltr-io`. |
+| [ ] | Audit numerical tolerances | Compare test constants with the [tolerance registry](docs/NUMERICAL_TOLERANCES.md) and document intentional differences. |
+| [ ] | Backend integration tests in CI | Extend the [manual LibTorch smoke workflow](.github/workflows/libtorch-backend-smoke.yml) beyond `--lib` to exercise the integration tests. |
 
 ---
 

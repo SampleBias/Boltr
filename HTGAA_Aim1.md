@@ -5,7 +5,7 @@ This document is **Aim 1** for HTGAA-26: a small, reproducible study design to c
 **Related implementation docs in this repo**
 
 - Prediction parity baseline and fixture names: [docs/PREDICTION_PARITY_BASELINE.md](docs/PREDICTION_PARITY_BASELINE.md)
-- `boltr predict` flags and output layout: [docs/PROJECT_README.md](docs/PROJECT_README.md)
+- Use `boltr predict --help` for flags and the [quickstart](QUICKSTART.md) for submission and output layout.
 - Boltz YAML schema (comments and examples): [boltr-io/src/config.rs](boltr-io/src/config.rs)
 - Example YAML with template mmCIF: [boltr-io/tests/fixtures/yaml/template_cif.yaml](boltr-io/tests/fixtures/yaml/template_cif.yaml)
 - Example YAML with protein–ligand affinity: [boltr-io/tests/fixtures/yaml/properties_affinity.yaml](boltr-io/tests/fixtures/yaml/properties_affinity.yaml)
@@ -44,7 +44,7 @@ Boltr implements the Boltz2 predict path in Rust (`load_input` → collate → `
 
 | Arm                   | Definition                                                                                              | Role in Aim 1                                                                                                                                           |
 | --------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Boltr**             | `boltr predict` built with `--features tch`; flags per [docs/PROJECT_README.md](docs/PROJECT_README.md) | **Primary** system under test                                                                                                                           |
+| **Boltr**             | `boltr predict` submitted to the CUDA worker built with `--features tch`. [Worker setup](QUICKSTART.md#build-the-worker-on-runpod) | **Primary** system under test                                                                                                                           |
 | **Boltz2 (upstream)** | Python `boltz-reference` `boltz predict` with matched YAML, checkpoints, preprocess                     | **Parity / numerical** reference                                                                                                                        |
 | **Boltz-1**           | Legacy Boltz-1 stack if available in the lab                                                            | **Optional**; do not mix with Boltz2 metrics without clear labeling                                                                                     |
 | **AlphaFold**         | External AF2 / ColabFold or AF3 (if licensed)                                                           | **Structure** comparator for protein-centric cases; affinity table **N/A** unless you define a separate non-Boltz affinity (out of default Aim 1 scope) |
@@ -85,7 +85,7 @@ Checked-in YAML (and `template_complex.cif`) under [`boltr-io/tests/fixtures/par
 
 - Boltr **git commit** hash; `boltr --version` (if available).
 - `**boltr doctor`** output (JSON recommended): LibTorch / CUDA resolution — see `boltr doctor` in [boltr-cli/src/doctor.rs](boltr-cli/src/doctor.rs).
-- Checkpoint paths: `--checkpoint`, `--affinity-checkpoint`; cache directory `--cache-dir` or `BOLTZ_CACHE` / `BOLTR_CACHE` per [docs/PROJECT_README.md](docs/PROJECT_README.md).
+- Record the worker checkpoint path (`--checkpoint`) and cache directory (`--cache-dir` or the workstation profile’s `BOLTR_RUNPOD_CACHE`). [Submission settings](QUICKSTART.md#submit-from-the-workstation)
 - Upstream Boltz2: Python and package versions; exact `boltz predict` command line.
 - AlphaFold: pipeline name and version (e.g. ColabFold commit / Docker image).
 
@@ -100,7 +100,7 @@ Mirror [docs/PREDICTION_PARITY_BASELINE.md](docs/PREDICTION_PARITY_BASELINE.md) 
 - Affinity value, binary probability, MW correction, selected sample
 - Completion status (`predict_step_complete` vs fallback)
 
-**Boltr CLI flags** (non-exhaustive; full list: [docs/PROJECT_README.md](docs/PROJECT_README.md)): `--device`, `--cache-dir`, `--use-msa-server`, `--msa-server-url`, `--affinity`, `--affinity-mw-correction`, `--recycling-steps`, `--sampling-steps`, `--diffusion-samples`, `--max-parallel-samples`, `--output-format` (`mmcif` | `pdb`), `--write-full-pae`, `--write-full-pde`, `--override`.
+Use `boltr predict --help` to record the flags available in the tested revision. For the structure comparison, record the MSA source, recycling steps, sampling steps, diffusion samples, and output format. The current worker rejects native affinity prediction and full PDE export.
 
 ### 5.3 MSA policy (Boltr vs AlphaFold)
 

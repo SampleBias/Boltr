@@ -244,7 +244,7 @@ For submission, live logs and recovery by job ID, see the [terminal quickstart](
 | **[scripts/README.md](scripts/README.md)**                                                   | All helper scripts and env vars for goldens.                                                                            |
 | **[boltr-io/tests/fixtures/README.md](boltr-io/tests/fixtures/README.md)**                   | Fixture layout and regeneration.                                                                                        |
 | **[boltr-backend-tch/tests/fixtures/README.md](boltr-backend-tch/tests/fixtures/README.md)** | Backend safetensors / opt-in goldens.                                                                                   |
-| **[docs/activity.md](docs/activity.md)**                                                     | Chronological work log.                                                                                                 |
+| **[docs/A40_BUILD_RESULTS.md](docs/A40_BUILD_RESULTS.md)**                                   | Measured accuracy and timings, archived outputs, and commands to reproduce the A40 comparison.                           |
 
 
 ---

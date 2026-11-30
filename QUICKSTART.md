@@ -23,6 +23,8 @@ Use the host and mapped SSH port shown by Runpod. An existing profile can provid
 
 The client accepts a YAML, Boltz FASTA, or directory of inputs. A directory produces one subdirectory per input stem. The client stages the MSAs, templates, explicit chemistry sidecars, and verified preprocess bundle that belong to each input. Supply checkpoint and cache overrides as worker paths. Worker scripts can run `boltr predict input.yaml --device cuda` directly with `RUNPOD_POD_ID` set. Use `BOLTR_RUNPOD_WORKER=1` on the pod for SSH sessions that omit the platform environment.
 
+To submit extra CCD chemistry, pass `--extra-mols-dir DIR` with one JSON file per CCD code. Use `--preprocess-auto-extras` to stage sidecars from directories beside the YAML, such as `mols/` or `extra_mols/`. Atom featurization uses conformer 0 by default. The experimental `--ensemble-ref multi` selects up to five available reference conformers. Full native prediction rejects explicit residue constraints and `--use-potentials`. Run `boltr predict --help` for the full option list.
+
 Each submission prints its job ID, streams the worker log and downloads the results into a new or empty directory. After an interrupted connection, wait for the worker to finish and use the printed job ID to retrieve its output.
 
 ```sh
