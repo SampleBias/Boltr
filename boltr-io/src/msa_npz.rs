@@ -32,10 +32,10 @@ const DESCR_RESIDUES: &str = "[('res_type', '|i1')]";
 const DESCR_DELETIONS: &str = "[('res_idx', '<i2'), ('deletion', '<i2')]";
 const DESCR_SEQUENCES: &str = "[('seq_idx', '<i2'), ('taxonomy', '<i4'), ('res_start', '<i4'), ('res_end', '<i4'), ('del_start', '<i4'), ('del_end', '<i4')]";
 
-/// Aligned `itemsize` for `MSASequence` as written by this crate (`pack_sequences`: i2 + pad + 5×i4).
-const SEQUENCE_RECORD_BYTES: usize = 24;
+/// Historical native archives padded the packed sequence record after its first field.
+const LEGACY_SEQUENCE_RECORD_BYTES: usize = 24;
 /// Packed layout from NumPy/Boltz `MSASequence` dtype (no padding after `seq_idx`).
-const SEQUENCE_RECORD_BYTES_BOLTZ: usize = 22;
+const PACKED_SEQUENCE_BYTES: usize = 22;
 
 fn shape_repr_1d(n: usize) -> String {
     format!("({n},)")
@@ -91,6 +91,7 @@ fn write_npy_1d(descr_literal: &str, shape_len: usize, payload: &[u8]) -> Result
 }
 
 fn validate_msa_for_npz(msa: &A3mMsa) -> Result<()> {
+    msa.validate_rows()?;
     for (i, s) in msa.sequences.iter().enumerate() {
         if s.seq_idx < i16::MIN as i32 || s.seq_idx > i16::MAX as i32 {
             bail!("sequence {i}: seq_idx {} out of i16 range", s.seq_idx);
@@ -137,10 +138,9 @@ fn pack_deletions(msa: &A3mMsa) -> Vec<u8> {
 }
 
 fn pack_sequences(msa: &A3mMsa) -> Vec<u8> {
-    let mut v = Vec::with_capacity(msa.sequences.len() * SEQUENCE_RECORD_BYTES);
+    let mut v = Vec::with_capacity(msa.sequences.len() * PACKED_SEQUENCE_BYTES);
     for s in &msa.sequences {
         v.extend_from_slice(&(s.seq_idx as i16).to_le_bytes());
-        v.extend_from_slice(&[0u8, 0u8]); // align to i4
         v.extend_from_slice(&s.taxonomy_id.to_le_bytes());
         v.extend_from_slice(&(s.res_start as i32).to_le_bytes());
         v.extend_from_slice(&(s.res_end as i32).to_le_bytes());
@@ -279,27 +279,22 @@ fn decode_msa_from_npy_payloads(
     let (n_del, del_payload) = parse_npy_1d_shape_and_payload(&del_npy)?;
     let (n_res, res_payload) = parse_npy_1d_shape_and_payload(&res_npy)?;
 
-    let seq_stride = if n_seq == 0 {
-        if !seq_payload.is_empty() {
-            bail!("sequences: n_seq=0 but payload non-empty");
-        }
-        SEQUENCE_RECORD_BYTES
-    } else {
-        let s = seq_payload.len() / n_seq;
-        if seq_payload.len() != n_seq * s
-            || (s != SEQUENCE_RECORD_BYTES && s != SEQUENCE_RECORD_BYTES_BOLTZ)
-        {
-            bail!(
-                "sequences payload length {} incompatible with n_seq={} (expected stride {} or {})",
-                seq_payload.len(),
-                n_seq,
-                SEQUENCE_RECORD_BYTES,
-                SEQUENCE_RECORD_BYTES_BOLTZ
-            );
-        }
-        s
-    };
-    if del_payload.len() != n_del * 4 {
+    if n_seq == 0 {
+        bail!("MSA contains no query row");
+    }
+    let seq_stride = seq_payload.len() / n_seq;
+    if seq_stride * n_seq != seq_payload.len()
+        || !matches!(
+            seq_stride,
+            PACKED_SEQUENCE_BYTES | LEGACY_SEQUENCE_RECORD_BYTES
+        )
+    {
+        bail!(
+            "sequences payload length {} incompatible with {n_seq} rows",
+            seq_payload.len()
+        );
+    }
+    if n_del.checked_mul(4) != Some(del_payload.len()) {
         bail!("deletions payload length mismatch");
     }
     if res_payload.len() != n_res {
@@ -311,7 +306,7 @@ fn decode_msa_from_npy_payloads(
         let base = i * seq_stride;
         let chunk = &seq_payload[base..base + seq_stride];
         let (seq_idx, taxonomy, res_start, res_end, del_start, del_end) =
-            if seq_stride == SEQUENCE_RECORD_BYTES_BOLTZ {
+            if seq_stride == PACKED_SEQUENCE_BYTES {
                 (
                     i16::from_le_bytes([chunk[0], chunk[1]]) as i32,
                     i32::from_le_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]),
@@ -350,17 +345,30 @@ fn decode_msa_from_npy_payloads(
 
     let residues: Vec<i32> = res_payload.iter().map(|&b| b as i8 as i32).collect();
 
-    Ok(A3mMsa {
+    let msa = A3mMsa {
         residues,
         deletions,
         sequences,
-    })
+    };
+    msa.validate_rows()?;
+    Ok(msa)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::a3m::parse_a3m_str;
+
+    #[test]
+    fn legacy_zero_row_archive_returns_an_error() {
+        let err = decode_msa_from_npy_payloads(
+            write_npy_1d(DESCR_SEQUENCES, 0, &[]).unwrap(),
+            write_npy_1d(DESCR_DELETIONS, 0, &[]).unwrap(),
+            write_npy_1d(DESCR_RESIDUES, 0, &[]).unwrap(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("no query row"));
+    }
 
     #[test]
     fn roundtrip_simple_a3m() {

@@ -9,16 +9,34 @@ use boltr_io::{read_msa_npz_path, write_msa_npz_compressed, A3mMsa, A3mSequenceM
 
 fn golden_msa() -> A3mMsa {
     A3mMsa {
-        residues: vec![2, 3, 4],
-        deletions: vec![(1, 2)],
-        sequences: vec![A3mSequenceMeta {
-            seq_idx: 0,
-            taxonomy_id: 9606,
-            res_start: 0,
-            res_end: 3,
-            del_start: 0,
-            del_end: 1,
-        }],
+        residues: vec![2, 3, 4, 6, 5, 8, 7, 9, 10],
+        deletions: vec![(1, 2), (0, 1), (2, 3)],
+        sequences: vec![
+            A3mSequenceMeta {
+                seq_idx: 0,
+                taxonomy_id: 9606,
+                res_start: 0,
+                res_end: 3,
+                del_start: 0,
+                del_end: 1,
+            },
+            A3mSequenceMeta {
+                seq_idx: 1,
+                taxonomy_id: -1,
+                res_start: 3,
+                res_end: 6,
+                del_start: 1,
+                del_end: 1,
+            },
+            A3mSequenceMeta {
+                seq_idx: 2,
+                taxonomy_id: 123456,
+                res_start: 6,
+                res_end: 9,
+                del_start: 1,
+                del_end: 3,
+            },
+        ],
     }
 }
 

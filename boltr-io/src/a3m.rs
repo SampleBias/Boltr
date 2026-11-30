@@ -31,6 +31,42 @@ pub struct A3mMsa {
     pub sequences: Vec<A3mSequenceMeta>,
 }
 
+impl A3mMsa {
+    pub(crate) fn validate_rows(&self) -> Result<()> {
+        let query = self
+            .sequences
+            .first()
+            .context("MSA contains no query row")?;
+        let width = query.res_end.saturating_sub(query.res_start);
+        anyhow::ensure!(width > 0, "empty or invalid MSA query row");
+        for (idx, row) in self.sequences.iter().enumerate() {
+            anyhow::ensure!(
+                usize::try_from(row.seq_idx).ok() == Some(idx)
+                    && row.res_end <= self.residues.len()
+                    && row.res_end.checked_sub(row.res_start) == Some(width)
+                    && row.del_start <= row.del_end
+                    && row.del_end <= self.deletions.len(),
+                "invalid MSA sequence index, alignment width, or offsets in row {idx}"
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Read a Boltz CSV or A3M alignment, including gzip-compressed A3M.
+pub fn parse_msa_path(path: &Path, max_seqs: Option<usize>) -> Result<A3mMsa> {
+    let msa = if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("csv"))
+    {
+        crate::msa_csv::parse_csv_path(path, max_seqs)?
+    } else {
+        parse_a3m_path(path, max_seqs)?
+    };
+    msa.validate_rows()?;
+    Ok(msa)
+}
+
 fn residue_char_to_id(c: char) -> Result<i32> {
     let u = c.to_ascii_uppercase();
     boltz_const::prot_letter_to_token_id(u)
@@ -160,6 +196,26 @@ pub fn parse_a3m_str(content: &str, max_seqs: Option<usize>) -> Result<A3mMsa> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn msa_file_dispatch_reads_plain_and_gzip_a3m() {
+        use std::io::Write;
+        let tmp = tempfile::tempdir().unwrap();
+        let plain = tmp.path().join("input.a3m");
+        let gzip = tmp.path().join("input.a3m.gz");
+        let data = ">q\nAC\n>hit\nAdD\n";
+        std::fs::write(&plain, data).unwrap();
+        let mut gz = flate2::write::GzEncoder::new(
+            File::create(&gzip).unwrap(),
+            flate2::Compression::fast(),
+        );
+        gz.write_all(data.as_bytes()).unwrap();
+        gz.finish().unwrap();
+        let expected = parse_a3m_str(data, None).unwrap();
+        for path in [plain, gzip] {
+            assert_eq!(parse_msa_path(&path, None).unwrap(), expected);
+        }
+    }
 
     #[test]
     fn parses_simple_block_and_dedupes() {

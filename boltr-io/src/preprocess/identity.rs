@@ -26,8 +26,8 @@ pub enum BundleSource {
 impl BundleSource {
     fn receipt_version(self) -> u32 {
         match self {
-            // Older native bundles have incorrect NumPy layouts and chain metadata.
-            Self::Native => 3,
+            // Native v3 still used padded MSA rows and parsed CSV alignments as A3M.
+            Self::Native => 4,
             Self::Upstream => 2,
         }
     }

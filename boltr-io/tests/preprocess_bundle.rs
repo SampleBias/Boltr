@@ -442,9 +442,12 @@ fn version_two_receipts_are_reusable_only_for_upstream_bundles() {
     let path = dir.path().join(".boltr_bundle_identity.json");
     let mut receipt: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let record = receipt["record_id"].as_str().unwrap().to_owned();
-    receipt["version"] = 2.into();
-    fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
-    assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
+    assert_eq!(receipt["version"], 4);
+    for version in [2, 3] {
+        receipt["version"] = version.into();
+        fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
+    }
 
     boltr_io::write_upstream_bundle_identity(&yaml, dir.path(), &record, None).unwrap();
     let upstream: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();

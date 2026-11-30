@@ -1,8 +1,9 @@
 //! Port of `construct_paired_msa` + `prepare_msa_arrays` from
 //! [`featurizerv2.py`](../../../boltz-reference/src/boltz/data/feature/featurizerv2.py).
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
+use itertools::Itertools;
 use ndarray::Array2;
 use rand::seq::index::sample;
 use rand::Rng;
@@ -212,42 +213,30 @@ pub fn construct_paired_msa(
         }
     }
 
-    // Taxonomy map: taxon -> list of (chain_id, seq_idx)
-    let mut taxonomy_map: HashMap<i32, Vec<(i32, i64)>> = HashMap::new();
-    for (&chain_id, chain_msa) in &msa_map {
-        for seq in &chain_msa.sequences {
-            if seq.taxonomy_id == -1 {
-                continue;
+    // Boltz breaks ties in chain coverage by first occurrence in chain and input-row order.
+    let mut group_indices = HashMap::new();
+    let mut groups: Vec<Vec<(i32, i64)>> = Vec::new();
+    for &chain_id in &chain_ids {
+        for seq in &msa_map[&chain_id].sequences {
+            if seq.taxonomy_id != -1 {
+                let group = group_indices.entry(seq.taxonomy_id).or_insert_with(|| {
+                    groups.push(Vec::new());
+                    groups.len() - 1
+                });
+                groups[*group].push((chain_id, i64::from(seq.seq_idx)));
             }
-            taxonomy_map
-                .entry(seq.taxonomy_id)
-                .or_default()
-                .push((chain_id, i64::from(seq.seq_idx)));
         }
     }
-    taxonomy_map.retain(|_, v| v.len() > 1);
-    let mut taxonomy_sorted: Vec<(i32, Vec<(i32, i64)>)> = taxonomy_map.into_iter().collect();
-    taxonomy_sorted.sort_by(|a, b| {
-        let ca: HashSet<i32> = a.1.iter().map(|x| x.0).collect();
-        let cb: HashSet<i32> = b.1.iter().map(|x| x.0).collect();
-        cb.len().cmp(&ca.len())
+    groups.retain(|rows| rows.len() > 1);
+    groups.sort_by_cached_key(|rows| {
+        std::cmp::Reverse(rows.iter().map(|&(chain, _)| chain).dedup().count())
     });
 
-    let mut visited: HashSet<(i32, i64)> = HashSet::new();
-    for (_, items) in &taxonomy_sorted {
-        for &(c, s) in items {
-            visited.insert((c, s));
-        }
-    }
-
-    let mut available: HashMap<i32, VecDeque<i64>> = HashMap::new();
-    for &c in &chain_ids {
-        let nseq = msa_map[&c].sequences.len();
-        let dq: VecDeque<i64> = (1..nseq as i64)
-            .filter(|&i| !visited.contains(&(c, i)))
-            .collect();
-        available.insert(c, dq);
-    }
+    // Boltz 2.2.1 also makes paired homologues available for unpaired rows.
+    let mut available: HashMap<i32, VecDeque<i64>> = chain_ids
+        .iter()
+        .map(|&chain| (chain, (1..msa_map[&chain].sequences.len() as i64).collect()))
+        .collect();
 
     let mut is_paired: Vec<HashMap<i32, i64>> = Vec::new();
     let mut pairing: Vec<HashMap<i32, i64>> = Vec::new();
@@ -261,7 +250,7 @@ pub fn construct_paired_msa(
     is_paired.push(row_paired);
     pairing.push(row_pairing);
 
-    for (_, pairs) in &taxonomy_sorted {
+    for pairs in &groups {
         let mut chain_occurences: HashMap<i32, Vec<i64>> = HashMap::new();
         for &(chain_id, seq_idx) in pairs {
             chain_occurences.entry(chain_id).or_default().push(seq_idx);
@@ -358,11 +347,13 @@ pub fn construct_paired_msa(
     let mut deletions: HashMap<(i64, i64, i64), i64> = HashMap::new();
     for (&chain_id, chain_msa) in &msa_map {
         let cid = i64::from(chain_id);
+        // Boltz 2.2.1 applies each row's deletion offsets to the preceding slice.
+        let mut remaining = chain_msa.deletions.as_slice();
         for seq in &chain_msa.sequences {
             let sidx = i64::from(seq.seq_idx);
-            let del_slice =
-                &chain_msa.deletions[seq.del_start..seq.del_end.min(chain_msa.deletions.len())];
-            for d in del_slice {
+            remaining =
+                &remaining[seq.del_start.min(remaining.len())..seq.del_end.min(remaining.len())];
+            for d in remaining {
                 let res_idx = i64::from(d.0);
                 let delv = i64::from(d.1);
                 deletions.insert((cid, sidx, res_idx), delv);

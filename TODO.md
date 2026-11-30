@@ -115,6 +115,8 @@ Open validation work:
 | [x] | ColabFold / MSA server | `msa/mmseqs2.py` | [boltr-io/src/msa.rs](boltr-io/src/msa.rs). |
 | [x] | MSA file formats | `parse/a3m.py`, `parse/csv.py` | [a3m.rs](boltr-io/src/a3m.rs), [msa_csv.rs](boltr-io/src/msa_csv.rs). |
 | [x] | MSA → npz | `main.py`, `types.py` | [msa_npz.rs](boltr-io/src/msa_npz.rs); CLI `boltr msa-to-npz` ([boltr-cli/src/main.rs](boltr-cli/src/main.rs)). |
+| [x] | Populated MSA from native CLI through prediction features | Boltz 2.2.1 `construct_paired_msa` | CSV/A3M ingestion, packed archives, cache migration, and deterministic pairing verified on 2026-11-30. [Verification record and regression commands](docs/PREPROCESS_NATIVE.md#verification-record-for-2026-11-30) |
+| [ ] | Measure structure accuracy with populated MSAs | Paired Boltr and Boltz-2 predictions | Feed both engines identical alignments and compare delivered structures against the same experimental references. [Existing accuracy panel](docs/ACCURACY_PANEL.md) |
 
 ### 4.3 Tokenizer (Boltz2)
 

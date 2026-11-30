@@ -10,10 +10,12 @@ Fixture definition must stay in sync with:
 
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,9 +42,12 @@ def golden_arrays():
     import numpy as np
 
     MSAResidue, MSADeletion, MSASequence = boltz_msa_dtypes()
-    residues = np.array([2, 3, 4], dtype=MSAResidue)
-    deletions = np.array([(1, 2)], dtype=MSADeletion)
-    sequences = np.array([(0, 9606, 0, 3, 0, 1)], dtype=MSASequence)
+    residues = np.array([2, 3, 4, 6, 5, 8, 7, 9, 10], dtype=MSAResidue)
+    deletions = np.array([(1, 2), (0, 1), (2, 3)], dtype=MSADeletion)
+    sequences = np.array(
+        [(0, 9606, 0, 3, 0, 1), (1, -1, 3, 6, 1, 1), (2, 123456, 6, 9, 1, 3)],
+        dtype=MSASequence,
+    )
     return sequences, deletions, residues
 
 
@@ -84,12 +89,26 @@ def main() -> int:
         )
         run_cargo_msa_npz_golden("write", str(rust_npz))
 
-        py = np.load(python_npz)
-        rs = np.load(rust_npz)
-        for key in ("sequences", "deletions", "residues"):
-            np.testing.assert_equal(
-                py[key], rs[key], err_msg=f"Rust vs NumPy mismatch for {key!r}"
-            )
+        with np.load(python_npz) as py, np.load(rust_npz) as rs:
+            for key in ("sequences", "deletions", "residues"):
+                np.testing.assert_equal(
+                    py[key], rs[key], err_msg=f"Rust vs NumPy mismatch for {key!r}"
+                )
+
+        # Older native writers inserted two padding bytes after seq_idx under a packed header.
+        legacy_npz = t / "legacy.npz"
+        with zipfile.ZipFile(python_npz) as source, zipfile.ZipFile(legacy_npz, "w") as legacy:
+            for name in source.namelist():
+                member = source.read(name)
+                if name == "sequences.npy":
+                    stream = io.BytesIO(member)
+                    np.lib.format.read_magic(stream)
+                    np.lib.format.read_array_header_1_0(stream)
+                    header = member[:stream.tell()]
+                    member = header + b"".join(row[:2] + bytes(2) + row[2:]
+                                               for row in map(bytes, sequences))
+                legacy.writestr(name, member)
+        run_cargo_msa_npz_golden("check", str(legacy_npz))
 
         # NumPy-written file must round-trip through Rust reader.
         run_cargo_msa_npz_golden("check", str(python_npz))

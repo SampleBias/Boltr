@@ -207,40 +207,46 @@ pub fn write_native_preprocess_bundle(
         proteins.push(entity);
     }
 
-    let structure = build_placeholder_protein_structure_v2(&proteins)?;
-    write_structure_v2_npz_compressed(&out_dir.join(format!("{rid}.npz")), &structure)?;
-
-    for (msa_group, protein) in proteins.iter().enumerate() {
-        let chain_names = protein.id.to_vec();
-        let msa = match protein.msa.as_deref() {
-            Some(s) if s.eq_ignore_ascii_case("empty") => {
-                empty_single_sequence_msa(&protein.sequence)?
+    // Structure and MSA archives share a flat directory, including for numeric record IDs.
+    let msa_ids: Vec<_> = (0..proteins.len())
+        .map(|id| {
+            if id.to_string() == rid {
+                proteins.len()
+            } else {
+                id
             }
-            None => {
-                if let Some(dir) = fetched_msa_dir {
-                    let first = chain_names.first().map(String::as_str).unwrap_or("A");
-                    let p = dir.join(format!("{first}.a3m"));
-                    if p.is_file() {
-                        crate::parse_a3m_path(&p, max_msa_seqs)
-                            .with_context(|| format!("parse MSA {}", p.display()))?
-                    } else {
-                        bail!(NativePreprocessError::ImplicitEmptyMsa {
-                            chains: chain_names.clone(),
-                        });
-                    }
-                } else {
-                    bail!(NativePreprocessError::ImplicitEmptyMsa {
-                        chains: chain_names.clone(),
-                    });
-                }
-            }
-            Some(path) => {
-                let p = yaml_parent.join(path);
-                crate::parse_a3m_path(&p, max_msa_seqs)
-                    .with_context(|| format!("parse MSA {}", p.display()))?
-            }
+        })
+        .collect();
+    // Stage each alignment on disk so a bad later input cannot replace an existing bundle.
+    let staging = tempfile::tempdir_in(out_dir)?;
+    for (protein, msa_id) in proteins.iter().zip(&msa_ids) {
+        let msa = if protein
+            .msa
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("empty"))
+        {
+            empty_single_sequence_msa(&protein.sequence)?
+        } else {
+            let path = match &protein.msa {
+                Some(path) => yaml_parent.join(path),
+                None => fetched_a3m_for_protein(
+                    protein,
+                    fetched_msa_dir.context("missing fetched MSA directory")?,
+                ),
+            };
+            crate::a3m::parse_msa_path(&path, max_msa_seqs)
+                .with_context(|| format!("parse MSA {}", path.display()))?
         };
-        write_msa_npz_compressed(&out_dir.join(format!("{msa_group}.npz")), &msa)?;
+        write_msa_npz_compressed(&staging.path().join(format!("{msa_id}.npz")), &msa)?;
+    }
+    let structure = build_placeholder_protein_structure_v2(&proteins)?;
+    let structure_file = format!("{rid}.npz");
+    let staged_structure = staging.path().join("structure.npz");
+    write_structure_v2_npz_compressed(&staged_structure, &structure)?;
+    fs::rename(staged_structure, out_dir.join(structure_file))?;
+    for msa_id in &msa_ids {
+        let name = format!("{msa_id}.npz");
+        fs::rename(staging.path().join(&name), out_dir.join(&name))?;
     }
 
     let chains_meta = structure
@@ -251,7 +257,7 @@ pub fn write_native_preprocess_bundle(
             chain_name: chain.name.clone(),
             mol_type: i32::from(chain.mol_type),
             cluster_id: serde_json::json!(0),
-            msa_id: serde_json::json!(chain.entity_id),
+            msa_id: serde_json::json!(msa_ids[chain.entity_id as usize]),
             num_residues: chain.res_num,
             valid: true,
             entity_id: Some(chain.entity_id.into()),

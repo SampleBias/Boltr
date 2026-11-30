@@ -1178,7 +1178,7 @@ fn export_downloaded_checkpoint(source: &Path, sha256: &str) -> Result<()> {
 // ---------------------------------------------------------------------------
 
 fn run_msa_to_npz(input: &Path, output: Option<&Path>, max_seqs: Option<usize>) -> Result<()> {
-    let msa = load_msa_for_npz(input, max_seqs)
+    let msa = boltr_io::a3m::parse_msa_path(input, max_seqs)
         .with_context(|| format!("read MSA from {}", input.display()))?;
     let out = output
         .map(Path::to_path_buf)
@@ -1196,15 +1196,6 @@ fn run_msa_to_npz(input: &Path, output: Option<&Path>, max_seqs: Option<usize>) 
         "wrote Boltz MSA npz"
     );
     Ok(())
-}
-
-fn load_msa_for_npz(path: &Path, max_seqs: Option<usize>) -> Result<boltr_io::A3mMsa> {
-    let lower = path.to_string_lossy().to_ascii_lowercase();
-    if lower.ends_with(".csv") {
-        boltr_io::parse_csv_path(path, max_seqs)
-    } else {
-        boltr_io::parse_a3m_path(path, max_seqs)
-    }
 }
 
 fn default_msa_npz_path(input: &Path) -> PathBuf {
