@@ -2,7 +2,7 @@
 //! `interfaces`, `mask`, `coords`, `ensemble`) into [`crate::structure_v2::StructureV2Tables`].
 //!
 //! NumPy may use **packed** or **aligned** structured layouts; both are accepted for read.
-//! Writes use the **aligned** layout (common with `align=True`-style dtypes).
+//! Writes use the packed Boltz dtypes.
 
 use std::fs::File;
 use std::io::{Cursor, Read, Seek, Write};
@@ -119,7 +119,7 @@ pub fn write_npy_f32_c_order(shape: &[usize], data: &[f32]) -> Result<Vec<u8>> {
         );
     }
     let shape_line = shape_repr_nd(shape);
-    let dict = numpy_header_dict_v1("<f4", &shape_line, false);
+    let dict = numpy_header_dict_v1("'<f4'", &shape_line, false);
     let mut b = wrap_npy_header_v1(&dict)?;
     for &x in data {
         b.extend_from_slice(&x.to_le_bytes());
@@ -482,7 +482,7 @@ fn pack_ensemble_npy(s: &StructureV2Tables) -> Result<Vec<u8>> {
     write_npy_1d(DESCR_ENSEMBLE, s.ensemble.len(), &ens_v)
 }
 
-// --- Writer (aligned layout only) ---
+// Packed field descriptors from the Boltz StructureV2 schema.
 
 const DESCR_ATOM: &str =
     "[('name', '<U4'), ('coords', '<f4', (3,)), ('is_present', '|b1'), ('bfactor', '<f4'), ('plddt', '<f4')]";
@@ -492,7 +492,7 @@ const DESCR_BOND: &str = "[('chain_1', '<i4'), ('chain_2', '<i4'), ('res_1', '<i
 const DESCR_COORDS: &str = "[('coords', '<f4', (3,))]";
 const DESCR_ENSEMBLE: &str = "[('atom_coord_idx', '<i4'), ('atom_num', '<i4')]";
 const DESCR_INTERFACE: &str = "[('chain_1', '<i4'), ('chain_2', '<i4')]";
-const DESCR_MASK: &str = "|b1";
+const DESCR_MASK: &str = "'|b1'";
 
 fn encode_u32_name(dst: &mut [u8], s: &str, code_units: usize) {
     dst[..code_units * 4].fill(0);
@@ -501,79 +501,78 @@ fn encode_u32_name(dst: &mut [u8], s: &str, code_units: usize) {
     }
 }
 
-fn pack_atom_aligned(a: &AtomV2Row) -> [u8; ATOM_V2_AL] {
-    let mut r = [0u8; ATOM_V2_AL];
+fn pack_atom_packed(a: &AtomV2Row) -> [u8; ATOM_V2_PK] {
+    let mut r = [0u8; ATOM_V2_PK];
     encode_u32_name(&mut r[0..16], &a.name, 4);
     for (i, &c) in a.coords.iter().enumerate() {
         r[16 + i * 4..16 + i * 4 + 4].copy_from_slice(&c.to_le_bytes());
     }
     r[28] = u8::from(a.is_present);
-    r[32..36].copy_from_slice(&a.bfactor.to_le_bytes());
-    r[36..40].copy_from_slice(&a.plddt.to_le_bytes());
+    r[29..33].copy_from_slice(&a.bfactor.to_le_bytes());
+    r[33..37].copy_from_slice(&a.plddt.to_le_bytes());
     r
 }
 
-fn pack_residue_aligned(res: &ResidueRow) -> [u8; RESIDUE_AL] {
-    let mut r = [0u8; RESIDUE_AL];
+fn pack_residue_packed(res: &ResidueRow) -> [u8; RESIDUE_PK] {
+    let mut r = [0u8; RESIDUE_PK];
     encode_u32_name(&mut r[..20], &res.name, 5);
     r[20] = res.res_type as u8;
-    // pad 21-23
-    r[24..28].copy_from_slice(&res.res_idx.to_le_bytes());
-    r[28..32].copy_from_slice(&res.atom_idx.to_le_bytes());
-    r[32..36].copy_from_slice(&res.atom_num.to_le_bytes());
-    r[36..40].copy_from_slice(&res.atom_center.to_le_bytes());
-    r[40..44].copy_from_slice(&res.atom_disto.to_le_bytes());
-    r[44] = u8::from(res.is_standard);
-    r[45] = u8::from(res.is_present);
+    r[21..25].copy_from_slice(&res.res_idx.to_le_bytes());
+    r[25..29].copy_from_slice(&res.atom_idx.to_le_bytes());
+    r[29..33].copy_from_slice(&res.atom_num.to_le_bytes());
+    r[33..37].copy_from_slice(&res.atom_center.to_le_bytes());
+    r[37..41].copy_from_slice(&res.atom_disto.to_le_bytes());
+    r[41] = u8::from(res.is_standard);
+    r[42] = u8::from(res.is_present);
     r
 }
 
-fn pack_chain_aligned(ch: &ChainRow) -> [u8; CHAIN_AL] {
-    let mut r = [0u8; CHAIN_AL];
+fn pack_chain_packed(ch: &ChainRow) -> [u8; CHAIN_PK] {
+    let mut r = [0u8; CHAIN_PK];
     encode_u32_name(&mut r[..20], &ch.name, 5);
     r[20] = ch.mol_type as u8;
-    r[24..28].copy_from_slice(&ch.entity_id.to_le_bytes());
-    r[28..32].copy_from_slice(&ch.sym_id.to_le_bytes());
-    r[32..36].copy_from_slice(&ch.asym_id.to_le_bytes());
-    r[36..40].copy_from_slice(&ch.atom_idx.to_le_bytes());
-    r[40..44].copy_from_slice(&ch.atom_num.to_le_bytes());
-    r[44..48].copy_from_slice(&ch.res_idx.to_le_bytes());
-    r[48..52].copy_from_slice(&ch.res_num.to_le_bytes());
-    r[52..56].copy_from_slice(&ch.cyclic_period.to_le_bytes());
+    r[21..25].copy_from_slice(&ch.entity_id.to_le_bytes());
+    r[25..29].copy_from_slice(&ch.sym_id.to_le_bytes());
+    r[29..33].copy_from_slice(&ch.asym_id.to_le_bytes());
+    r[33..37].copy_from_slice(&ch.atom_idx.to_le_bytes());
+    r[37..41].copy_from_slice(&ch.atom_num.to_le_bytes());
+    r[41..45].copy_from_slice(&ch.res_idx.to_le_bytes());
+    r[45..49].copy_from_slice(&ch.res_num.to_le_bytes());
+    r[49..53].copy_from_slice(&ch.cyclic_period.to_le_bytes());
     r
 }
 
-fn pack_bond_aligned(b: &BondV2AtomRow) -> [u8; BOND_V2_AL] {
-    let mut r = [0u8; BOND_V2_AL];
+fn pack_bond_packed(b: &BondV2AtomRow) -> [u8; BOND_V2_PK] {
+    let mut r = [0u8; BOND_V2_PK];
     r[16..20].copy_from_slice(&b.atom_1.to_le_bytes());
     r[20..24].copy_from_slice(&b.atom_2.to_le_bytes());
     r[24] = b.bond_type as u8;
     r
 }
 
-/// Write [`StructureV2Tables`] as a Boltz-style `StructureV2` `.npz` (aligned dtypes).
+/// Write [`StructureV2Tables`] as a Boltz-style `StructureV2` `.npz` (packed dtypes).
 pub fn write_structure_v2_npz_compressed(path: &Path, s: &StructureV2Tables) -> Result<()> {
-    let mut atoms_v = Vec::with_capacity(s.atoms.len() * ATOM_V2_AL);
+    let mut atoms_v = Vec::with_capacity(s.atoms.len() * ATOM_V2_PK);
     for a in &s.atoms {
-        atoms_v.extend_from_slice(&pack_atom_aligned(a));
+        atoms_v.extend_from_slice(&pack_atom_packed(a));
     }
     let atoms_blob = write_npy_1d(DESCR_ATOM, s.atoms.len(), &atoms_v)?;
 
-    let mut bonds_v = Vec::with_capacity(s.bonds.len() * BOND_V2_AL);
+    let mut bonds_v = Vec::with_capacity(s.bonds.len() * BOND_V2_PK);
     for b in &s.bonds {
-        bonds_v.extend_from_slice(&pack_bond_aligned(b));
+        bonds_v.extend_from_slice(&pack_bond_packed(b));
     }
     let bonds_blob = write_npy_1d(DESCR_BOND, s.bonds.len(), &bonds_v)?;
 
-    let mut res_v = Vec::with_capacity(s.residues.len() * RESIDUE_AL);
+    let mut res_v = Vec::with_capacity(s.residues.len() * RESIDUE_PK);
     for res in &s.residues {
-        res_v.extend_from_slice(&pack_residue_aligned(res));
+        res_v.extend_from_slice(&pack_residue_packed(res));
     }
     let res_blob = write_npy_1d(DESCR_RESIDUE, s.residues.len(), &res_v)?;
 
-    let mut ch_v = Vec::with_capacity(s.chains.len() * CHAIN_AL);
+    let mut ch_v = Vec::with_capacity(s.chains.len() * CHAIN_PK);
     for ch in &s.chains {
-        ch_v.extend_from_slice(&pack_chain_aligned(ch));
+        ch_v.extend_from_slice(&pack_chain_packed(ch));
     }
     let ch_blob = write_npy_1d(DESCR_CHAIN, s.chains.len(), &ch_v)?;
 
@@ -615,24 +614,24 @@ pub fn write_structure_v2_npz_compressed(path: &Path, s: &StructureV2Tables) -> 
 
 /// Same as [`write_structure_v2_npz_compressed`] but returns bytes (tests).
 pub fn write_structure_v2_npz_to_vec(s: &StructureV2Tables) -> Result<Vec<u8>> {
-    let mut atoms_v = Vec::with_capacity(s.atoms.len() * ATOM_V2_AL);
+    let mut atoms_v = Vec::with_capacity(s.atoms.len() * ATOM_V2_PK);
     for a in &s.atoms {
-        atoms_v.extend_from_slice(&pack_atom_aligned(a));
+        atoms_v.extend_from_slice(&pack_atom_packed(a));
     }
     let atoms_blob = write_npy_1d(DESCR_ATOM, s.atoms.len(), &atoms_v)?;
-    let mut bonds_v = Vec::with_capacity(s.bonds.len() * BOND_V2_AL);
+    let mut bonds_v = Vec::with_capacity(s.bonds.len() * BOND_V2_PK);
     for b in &s.bonds {
-        bonds_v.extend_from_slice(&pack_bond_aligned(b));
+        bonds_v.extend_from_slice(&pack_bond_packed(b));
     }
     let bonds_blob = write_npy_1d(DESCR_BOND, s.bonds.len(), &bonds_v)?;
-    let mut res_v = Vec::with_capacity(s.residues.len() * RESIDUE_AL);
+    let mut res_v = Vec::with_capacity(s.residues.len() * RESIDUE_PK);
     for res in &s.residues {
-        res_v.extend_from_slice(&pack_residue_aligned(res));
+        res_v.extend_from_slice(&pack_residue_packed(res));
     }
     let res_blob = write_npy_1d(DESCR_RESIDUE, s.residues.len(), &res_v)?;
-    let mut ch_v = Vec::with_capacity(s.chains.len() * CHAIN_AL);
+    let mut ch_v = Vec::with_capacity(s.chains.len() * CHAIN_PK);
     for ch in &s.chains {
-        ch_v.extend_from_slice(&pack_chain_aligned(ch));
+        ch_v.extend_from_slice(&pack_chain_packed(ch));
     }
     let ch_blob = write_npy_1d(DESCR_CHAIN, s.chains.len(), &ch_v)?;
     let if_blob = write_npy_1d(DESCR_INTERFACE, 0, &[])?;
@@ -678,6 +677,73 @@ mod tests {
         let data = vec![1.0_f32, 2.0, 3.0, 4.0];
         let blob = write_npy_f32_c_order(&[2, 2], &data).unwrap();
         assert!(blob.starts_with(b"\x93NUMPY"));
+        assert_eq!(dtype_literal(&blob), "'<f4'");
+    }
+
+    fn dtype_literal(npy: &[u8]) -> &str {
+        let size = u16::from_le_bytes([npy[8], npy[9]]) as usize;
+        std::str::from_utf8(&npy[10..10 + size])
+            .unwrap()
+            .split_once("'descr': ")
+            .unwrap()
+            .1
+            .split_once(", 'fortran_order'")
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn both_writers_match_numpy_field_layouts() {
+        let mut structure = structure_v2_single_ala();
+        structure.bonds = [(1, 3, 2), (2, 4, 1)]
+            .map(|(atom_1, atom_2, bond_type)| BondV2AtomRow {
+                atom_1,
+                atom_2,
+                bond_type,
+            })
+            .to_vec();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("structure.npz");
+        write_structure_v2_npz_compressed(&path, &structure).unwrap();
+        let mut golden = ZipArchive::new(Cursor::new(include_bytes!(
+            "../tests/fixtures/structure_v2_numpy_packed_ala.npz"
+        )))
+        .unwrap();
+        for bytes in [
+            std::fs::read(path).unwrap(),
+            write_structure_v2_npz_to_vec(&structure).unwrap(),
+        ] {
+            let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
+            for name in [
+                "atoms",
+                "residues",
+                "chains",
+                "mask",
+                "coords",
+                "ensemble",
+                "interfaces",
+                "bonds",
+            ] {
+                let actual = read_zip_npy(&mut archive, name).unwrap();
+                let reference = read_zip_npy(&mut golden, name).unwrap();
+                assert_eq!(dtype_literal(&actual), dtype_literal(&reference), "{name}");
+                let (shape, payload) = parse_npy_shape_and_payload(&actual).unwrap();
+                match name {
+                    "interfaces" => assert_eq!((shape, payload), (vec![0], &[][..])),
+                    "bonds" => {
+                        assert_eq!(shape, [2]);
+                        assert_eq!(payload.len(), 50);
+                        assert_eq!((payload[16], payload[20], payload[24]), (1, 3, 2));
+                        assert_eq!((payload[41], payload[45], payload[49]), (2, 4, 1));
+                    }
+                    _ => assert_eq!(
+                        (shape, payload),
+                        parse_npy_shape_and_payload(&reference).unwrap(),
+                        "{name}"
+                    ),
+                }
+            }
+        }
     }
 
     #[test]

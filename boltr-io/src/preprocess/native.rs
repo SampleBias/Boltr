@@ -5,13 +5,14 @@
 //! Coordinates are **placeholder** (extended along +X); use Boltz Python preprocess for
 //! biologically realistic starting coordinates.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
 use crate::boltz_const::{chain_type_id, prot_letter_to_token_id, token_name, unk_token_id};
-use crate::config::{BoltzInput, SequenceEntry};
+use crate::config::{BoltzInput, ChainIdSpec, PolymerEntity, SequenceEntry};
 use crate::inference_dataset::{Boltz2ChainInfo, Boltz2Manifest, Boltz2Record, StructureInfo};
 use crate::msa_npz::write_msa_npz_compressed;
 use crate::parser::parse_input_path;
@@ -90,10 +91,24 @@ pub fn validate_native_eligible(
     Ok(())
 }
 
-fn fetched_a3m_for_protein(
-    protein: &crate::config::PolymerEntity,
-    dir: &Path,
-) -> std::path::PathBuf {
+// Boltz orders entities by first occurrence and groups all copies before assigning chain IDs.
+fn grouped_proteins(input: &BoltzInput) -> Vec<Vec<&PolymerEntity>> {
+    let mut by_sequence = HashMap::new();
+    let mut groups: Vec<Vec<&PolymerEntity>> = Vec::new();
+    for entry in &input.sequences {
+        if let SequenceEntry::Protein { protein } = entry {
+            let sequence: String = protein.sequence.split_whitespace().collect();
+            let group = by_sequence.entry(sequence).or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            groups[*group].push(protein);
+        }
+    }
+    groups
+}
+
+fn fetched_a3m_for_protein(protein: &PolymerEntity, dir: &Path) -> std::path::PathBuf {
     let first = protein
         .id
         .to_vec()
@@ -103,10 +118,7 @@ fn fetched_a3m_for_protein(
     dir.join(format!("{first}.a3m"))
 }
 
-fn protein_msa_is_resolved(
-    protein: &crate::config::PolymerEntity,
-    fetched_msa_dir: Option<&Path>,
-) -> bool {
+fn protein_msa_is_resolved(protein: &PolymerEntity, fetched_msa_dir: Option<&Path>) -> bool {
     match protein.msa.as_deref() {
         Some(_) => true,
         None => fetched_msa_dir
@@ -121,17 +133,12 @@ pub fn unresolved_native_msa_chains(
     input: &BoltzInput,
     fetched_msa_dir: Option<&Path>,
 ) -> Vec<String> {
-    let mut chains = Vec::new();
-    for entry in &input.sequences {
-        let SequenceEntry::Protein { protein } = entry else {
-            continue;
-        };
-        if protein_msa_is_resolved(protein, fetched_msa_dir) {
-            continue;
-        }
-        chains.extend(protein.id.to_vec());
-    }
-    chains
+    grouped_proteins(input)
+        .into_iter()
+        .filter(|copies| !protein_msa_is_resolved(copies[0], fetched_msa_dir))
+        .flatten()
+        .flat_map(|protein| protein.id.to_vec())
+        .collect()
 }
 
 /// Whether every protein has `msa:` (path or `empty`) or a fetched `{chain}.a3m`.
@@ -185,28 +192,30 @@ pub fn write_native_preprocess_bundle(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
 
-    let structure = build_placeholder_protein_structure_v2(&input)?;
+    let mut proteins = Vec::new();
+    for copies in grouped_proteins(&input) {
+        // Upstream takes the topology, including the cyclic flag, from the first copy.
+        let mut entity = copies[0].clone();
+        if copies.iter().any(|p| p.msa != entity.msa) {
+            bail!("all copies of a protein sequence must share the same MSA");
+        }
+        if copies.iter().any(|p| p.id.is_empty()) {
+            bail!("a protein entity must have at least one chain ID");
+        }
+        entity.id = ChainIdSpec::Many(copies.iter().flat_map(|p| p.id.to_vec()).collect());
+        entity.sequence.retain(|c| !c.is_whitespace());
+        proteins.push(entity);
+    }
+
+    let structure = build_placeholder_protein_structure_v2(&proteins)?;
     write_structure_v2_npz_compressed(&out_dir.join(format!("{rid}.npz")), &structure)?;
 
-    let mut chains_meta: Vec<Boltz2ChainInfo> = Vec::new();
-    let mut chain_id = 0i32;
-    let mut msa_group = 0i32;
-
-    for entry in &input.sequences {
-        let SequenceEntry::Protein { protein } = entry else {
-            continue;
-        };
+    for (msa_group, protein) in proteins.iter().enumerate() {
         let chain_names = protein.id.to_vec();
-        let n_ch = chain_names.len().max(1);
-        let seq: String = protein
-            .sequence
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
-        let nres = seq.len() as i32;
-
         let msa = match protein.msa.as_deref() {
-            Some(s) if s.eq_ignore_ascii_case("empty") => empty_single_sequence_msa(&seq)?,
+            Some(s) if s.eq_ignore_ascii_case("empty") => {
+                empty_single_sequence_msa(&protein.sequence)?
+            }
             None => {
                 if let Some(dir) = fetched_msa_dir {
                     let first = chain_names.first().map(String::as_str).unwrap_or("A");
@@ -232,26 +241,22 @@ pub fn write_native_preprocess_bundle(
             }
         };
         write_msa_npz_compressed(&out_dir.join(format!("{msa_group}.npz")), &msa)?;
-
-        for sub in 0..n_ch {
-            let cname = chain_names
-                .get(sub)
-                .cloned()
-                .unwrap_or_else(|| "A".to_string());
-            chains_meta.push(Boltz2ChainInfo {
-                chain_id,
-                chain_name: cname,
-                mol_type: 0,
-                cluster_id: serde_json::json!(0),
-                msa_id: serde_json::json!(msa_group),
-                num_residues: nres,
-                valid: true,
-                entity_id: None,
-            });
-            chain_id += 1;
-        }
-        msa_group += 1;
     }
+
+    let chains_meta = structure
+        .chains
+        .iter()
+        .map(|chain| Boltz2ChainInfo {
+            chain_id: chain.asym_id,
+            chain_name: chain.name.clone(),
+            mol_type: i32::from(chain.mol_type),
+            cluster_id: serde_json::json!(0),
+            msa_id: serde_json::json!(chain.entity_id),
+            num_residues: chain.res_num,
+            valid: true,
+            entity_id: Some(chain.entity_id.into()),
+        })
+        .collect();
 
     let record = Boltz2Record {
         id: rid.clone(),
@@ -280,7 +285,7 @@ fn empty_single_sequence_msa(sequence: &str) -> Result<crate::A3mMsa> {
 }
 
 /// Build extended placeholder coordinates for all protein chains (canonical AA only).
-fn build_placeholder_protein_structure_v2(input: &BoltzInput) -> Result<StructureV2Tables> {
+fn build_placeholder_protein_structure_v2(proteins: &[PolymerEntity]) -> Result<StructureV2Tables> {
     let p = chain_type_id("PROTEIN").context("PROTEIN chain type")? as i8;
     let unk = unk_token_id("PROTEIN").context("unk protein")?;
 
@@ -289,28 +294,14 @@ fn build_placeholder_protein_structure_v2(input: &BoltzInput) -> Result<Structur
     let mut chains_out: Vec<ChainRow> = Vec::new();
     let mut chain_mask: Vec<bool> = Vec::new();
 
-    let mut asym = 0i32;
-
-    for entry in &input.sequences {
-        let SequenceEntry::Protein { protein } = entry else {
-            continue;
-        };
-        let seq: String = protein
-            .sequence
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
+    for (entity_id, protein) in proteins.iter().enumerate() {
         let chain_names = protein.id.to_vec();
-        let n_sub = chain_names.len().max(1);
-        for sub in 0..n_sub {
-            let cname = chain_names
-                .get(sub)
-                .cloned()
-                .unwrap_or_else(|| "A".to_string());
+        for (copy_index, cname) in chain_names.into_iter().enumerate() {
+            let asym = i32::try_from(chains_out.len())?;
             let chain_atom_start = atoms.len() as i32;
             let res_start = residues.len() as i32;
-            let mut res_local = 0i32;
-            for ch in seq.chars() {
+            for (index, ch) in protein.sequence.chars().enumerate() {
+                let res_local = i32::try_from(index)?;
                 let tid = prot_letter_to_token_id(ch).unwrap_or(unk);
                 let res_name = token_name(tid).unwrap_or("UNK");
                 let atom_names = ref_atom_names(res_name)
@@ -342,23 +333,26 @@ fn build_placeholder_protein_structure_v2(input: &BoltzInput) -> Result<Structur
                     is_standard: true,
                     is_present: true,
                 });
-                res_local += 1;
             }
+            let res_num = i32::try_from(residues.len())? - res_start;
             let chain_atom_num = atoms.len() as i32 - chain_atom_start;
             chains_out.push(ChainRow {
                 name: cname,
                 mol_type: p,
-                sym_id: asym,
+                sym_id: i32::try_from(copy_index)?,
                 asym_id: asym,
-                entity_id: asym,
+                entity_id: i32::try_from(entity_id)?,
                 atom_idx: chain_atom_start,
                 atom_num: chain_atom_num,
                 res_idx: res_start,
-                res_num: res_local,
-                cyclic_period: 0,
+                res_num,
+                cyclic_period: if protein.cyclic.unwrap_or(false) {
+                    res_num
+                } else {
+                    0
+                },
             });
             chain_mask.push(true);
-            asym += 1;
         }
     }
 

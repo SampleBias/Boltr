@@ -366,3 +366,88 @@ fn pre_index_fix_receipts_require_regeneration() {
     fs::write(path, serde_json::to_vec(&legacy).unwrap()).unwrap();
     assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
 }
+
+#[test]
+fn repeated_entities_keep_copy_indices_and_cyclic_periods_through_tokenization() {
+    let dir = tempfile::tempdir().unwrap();
+    let yaml = dir.path().join("copies.yaml");
+    fs::write(
+        &yaml,
+        "sequences:
+  - protein: {id: [A, B], sequence: AGS, cyclic: true, msa: empty}
+  - protein: {id: X, sequence: W, msa: empty}
+  - protein: {id: C, sequence: AGS, cyclic: false, msa: empty}
+",
+    )
+    .unwrap();
+    write_native_preprocess_bundle(&yaml, dir.path(), None, None, None).unwrap();
+    let manifest = parse_manifest_path(&dir.path().join("manifest.json")).unwrap();
+    let record = &manifest.records[0];
+    let input =
+        boltr_io::load_input(record, dir.path(), dir.path(), None, None, None, false).unwrap();
+    let expected = [
+        ("A", 0, 0, 0, 3),
+        ("B", 1, 0, 1, 3),
+        ("C", 2, 0, 2, 3),
+        ("X", 3, 1, 0, 0),
+    ];
+    assert_eq!(record.chains.len(), expected.len());
+    assert_eq!(input.structure.chains.len(), expected.len());
+    let (tokens, _) = boltr_io::tokenize::boltz2::tokenize_structure(&input.structure, None);
+    for (i, (name, asym, entity, sym, period)) in expected.into_iter().enumerate() {
+        let chain = &input.structure.chains[i];
+        assert_eq!(
+            (
+                chain.name.as_str(),
+                chain.asym_id,
+                chain.entity_id,
+                chain.sym_id,
+                chain.cyclic_period
+            ),
+            (name, asym, entity, sym, period)
+        );
+        let info = &record.chains[i];
+        assert_eq!((info.chain_name.as_str(), info.chain_id), (name, asym));
+        assert_eq!(info.entity_id, Some(entity.into()));
+        assert_eq!(info.msa_id, entity);
+        let chain_tokens: Vec<_> = tokens.iter().filter(|t| t.asym_id == asym).collect();
+        assert_eq!(chain_tokens.len(), chain.res_num as usize);
+        assert!(chain_tokens
+            .iter()
+            .all(|t| (t.entity_id, t.sym_id, t.cyclic_period) == (entity, sym, period)));
+    }
+}
+
+#[test]
+fn conflicting_msas_for_copies_fail_before_publishing_a_bundle() {
+    let dir = tempfile::tempdir().unwrap();
+    let yaml = dir.path().join("copies.yaml");
+    fs::write(
+        &yaml,
+        "sequences:
+  - protein: {id: A, sequence: AGS, msa: empty}
+  - protein: {id: B, sequence: AGS, msa: other.a3m}
+",
+    )
+    .unwrap();
+    let err = write_native_preprocess_bundle(&yaml, dir.path(), None, None, None).unwrap_err();
+    assert!(err.to_string().contains("must share the same MSA"), "{err}");
+    assert!(!dir.path().join("copies.npz").exists());
+    assert!(!dir.path().join(".boltr_bundle_identity.json").exists());
+}
+
+#[test]
+fn version_two_receipts_are_reusable_only_for_upstream_bundles() {
+    let (dir, yaml) = native_test_bundle();
+    let path = dir.path().join(".boltr_bundle_identity.json");
+    let mut receipt: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let record = receipt["record_id"].as_str().unwrap().to_owned();
+    receipt["version"] = 2.into();
+    fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    assert!(!preprocess_bundle_ready(&yaml, false).unwrap());
+
+    boltr_io::write_upstream_bundle_identity(&yaml, dir.path(), &record, None).unwrap();
+    let upstream: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(upstream["version"], 2);
+    assert!(preprocess_bundle_ready(&yaml, false).unwrap());
+}

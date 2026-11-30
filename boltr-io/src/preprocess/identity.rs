@@ -15,14 +15,22 @@ use sha2::{Digest, Sha256};
 use crate::inference_dataset::{msa_id_for_path, msa_id_is_active, parse_manifest_path};
 
 const RECEIPT: &str = ".boltr_bundle_identity.json";
-// Version 1 cannot identify the producer and native receipts may contain incorrect atom indices.
-const VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BundleSource {
     Native,
     Upstream,
+}
+
+impl BundleSource {
+    fn receipt_version(self) -> u32 {
+        match self {
+            // Older native bundles have incorrect NumPy layouts and chain metadata.
+            Self::Native => 3,
+            Self::Upstream => 2,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -129,7 +137,7 @@ fn snapshot(
         .map(|p| Ok((p.clone(), sha256_file(&dir.join(&p))?)))
         .collect::<Result<_>>()?;
     Ok(BundleIdentity {
-        version: VERSION,
+        version: source.receipt_version(),
         source,
         input_sha256: sha256_file(&yaml)?,
         dependencies: dependencies(&yaml)?,
@@ -201,7 +209,9 @@ pub(super) fn verify_bundle(
         serde_json::from_slice(&std::fs::read(dir.join(RECEIPT)).context(
             "preprocess bundle has no identity receipt; regenerate with boltr preprocess",
         )?)?;
-    if stored.version != VERSION || stored.input_path != yaml.canonicalize()? {
+    if stored.version != stored.source.receipt_version()
+        || stored.input_path != yaml.canonicalize()?
+    {
         bail!("preprocess bundle belongs to another input or an unsupported version");
     }
     if required_source.is_some_and(|required| required != stored.source) {
