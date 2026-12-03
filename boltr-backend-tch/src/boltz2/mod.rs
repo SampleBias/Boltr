@@ -33,7 +33,9 @@ pub use confidence::{ConfidenceModule, ConfidenceModuleConfig, ConfidenceOutput,
 pub use contact_conditioning::{
     ContactConditioning, ContactFeatures, CONTACT_CONDITIONING_CHANNELS,
 };
-pub use diffusion::{AtomDiffusion, AtomDiffusionConfig, DiffusionModule, DiffusionSampleOutput};
+pub use diffusion::{
+    AtomDiffusion, AtomDiffusionConfig, DiffusionModule, DiffusionSampleOutput, PreparedScoreChunk,
+};
 pub use diffusion_conditioning::{DiffusionConditioning, DiffusionConditioningOutput};
 pub use distogram::{BFactorModule, DistogramModule};
 pub use encoders::{AtomEncoderBatchFeats, AtomEncoderFlags};

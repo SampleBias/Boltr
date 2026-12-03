@@ -63,6 +63,8 @@ pub enum Potential {
     },
 }
 
+// Upstream Boltz uses literal 0.52360 rad (~30 deg) for chiral/stereo buffers.
+#[allow(clippy::approx_constant)]
 #[must_use]
 pub fn get_potentials_boltz2(steering: &SteeringParams) -> Vec<Potential> {
     let mut potentials = Vec::new();

@@ -157,15 +157,24 @@ fn predict_step_random_smoke() {
         .sample_atom_coords
     };
     for steering in [SteeringParams::fast_path(), SteeringParams::default()] {
-        let mut expected = None;
+        let mut expected: Option<Tensor> = None;
         for cap in [None, Some(1), Some(2), Some(3)] {
             let coords = sample(steering, cap);
             assert_eq!(coords.size(), vec![5, n_atoms, 3]);
             if let Some(ref full) = expected {
+                // `sample_extended` rigidly aligns coordinates from `init_sigma = 2560`, so
+                // CPU GEMM batch-tiling ULPs (`cap` vs full batch) scale with cloud radius
+                // even on coordinates centered near zero.
+                let atol = if steering.uses_extended_sampler() {
+                    1e-5 * full.abs().max().double_value(&[]).max(1.0)
+                } else {
+                    1e-5
+                };
                 assert!(
-                    coords.allclose(full, 1e-4, 1e-5, false),
-                    "sample cap {cap:?}, steering {steering:?}, max error {}",
-                    (&coords - full).abs().max().double_value(&[])
+                    coords.allclose(full, 1e-4, atol, false),
+                    "sample cap {cap:?}, steering {steering:?}, max error {}, max scale {}",
+                    (&coords - full).abs().max().double_value(&[]),
+                    full.abs().max().double_value(&[])
                 );
             } else {
                 if steering.contact_guidance_update {

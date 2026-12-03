@@ -105,6 +105,8 @@ struct PredictBridgeSuccess {
     record_id: String,
     method_id: i32,
     ranking: SampleRanking,
+    exported_model_count: usize,
+    exported_sample_ids: Vec<i64>,
     source_note: String,
 }
 
@@ -120,25 +122,28 @@ fn tensor_scalar_at(t: &Tensor, idx: i64) -> Option<f64> {
     Some(t.double_value(&[idx]))
 }
 
-/// Expected-value PAE matrix `[N, N]` (Å) for one diffusion sample index.
-fn confidence_pae_matrix_for_sample(pae: &Tensor, sample_idx: i64) -> Result<Array2<f32>> {
-    let matrix = match pae.dim() {
+fn confidence_matrix_2d_for_sample(
+    tensor: &Tensor,
+    sample_idx: i64,
+    label: &str,
+) -> Result<Array2<f32>> {
+    let matrix = match tensor.dim() {
         2 => {
             if sample_idx != 0 {
                 bail!(
-                    "PAE tensor is 2D but sample_idx={sample_idx} (expected 0 for single-sample output)"
+                    "{label} tensor is 2D but sample_idx={sample_idx} (expected 0 for single-sample output)"
                 );
             }
-            pae.shallow_clone()
+            tensor.shallow_clone()
         }
         3 => {
-            let batch = pae.size()[0];
+            let batch = tensor.size()[0];
             if sample_idx < 0 || sample_idx >= batch {
-                bail!("PAE sample index {sample_idx} out of range for batch size {batch}");
+                bail!("{label} sample index {sample_idx} out of range for batch size {batch}");
             }
-            pae.narrow(0, sample_idx, 1).squeeze_dim(0)
+            tensor.narrow(0, sample_idx, 1).squeeze_dim(0)
         }
-        d => bail!("unexpected PAE tensor rank {d} (expected 2 or 3)"),
+        d => bail!("unexpected {label} tensor rank {d} (expected 2 or 3)"),
     };
     let matrix = matrix
         .to_kind(Kind::Float)
@@ -147,7 +152,7 @@ fn confidence_pae_matrix_for_sample(pae: &Tensor, sample_idx: i64) -> Result<Arr
     let shape = matrix.size();
     if shape.len() != 2 {
         bail!(
-            "PAE matrix must be rank 2 after sample selection, got {:?}",
+            "{label} matrix must be rank 2 after sample selection, got {:?}",
             shape
         );
     }
@@ -155,13 +160,87 @@ fn confidence_pae_matrix_for_sample(pae: &Tensor, sample_idx: i64) -> Result<Arr
     let n1 = shape[1] as usize;
     let mut data = vec![0f32; n0 * n1];
     matrix.copy_data(&mut data, n0 * n1);
-    Array2::from_shape_vec((n0, n1), data).map_err(|e| anyhow!("PAE matrix shape: {e}"))
+    Array2::from_shape_vec((n0, n1), data).map_err(|e| anyhow!("{label} matrix shape: {e}"))
+}
+
+/// Expected-value PAE matrix `[N, N]` (Å) for one diffusion sample index.
+fn confidence_pae_matrix_for_sample(pae: &Tensor, sample_idx: i64) -> Result<Array2<f32>> {
+    confidence_matrix_2d_for_sample(pae, sample_idx, "PAE")
+}
+
+/// Expected-value PDE matrix `[N, N]` (Å) for one diffusion sample index.
+fn confidence_pde_matrix_for_sample(pde: &Tensor, sample_idx: i64) -> Result<Array2<f32>> {
+    confidence_matrix_2d_for_sample(pde, sample_idx, "PDE")
+}
+
+fn confidence_plddt_vec_for_sample(plddt: &Tensor, sample_idx: i64) -> Result<Vec<f32>> {
+    let row = match plddt.dim() {
+        1 => {
+            if sample_idx != 0 {
+                bail!(
+                    "pLDDT tensor is 1D but sample_idx={sample_idx} (expected 0 for single-sample output)"
+                );
+            }
+            plddt.shallow_clone()
+        }
+        2 => {
+            let batch = plddt.size()[0];
+            if sample_idx < 0 || sample_idx >= batch {
+                bail!("pLDDT sample index {sample_idx} out of range for batch size {batch}");
+            }
+            plddt.select(0, sample_idx)
+        }
+        d => bail!("unexpected pLDDT tensor rank {d} (expected 1 or 2)"),
+    };
+    let row = row.to_kind(Kind::Float).to_device(Device::Cpu).contiguous();
+    let len = row.numel();
+    let mut out = vec![0.0_f32; len];
+    row.f_copy_data(&mut out, len)?;
+    Ok(out)
+}
+
+fn build_confidence_json(
+    conf: &boltr_backend_tch::boltz2::ConfidenceOutput,
+    ranking: &SampleRanking,
+    model_rank: usize,
+) -> serde_json::Value {
+    let sample = ranking.selected_sample;
+    let mut chains_ptm = serde_json::Map::new();
+    let mut pair_chains_iptm = serde_json::Map::new();
+    for (&chain1, partners) in &conf.pair_chains_iptm {
+        let mut inner = serde_json::Map::new();
+        for (&chain2, tensor) in partners {
+            let val = tensor_scalar_at(tensor, sample);
+            if chain1 == chain2 {
+                chains_ptm.insert(chain1.to_string(), serde_json::json!(val));
+            }
+            inner.insert(chain2.to_string(), serde_json::json!(val));
+        }
+        pair_chains_iptm.insert(chain1.to_string(), serde_json::Value::Object(inner));
+    }
+    serde_json::json!({
+        "engine": "native",
+        "source_sample_id": sample,
+        "model_rank": model_rank,
+        "confidence_score": ranking.ranking_score,
+        "ptm": tensor_scalar_at(&conf.ptm, sample),
+        "iptm": tensor_scalar_at(&conf.iptm, sample),
+        "ligand_iptm": tensor_scalar_at(&conf.ligand_iptm, sample),
+        "protein_iptm": tensor_scalar_at(&conf.protein_iptm, sample),
+        "complex_plddt": tensor_scalar_at(&conf.complex_plddt, sample),
+        "complex_iplddt": tensor_scalar_at(&conf.complex_iplddt, sample),
+        "complex_pde": tensor_scalar_at(&conf.complex_pde, sample),
+        "complex_ipde": tensor_scalar_at(&conf.complex_ipde, sample),
+        "chains_ptm": chains_ptm,
+        "pair_chains_iptm": pair_chains_iptm,
+    })
 }
 
 /// Write `pae_{record_id}_model_{rank}.npz` when `--write-full-pae` is set.
 fn maybe_write_full_pae_npz(
     out_dir: &Path,
     record_id: &str,
+    model_rank: usize,
     out: &PredictStepOutput,
     ranking: &SampleRanking,
     write_full_pae: bool,
@@ -175,13 +254,44 @@ fn maybe_write_full_pae_npz(
         .ok_or_else(|| anyhow!("--write-full-pae requested but confidence output is missing"))?;
     let pae = confidence_pae_matrix_for_sample(&conf.pae, ranking.selected_sample)
         .context("extract PAE matrix from confidence head")?;
-    let path =
-        boltr_io::write_pae_npz_path(out_dir, record_id, 0, pae.view()).context("write PAE npz")?;
+    let path = boltr_io::write_pae_npz_path(out_dir, record_id, model_rank, pae.view())
+        .context("write PAE npz")?;
     tracing::info!(
         path = %path.display(),
         tokens = pae.nrows(),
+        model_rank,
         sample = ranking.selected_sample,
         "wrote full PAE matrix"
+    );
+    Ok(())
+}
+
+/// Write `pde_{record_id}_model_{rank}.npz` when `--write-full-pde` is set.
+fn maybe_write_full_pde_npz(
+    out_dir: &Path,
+    record_id: &str,
+    model_rank: usize,
+    out: &PredictStepOutput,
+    ranking: &SampleRanking,
+    write_full_pde: bool,
+) -> Result<()> {
+    if !write_full_pde {
+        return Ok(());
+    }
+    let conf = out
+        .confidence
+        .as_ref()
+        .ok_or_else(|| anyhow!("--write-full-pde requested but confidence output is missing"))?;
+    let pde = confidence_pde_matrix_for_sample(&conf.pde, ranking.selected_sample)
+        .context("extract PDE matrix from confidence head")?;
+    let path = boltr_io::write_pde_npz_path(out_dir, record_id, model_rank, pde.view())
+        .context("write PDE npz")?;
+    tracing::info!(
+        path = %path.display(),
+        tokens = pde.nrows(),
+        model_rank,
+        sample = ranking.selected_sample,
+        "wrote full PDE matrix"
     );
     Ok(())
 }
@@ -501,7 +611,204 @@ fn first_failed_geometry_json(report: &boltr_io::QcReport) -> serde_json::Value 
     })
 }
 
+#[allow(clippy::too_many_arguments)]
+fn export_ranked_samples(
+    out_dir: &Path,
+    record_id: &str,
+    output_format: OutputFormat,
+    base_structure: &boltr_io::StructureV2Tables,
+    tokens: &[boltr_io::TokenData],
+    crop_atom_indices: &[usize],
+    crop_to_all_atom_map_len: usize,
+    n_featurized: usize,
+    n_atoms_struct: usize,
+    out: &PredictStepOutput,
+    confidence_ranking_enabled: bool,
+    write_full_pae: bool,
+    write_full_pde: bool,
+    capture_raw: bool,
+) -> Result<(SampleRanking, usize, Vec<i64>)> {
+    let rankings = sample_rankings(out, confidence_ranking_enabled);
+    if rankings.is_empty()
+        || rankings
+            .iter()
+            .any(|r| !r.confidence_available || r.ranking_score.is_none())
+    {
+        bail!("native prediction requires finite, shape-matched confidence scores for ranking");
+    }
+    let raw_shape = out.diffusion.sample_atom_coords.size();
+    let debug_dir = out_dir.join(record_id);
+    if capture_raw {
+        std::fs::create_dir_all(debug_dir.join("diagnostics/raw"))?;
+    }
+
+    let default_model_filename = structure_primary_path(out_dir, record_id, 0, output_format)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("prediction_model_0.cif")
+        .to_string();
+
+    let mut accepted: Vec<(SampleRanking, QcCandidate)> = Vec::new();
+    let mut sample_summaries = Vec::new();
+
+    for ranking in rankings {
+        let xyz = diffusion_sample_coords_to_xyz_vec(
+            &out.diffusion.sample_atom_coords,
+            ranking.selected_sample,
+        )
+        .map_err(|e| anyhow!("diffusion coords → xyz: {e}"))?;
+        let n_from_model = xyz.len();
+        if n_from_model < crop_atom_indices.len() {
+            tracing::warn!(
+                n_from_model,
+                n_crop_map = crop_atom_indices.len(),
+                raw_shape = ?raw_shape,
+                sample = ranking.selected_sample,
+                "diffusion returned fewer coords than crop map real atoms"
+            );
+        }
+        if n_from_model > crop_atom_indices.len() {
+            tracing::debug!(
+                n_from_model,
+                n_crop_map = crop_atom_indices.len(),
+                sample = ranking.selected_sample,
+                "diffusion atom dim exceeds crop map real atoms (expected padding)"
+            );
+        }
+
+        let mut candidate = base_structure.clone();
+        let applied = apply_mapped_predicted_coords(&mut candidate, &xyz, crop_atom_indices)?;
+        let raw_path = capture_raw.then(|| {
+            PathBuf::from(format!(
+                "diagnostics/raw/sample_{}.pdb",
+                ranking.selected_sample
+            ))
+        });
+        let mut raw_plddt_error = None;
+        if capture_raw {
+            let conf = out
+                .confidence
+                .as_ref()
+                .context("missing confidence for raw sample")?;
+            if let Err(e) =
+                apply_sample_plddt(&mut candidate, tokens, &conf.plddt, ranking.selected_sample)
+            {
+                raw_plddt_error = Some(e.to_string());
+                for atom in &mut candidate.atoms {
+                    atom.plddt = 0.0;
+                }
+            }
+        }
+        let candidate = QcCandidate::evaluate_sample(
+            candidate,
+            &default_model_filename,
+            raw_path.as_ref().map(|p| debug_dir.join(p)).as_deref(),
+        )?;
+        let qc_report = &candidate.report;
+        let passed_qc = qc_report.passed;
+        let assigned_rank = passed_qc.then_some(accepted.len());
+        sample_summaries.push(serde_json::json!({
+            "sample": ranking.selected_sample,
+            "exported_model_rank": assigned_rank,
+            "ranking_metric": &ranking.ranking_metric,
+            "ranking_score": ranking.ranking_score,
+            "confidence_available": ranking.confidence_available,
+            "applied_atom_count": applied,
+            "coord_stats": coord_stats_json(&xyz),
+            "raw_pdb": &raw_path,
+            "raw_plddt_error": raw_plddt_error,
+            "raw_qc_json": raw_path.as_ref().map(|p| p.with_extension("qc.json")),
+            "qc_passed_before_relax": passed_qc && !qc_report.relaxation_fixed,
+            "relaxation_attempted": qc_report.relaxation_attempted,
+            "relaxation_max_displacement_angstrom": candidate.relaxation_max_displacement,
+            "qc_passed_after_relax": passed_qc,
+            "fail_reasons": &qc_report.fail_reasons,
+            "steric_clashes": qc_report.steric_clashes.len(),
+            "first_failed_geometry": first_failed_geometry_json(qc_report),
+        }));
+        if passed_qc {
+            accepted.push((ranking, candidate));
+        }
+    }
+
+    std::fs::create_dir_all(&debug_dir)
+        .with_context(|| format!("mkdir {}", debug_dir.display()))?;
+    let selected_sample = accepted.first().map(|(r, _)| r.selected_sample);
+    let exported_sample_ids: Vec<i64> = accepted.iter().map(|(r, _)| r.selected_sample).collect();
+    let debug_json = serde_json::json!({
+        "record_id": record_id,
+        "raw_sample_atom_coords_shape": raw_shape,
+        "selected_sample_after_qc": selected_sample,
+        "exported_model_count": accepted.len(),
+        "exported_sample_ids": &exported_sample_ids,
+        "n_featurized": n_featurized,
+        "n_atoms_struct": n_atoms_struct,
+        "crop_to_all_atom_map_len": crop_to_all_atom_map_len,
+        "mapped_atom_count": crop_atom_indices.len(),
+        "samples": sample_summaries,
+    });
+    let debug_path = debug_dir.join(format!("{record_id}_native_predict_debug.json"));
+    std::fs::write(&debug_path, serde_json::to_vec_pretty(&debug_json)?)
+        .with_context(|| format!("write {}", debug_path.display()))?;
+
+    if accepted.is_empty() {
+        bail!(
+            "all native samples failed geometry QC; see native_predict_debug.json (no fallback prediction was substituted)"
+        );
+    }
+
+    let exported_count = accepted.len();
+    let mut top_ranking = None;
+    for (model_rank, (ranking, mut candidate)) in accepted.into_iter().enumerate() {
+        candidate.report.model_filename =
+            structure_primary_path(out_dir, record_id, model_rank, output_format)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&default_model_filename)
+                .to_string();
+        if let Some(conf) = out.confidence.as_ref() {
+            let sample = ranking.selected_sample;
+            apply_sample_plddt(&mut candidate.structure, tokens, &conf.plddt, sample)?;
+            let confidence = build_confidence_json(conf, &ranking, model_rank);
+            std::fs::write(
+                debug_dir.join(boltr_io::confidence_json_filename(record_id, model_rank)),
+                serde_json::to_vec_pretty(&confidence)?,
+            )?;
+            let plddt_vec = confidence_plddt_vec_for_sample(&conf.plddt, sample)?;
+            boltr_io::write_plddt_npz_path(out_dir, record_id, model_rank, &plddt_vec)
+                .context("write pLDDT npz")?;
+        }
+        write_structure_file(out_dir, record_id, model_rank, output_format, &candidate)?;
+        maybe_write_full_pae_npz(
+            out_dir,
+            record_id,
+            model_rank,
+            out,
+            &ranking,
+            write_full_pae,
+        )?;
+        maybe_write_full_pde_npz(
+            out_dir,
+            record_id,
+            model_rank,
+            out,
+            &ranking,
+            write_full_pde,
+        )?;
+        if top_ranking.is_none() {
+            top_ranking = Some(ranking);
+        }
+    }
+
+    Ok((
+        top_ranking.expect("accepted non-empty"),
+        exported_count,
+        exported_sample_ids,
+    ))
+}
+
 /// When `manifest.json` + preprocess `.npz` live next to the input YAML, run collate → `predict_step` → structure writer.
+#[allow(clippy::too_many_arguments)]
 fn try_predict_from_preprocess(
     input_path: &Path,
     out_dir: &Path,
@@ -517,6 +824,7 @@ fn try_predict_from_preprocess(
     device_requested: Option<&str>,
     confidence_ranking_enabled: bool,
     write_full_pae: bool,
+    write_full_pde: bool,
     max_msa_seqs: usize,
     method: Option<&str>,
     seed: Option<i64>,
@@ -688,139 +996,28 @@ fn try_predict_from_preprocess(
     }
 
     let record_id = record.id.clone();
-    let model_filename = structure_primary_path(out_dir, &record_id, 0, output_format)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("prediction_model_0.cif")
-        .to_string();
-    let debug_dir = out_dir.join(&record_id);
     let capture_raw = std::env::var("BOLTR_EVAL_RAW_SAMPLES").as_deref() == Ok("1");
-    if capture_raw {
-        std::fs::create_dir_all(debug_dir.join("diagnostics/raw"))?;
-    }
-    let mut selected = None;
-    let mut sample_summaries = Vec::new();
-
-    for ranking in rankings {
-        let xyz = diffusion_sample_coords_to_xyz_vec(
-            &out.diffusion.sample_atom_coords,
-            ranking.selected_sample,
-        )
-        .map_err(|e| anyhow!("diffusion coords → xyz: {e}"))?;
-        let n_from_model = xyz.len();
-        if n_from_model < crop_atom_indices.len() {
-            tracing::warn!(
-                n_from_model,
-                n_crop_map = crop_atom_indices.len(),
-                raw_shape = ?raw_shape,
-                sample = ranking.selected_sample,
-                "diffusion returned fewer coords than crop map real atoms"
-            );
-        }
-        if n_from_model > crop_atom_indices.len() {
-            tracing::debug!(
-                n_from_model,
-                n_crop_map = crop_atom_indices.len(),
-                sample = ranking.selected_sample,
-                "diffusion atom dim exceeds crop map real atoms (expected padding)"
-            );
-        }
-
-        let mut candidate = inference_input.structure.clone();
-        let applied = apply_mapped_predicted_coords(&mut candidate, &xyz, &crop_atom_indices)?;
-        let raw_path = capture_raw.then(|| {
-            PathBuf::from(format!(
-                "diagnostics/raw/sample_{}.pdb",
-                ranking.selected_sample
-            ))
-        });
-        let mut raw_plddt_error = None;
-        if capture_raw {
-            let conf = out
-                .confidence
-                .as_ref()
-                .context("missing confidence for raw sample")?;
-            if let Err(e) = apply_sample_plddt(
-                &mut candidate,
-                &tokens,
-                &conf.plddt,
-                ranking.selected_sample,
-            ) {
-                raw_plddt_error = Some(e.to_string());
-                for atom in &mut candidate.atoms {
-                    atom.plddt = 0.0;
-                }
-            }
-        }
-        let candidate = QcCandidate::evaluate_sample(
-            candidate,
-            &model_filename,
-            raw_path.as_ref().map(|p| debug_dir.join(p)).as_deref(),
-        )?;
-        let qc_report = &candidate.report;
-        let passed_qc = qc_report.passed;
-        sample_summaries.push(serde_json::json!({
-            "sample": ranking.selected_sample,
-            "ranking_metric": &ranking.ranking_metric,
-            "ranking_score": ranking.ranking_score,
-            "confidence_available": ranking.confidence_available,
-            "applied_atom_count": applied,
-            "coord_stats": coord_stats_json(&xyz),
-            "raw_pdb": &raw_path,
-            "raw_plddt_error": raw_plddt_error,
-            "raw_qc_json": raw_path.as_ref().map(|p| p.with_extension("qc.json")),
-            "qc_passed_before_relax": passed_qc && !qc_report.relaxation_fixed,
-            "relaxation_attempted": qc_report.relaxation_attempted,
-            "relaxation_max_displacement_angstrom": candidate.relaxation_max_displacement,
-            "qc_passed_after_relax": passed_qc,
-            "fail_reasons": &qc_report.fail_reasons,
-            "steric_clashes": qc_report.steric_clashes.len(),
-            "first_failed_geometry": first_failed_geometry_json(qc_report),
-        }));
-        if passed_qc && selected.is_none() {
-            selected = Some((ranking, candidate));
-        }
-    }
-
-    std::fs::create_dir_all(&debug_dir)
-        .with_context(|| format!("mkdir {}", debug_dir.display()))?;
+    let (ranking, exported_model_count, exported_sample_ids) = export_ranked_samples(
+        out_dir,
+        &record_id,
+        output_format,
+        &inference_input.structure,
+        &tokens,
+        &crop_atom_indices,
+        crop_to_all_atom_map.len(),
+        n_featurized,
+        n_atoms_struct,
+        &out,
+        confidence_ranking_enabled,
+        write_full_pae,
+        write_full_pde,
+        capture_raw,
+    )?;
     timer.finish("sample_ranking_and_qc");
-    let selected_sample = selected.as_ref().map(|(r, _)| r.selected_sample);
-    let debug_json = serde_json::json!({
-        "record_id": &record_id,
-        "raw_sample_atom_coords_shape": raw_shape,
-        "selected_sample_after_qc": selected_sample,
-        "n_featurized": n_featurized,
-        "n_atoms_struct": n_atoms_struct,
-        "crop_to_all_atom_map_len": crop_to_all_atom_map.len(),
-        "mapped_atom_count": crop_atom_indices.len(),
-        "samples": sample_summaries,
-    });
-    let debug_path = debug_dir.join(format!("{record_id}_native_predict_debug.json"));
-    std::fs::write(&debug_path, serde_json::to_vec_pretty(&debug_json)?)
-        .with_context(|| format!("write {}", debug_path.display()))?;
 
-    let (ranking, mut candidate) = selected
-        .context("all native samples failed geometry QC; see native_predict_debug.json (no fallback prediction was substituted)")?;
-    let source_note = "Structure written from native Rust diffusion after QC passed.".to_string();
-    if let Some(conf) = out.confidence.as_ref() {
-        let sample = ranking.selected_sample;
-        apply_sample_plddt(&mut candidate.structure, &tokens, &conf.plddt, sample)?;
-        let confidence = serde_json::json!({
-            "engine": "native", "source_sample_id": sample, "confidence_score": ranking.ranking_score,
-            "complex_plddt": tensor_scalar_at(&conf.complex_plddt, sample),
-            "ptm": tensor_scalar_at(&conf.ptm, sample),
-            "iptm": tensor_scalar_at(&conf.iptm, sample),
-            "complex_iplddt": tensor_scalar_at(&conf.complex_iplddt, sample),
-            "complex_pde": tensor_scalar_at(&conf.complex_pde, sample),
-            "complex_ipde": tensor_scalar_at(&conf.complex_ipde, sample)
-        });
-        std::fs::write(
-            debug_dir.join(format!("confidence_{record_id}_model_0.json")),
-            serde_json::to_vec_pretty(&confidence)?,
-        )?;
-    }
-    write_structure_file(out_dir, &record_id, 0, output_format, &candidate)?;
+    let source_note = format!(
+        "Exported {exported_model_count} QC-passing structure model(s) from native Rust diffusion."
+    );
     if let Some(ref aff) = out.affinity {
         let pred = tensor_scalar_at(&aff.affinity_pred_value, 0).unwrap_or(f64::NAN);
         let prob = tensor_scalar_at(&aff.affinity_logits_binary.sigmoid(), 0).unwrap_or(f64::NAN);
@@ -834,20 +1031,22 @@ fn try_predict_from_preprocess(
         boltr_io::write_affinity_json(out_dir, &record_id, &summary)
             .context("write affinity JSON")?;
     }
-    maybe_write_full_pae_npz(out_dir, &record_id, &out, &ranking, write_full_pae)?;
     copy_msa_a3m_to_output(&preprocess_dir, out_dir).context("copy MSA .a3m into output dir")?;
 
     tracing::info!(
         record_id = %record_id,
         selected_sample = ranking.selected_sample,
+        exported_model_count,
         ranking_metric = %ranking.ranking_metric,
-        "wrote predicted structure (preprocess dir + predict_step)"
+        "wrote predicted structure(s) (preprocess dir + predict_step)"
     );
 
     Ok(Some(PredictBridgeSuccess {
         record_id,
         method_id: prepared.method_id,
         ranking,
+        exported_model_count,
+        exported_sample_ids,
         source_note,
     }))
 }
@@ -1448,6 +1647,153 @@ mod qc_export_tests {
         let passing_report = QcCandidate::evaluate(passing, "prediction_model_0.cif").report;
         assert!(passing_report.passed);
     }
+
+    #[test]
+    fn multi_sample_export_writes_all_passing_models_confidence_and_pde_npz() {
+        use boltr_backend_tch::boltz2::{ConfidenceOutput, DiffusionSampleOutput};
+        use std::collections::BTreeMap;
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let base = two_ala_structure();
+        let crop_atoms: Vec<usize> = (0..base.atoms.len()).collect();
+        let tokens: Vec<boltr_io::TokenData> = [0_i32, 1]
+            .into_iter()
+            .map(|idx| boltr_io::TokenData {
+                token_idx: idx,
+                atom_idx: idx * 5,
+                atom_num: 5,
+                res_idx: idx,
+                res_type: token_id("ALA").expect("ALA") as i32,
+                res_name: "ALA".to_string(),
+                sym_id: 0,
+                asym_id: idx,
+                entity_id: idx,
+                mol_type: chain_type_id("PROTEIN").expect("PROTEIN") as i32,
+                center_idx: idx * 5 + 1,
+                disto_idx: idx * 5 + 4,
+                center_coords: [0.0; 3],
+                disto_coords: [0.0; 3],
+                resolved_mask: true,
+                disto_mask: true,
+                modified: false,
+                frame_rot: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                frame_t: [0.0; 3],
+                frame_mask: true,
+                cyclic_period: 0,
+                affinity_mask: false,
+            })
+            .collect();
+
+        // Sample 0: collapsed (fails QC). Sample 1: best score (passes). Sample 2: third score (passes).
+        let mut raw_flat = vec![0.0_f32; 3 * base.atoms.len() * 3];
+        for (s_idx, offset_x) in [(1_usize, 0.0_f32), (2, 10.0)] {
+            for (a_idx, atom) in base.atoms.iter().enumerate() {
+                let dst = (s_idx * base.atoms.len() + a_idx) * 3;
+                raw_flat[dst] = atom.coords[0] + offset_x;
+                raw_flat[dst + 1] = atom.coords[1];
+                raw_flat[dst + 2] = atom.coords[2];
+            }
+        }
+        let sample_coords = Tensor::from_slice(&raw_flat).view([3, base.atoms.len() as i64, 3]);
+        let mut pair_chains_iptm = BTreeMap::new();
+        pair_chains_iptm.insert(
+            0,
+            BTreeMap::from([
+                (0, Tensor::from_slice(&[0.70_f32, 0.91, 0.81])),
+                (1, Tensor::from_slice(&[0.60_f32, 0.85, 0.75])),
+            ]),
+        );
+        pair_chains_iptm.insert(
+            1,
+            BTreeMap::from([
+                (0, Tensor::from_slice(&[0.62_f32, 0.84, 0.74])),
+                (1, Tensor::from_slice(&[0.72_f32, 0.93, 0.83])),
+            ]),
+        );
+
+        let out = PredictStepOutput {
+            s_trunk: Tensor::zeros(&[1, 2, 4], (Kind::Float, Device::Cpu)),
+            z_trunk: Tensor::zeros(&[1, 2, 2, 4], (Kind::Float, Device::Cpu)),
+            diffusion: DiffusionSampleOutput {
+                sample_atom_coords: sample_coords,
+            },
+            pdistogram: Tensor::zeros(&[1, 2, 2, 64], (Kind::Float, Device::Cpu)),
+            confidence: Some(ConfidenceOutput {
+                pae_logits: Tensor::zeros(&[3, 2, 2, 64], (Kind::Float, Device::Cpu)),
+                pde_logits: Tensor::zeros(&[3, 2, 2, 64], (Kind::Float, Device::Cpu)),
+                plddt_logits: Tensor::zeros(&[3, 2, 50], (Kind::Float, Device::Cpu)),
+                resolved_logits: Tensor::zeros(&[3, 2, 2], (Kind::Float, Device::Cpu)),
+                pae: Tensor::arange(12, (Kind::Float, Device::Cpu)).view([3, 2, 2]),
+                pde: (Tensor::arange(12, (Kind::Float, Device::Cpu)) + 100.0).view([3, 2, 2]),
+                plddt: Tensor::from_slice(&[0.50_f32, 0.55, 0.92, 0.88, 0.76, 0.74]).view([3, 2]),
+                complex_plddt: Tensor::from_slice(&[0.80_f32, 0.90, 0.75]),
+                complex_iplddt: Tensor::from_slice(&[0.78_f32, 0.89, 0.73]),
+                complex_pde: Tensor::from_slice(&[1.20_f32, 0.65, 0.95]),
+                complex_ipde: Tensor::from_slice(&[1.50_f32, 0.80, 1.10]),
+                ptm: Tensor::from_slice(&[0.82_f32, 0.92, 0.78]),
+                iptm: Tensor::from_slice(&[0.79_f32, 0.86, 0.72]),
+                ligand_iptm: Tensor::from_slice(&[0.0_f32, 0.42, 0.31]),
+                protein_iptm: Tensor::from_slice(&[0.79_f32, 0.86, 0.72]),
+                pair_chains_iptm,
+            }),
+            affinity: None,
+        };
+
+        let (top, count, exported_ids) = export_ranked_samples(
+            tmp.path(),
+            "case1",
+            OutputFormat::Both,
+            &base,
+            &tokens,
+            &crop_atoms,
+            crop_atoms.len(),
+            crop_atoms.len(),
+            base.atoms.len(),
+            &out,
+            true,
+            true,
+            true,
+            false,
+        )
+        .expect("multi-sample export");
+
+        assert_eq!(top.selected_sample, 1);
+        assert_eq!(count, 2);
+        assert_eq!(exported_ids, vec![1, 2]);
+
+        let rec_dir = tmp.path().join("case1");
+        assert!(rec_dir.join("case1_model_0.cif").is_file());
+        assert!(rec_dir.join("case1_model_0.pdb").is_file());
+        assert!(rec_dir.join("case1_model_1.cif").is_file());
+        assert!(rec_dir.join("case1_model_1.pdb").is_file());
+        assert!(!rec_dir.join("case1_model_2.cif").exists());
+
+        assert!(rec_dir.join("plddt_case1_model_0.npz").is_file());
+        assert!(rec_dir.join("plddt_case1_model_1.npz").is_file());
+        assert!(rec_dir.join("pae_case1_model_0.npz").is_file());
+        assert!(rec_dir.join("pae_case1_model_1.npz").is_file());
+        assert!(rec_dir.join("pde_case1_model_0.npz").is_file());
+        assert!(rec_dir.join("pde_case1_model_1.npz").is_file());
+
+        let c0: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(rec_dir.join("confidence_case1_model_0.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(c0["source_sample_id"], 1);
+        assert_eq!(c0["model_rank"], 0);
+        assert!((c0["ligand_iptm"].as_f64().unwrap() - 0.42).abs() < 1e-5);
+        assert!((c0["protein_iptm"].as_f64().unwrap() - 0.86).abs() < 1e-5);
+        assert!((c0["chains_ptm"]["0"].as_f64().unwrap() - 0.91).abs() < 1e-5);
+        assert!((c0["chains_ptm"]["1"].as_f64().unwrap() - 0.93).abs() < 1e-5);
+        assert!((c0["pair_chains_iptm"]["0"]["1"].as_f64().unwrap() - 0.85).abs() < 1e-5);
+
+        let c1: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(rec_dir.join("confidence_case1_model_1.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(c1["source_sample_id"], 2);
+        assert_eq!(c1["model_rank"], 1);
+    }
 }
 
 // ===========================================================================
@@ -1625,11 +1971,119 @@ async fn try_model_spike(
 }
 
 // ===========================================================================
-// Main entry point
+// Reusable loaded model session + main entry point
 // ===========================================================================
 
+/// Verified, weight-loaded [`Boltz2Model`] reusable across multiple records in one invocation.
+pub struct LoadedPredictModel {
+    model: Boltz2Model,
+    hparams: Boltz2Hparams,
+    architecture_receipt: serde_json::Value,
+    effective_sampler: serde_json::Value,
+    checkpoint_sha256: String,
+    hparams_sha256: String,
+    source_checkpoint_sha256: Option<String>,
+}
+
+impl LoadedPredictModel {
+    pub fn load(
+        cache: &Path,
+        checkpoint: Option<&Path>,
+        device_str: &str,
+        step_scale: f64,
+    ) -> Result<Self> {
+        if !step_scale.is_finite() || step_scale <= 0.0 {
+            bail!("step_scale must be finite and positive");
+        }
+        let conf_path = resolve_conf_checkpoint(checkpoint, cache)?;
+        let mut verification_timer = boltr_backend_tch::stage_timer::StageTimer::new(Device::Cpu);
+        let mut bundle = crate::checkpoint_bundle::verify(&conf_path)?;
+        verification_timer.finish("checkpoint_verification");
+
+        let mut hparams = Boltz2Hparams::from_json_slice(&bundle.hparams)?;
+        let checkpoint_settings = serde_json::json!({
+            "predict_args": hparams.predict_args,
+            "pairformer_args": hparams.pairformer_args,
+            "msa_args": hparams.msa_args,
+            "diffusion_process_args": hparams.diffusion_process_args,
+        });
+        boltr_backend_tch::architecture::resolve_structure_inference(
+            &mut hparams,
+            bundle.source_checkpoint_sha256.as_deref(),
+        )?;
+        if hparams.confidence_prediction != Some(true) {
+            bail!("native production prediction requires a confidence-enabled checkpoint");
+        }
+
+        tracing::info!(path = %conf_path.display(), "using confidence checkpoint");
+        let token_s = hparams.resolved_token_s();
+        let token_z = hparams.resolved_token_z();
+        let num_blocks = hparams
+            .resolved_num_pairformer_blocks()
+            .context("checkpoint hparams missing pairformer block count")?;
+
+        let device = boltr_backend_tch::parse_device_spec(device_str)?;
+        let diff_args = Boltz2DiffusionArgs::from_boltz2_hparams(&hparams);
+        tracing::info!(
+            token_s,
+            token_z,
+            num_blocks,
+            token_transformer_heads = diff_args.token_transformer_heads,
+            atoms_per_window_queries = diff_args.atoms_per_window_queries,
+            atoms_per_window_keys = diff_args.atoms_per_window_keys,
+            use_templates = diff_args.use_templates.is_some(),
+            template_dim = diff_args.use_templates.map(|t| t.0),
+            template_blocks = diff_args.use_templates.map(|t| t.1),
+            ?device,
+            "building Boltz2Model from hparams"
+        );
+
+        let architecture =
+            boltr_backend_tch::architecture::NativeArchitecture::from_hparams(&hparams)
+                .context("unsupported or inconsistent checkpoint architecture")?;
+        let mut architecture_receipt = serde_json::to_value(&architecture)?;
+        architecture_receipt["checkpoint_settings"] = checkpoint_settings;
+        let mut effective_sampler = hparams
+            .diffusion_process_args
+            .clone()
+            .unwrap_or_else(|| serde_json::json!({}));
+        effective_sampler["step_scale"] = step_scale.into();
+        architecture_receipt["effective_diffusion_process_args"] = effective_sampler.clone();
+        architecture_receipt["confidence_model_args"] =
+            serde_json::to_value(&hparams.confidence_model_args)?;
+
+        let mut load_timer = boltr_backend_tch::stage_timer::StageTimer::new(device);
+        let mut model = Boltz2Model::from_hparams(device, &hparams, Some(step_scale))
+            .context("build validated checkpoint architecture")?;
+        // Every enabled parameter must load. Never substitute random/partial weights.
+        bundle
+            .load_weights(&mut model)
+            .context("checkpoint is incomplete or incompatible with the inference graph")?;
+        load_timer.finish("model_construction_and_weight_load");
+
+        Ok(Self {
+            model,
+            hparams,
+            architecture_receipt,
+            effective_sampler,
+            checkpoint_sha256: bundle.checkpoint_sha256,
+            hparams_sha256: bundle.hparams_sha256,
+            source_checkpoint_sha256: bundle.source_checkpoint_sha256,
+        })
+    }
+}
+
 /// Run the full tch-backed predict pipeline.
+#[allow(dead_code)]
 pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
+    run_predict_tch_with_model(args, None).await
+}
+
+/// Run the tch-backed predict pipeline, optionally reusing a preloaded [`LoadedPredictModel`].
+pub async fn run_predict_tch_with_model(
+    args: PredictTchArgs<'_>,
+    preloaded: Option<&LoadedPredictModel>,
+) -> Result<()> {
     let PredictTchArgs {
         input_path,
         cache,
@@ -1663,34 +2117,6 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         parsed,
     } = args;
 
-    // Production architecture is bound to the exact checkpoint. Smoke mode is diagnostic.
-    let conf_path = if spike_only {
-        None
-    } else {
-        Some(resolve_conf_checkpoint(checkpoint.as_deref(), &cache)?)
-    };
-    let mut verification_timer = boltr_backend_tch::stage_timer::StageTimer::new(Device::Cpu);
-    let bundle = conf_path
-        .as_deref()
-        .map(crate::checkpoint_bundle::verify)
-        .transpose()?;
-    verification_timer.finish("checkpoint_verification");
-    let (hparams, checkpoint_settings) = if let Some(bundle) = &bundle {
-        let mut hp = Boltz2Hparams::from_json_slice(&bundle.hparams)?;
-        let checkpoint_settings = serde_json::json!({
-            "predict_args": hp.predict_args,
-            "pairformer_args": hp.pairformer_args,
-            "msa_args": hp.msa_args,
-            "diffusion_process_args": hp.diffusion_process_args,
-        });
-        boltr_backend_tch::architecture::resolve_structure_inference(
-            &mut hp,
-            bundle.source_checkpoint_sha256.as_deref(),
-        )?;
-        (hp, checkpoint_settings)
-    } else {
-        (load_hparams_for_predict(&cache)?, serde_json::Value::Null)
-    };
     if !step_scale.is_finite() || step_scale <= 0.0 {
         bail!("step_scale must be finite and positive");
     }
@@ -1704,34 +2130,24 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
     {
         bail!("native constraint/potential gradients are not fully implemented; use upstream Boltz for constrained predictions");
     }
-    if !spike_only && hparams.confidence_prediction != Some(true) {
-        bail!("native production prediction requires a confidence-enabled checkpoint");
-    }
-    if write_full_pde && !spike_only {
-        bail!("full PDE export is not implemented; refusing to silently omit requested output");
-    }
-    let resolved = write_resolved_predict_args(&out_dir, &hparams, &input_path, overrides);
-    if !spike_only {
-        resolved
-            .as_ref()
-            .map_err(|e| anyhow!("resolve prediction settings: {e:#}"))?;
-    }
-    match &resolved {
-        Ok(args) => {
-            tracing::info!(
-                ?args,
-                path = %out_dir.join("boltr_predict_args.json").display(),
-                "wrote resolved predict_args"
-            );
-            for w in args.boltz_cli_quality_warnings() {
-                tracing::warn!("{w}");
-            }
-        }
-        Err(e) => tracing::warn!(error = %e, "could not write boltr_predict_args.json"),
-    }
 
-    // 2. Spike-only path (trunk smoke, no diffusion/writers)
+    // Spike-only path (trunk smoke, no diffusion/writers)
     if spike_only {
+        let hparams = load_hparams_for_predict(&cache)?;
+        let resolved = write_resolved_predict_args(&out_dir, &hparams, &input_path, overrides);
+        match &resolved {
+            Ok(args) => {
+                tracing::info!(
+                    ?args,
+                    path = %out_dir.join("boltr_predict_args.json").display(),
+                    "wrote resolved predict_args"
+                );
+                for w in args.boltz_cli_quality_warnings() {
+                    tracing::warn!("{w}");
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "could not write boltr_predict_args.json"),
+        }
         let spike_recycling = match resolved {
             Ok(args) => args.recycling_steps,
             Err(_) => overrides
@@ -1749,65 +2165,34 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         return Ok(());
     }
 
-    // 3. Resolve checkpoint paths
-    let conf_path = conf_path.context("production checkpoint")?;
-    let mut bundle = bundle.context("production checkpoint manifest")?;
-    tracing::info!(path = %conf_path.display(), "using confidence checkpoint");
+    let owned_loaded;
+    let loaded = match preloaded {
+        Some(existing) => existing,
+        None => {
+            owned_loaded =
+                LoadedPredictModel::load(&cache, checkpoint.as_deref(), &device, step_scale)?;
+            &owned_loaded
+        }
+    };
 
-    // 4. Load hyperparameters and build model on target device
-    let token_s = hparams.resolved_token_s();
-    let token_z = hparams.resolved_token_z();
-    let num_blocks = hparams
-        .resolved_num_pairformer_blocks()
-        .context("checkpoint hparams missing pairformer block count")?;
-
-    let device = boltr_backend_tch::parse_device_spec(&device)?;
-    let diff_args = Boltz2DiffusionArgs::from_boltz2_hparams(&hparams);
+    let pargs = write_resolved_predict_args(&out_dir, &loaded.hparams, &input_path, overrides)
+        .map_err(|e| anyhow!("resolve prediction settings: {e:#}"))?;
     tracing::info!(
-        token_s,
-        token_z,
-        num_blocks,
-        token_transformer_heads = diff_args.token_transformer_heads,
-        atoms_per_window_queries = diff_args.atoms_per_window_queries,
-        atoms_per_window_keys = diff_args.atoms_per_window_keys,
-        use_templates = diff_args.use_templates.is_some(),
-        template_dim = diff_args.use_templates.map(|t| t.0),
-        template_blocks = diff_args.use_templates.map(|t| t.1),
-        ?device,
-        "building Boltz2Model from hparams"
+        ?pargs,
+        path = %out_dir.join("boltr_predict_args.json").display(),
+        "wrote resolved predict_args"
     );
+    for w in pargs.boltz_cli_quality_warnings() {
+        tracing::warn!("{w}");
+    }
 
-    let architecture = boltr_backend_tch::architecture::NativeArchitecture::from_hparams(&hparams)
-        .context("unsupported or inconsistent checkpoint architecture")?;
-    let mut architecture_receipt = serde_json::to_value(&architecture)?;
-    architecture_receipt["checkpoint_settings"] = checkpoint_settings;
-    let mut effective_sampler = hparams
-        .diffusion_process_args
-        .clone()
-        .unwrap_or_else(|| serde_json::json!({}));
-    effective_sampler["step_scale"] = step_scale.into();
-    architecture_receipt["effective_diffusion_process_args"] = effective_sampler.clone();
-    architecture_receipt["confidence_model_args"] =
-        serde_json::to_value(&hparams.confidence_model_args)?;
     std::fs::write(
         out_dir.join("boltr_architecture.json"),
-        serde_json::to_vec_pretty(&architecture_receipt)?,
+        serde_json::to_vec_pretty(&loaded.architecture_receipt)?,
     )
     .context("write resolved architecture receipt")?;
-    let mut load_timer = boltr_backend_tch::stage_timer::StageTimer::new(device);
-    let mut model = Boltz2Model::from_hparams(device, &hparams, Some(step_scale))
-        .context("build validated checkpoint architecture")?;
 
-    // Every enabled parameter must load. Never substitute random/partial weights.
-    bundle
-        .load_weights(&mut model)
-        .context("checkpoint is incomplete or incompatible with the inference graph")?;
-    load_timer.finish("model_construction_and_weight_load");
-    let confidence_ranking_enabled = model.confidence_module().is_some();
-
-    let pargs = *resolved
-        .as_ref()
-        .map_err(|e| anyhow!("resolve prediction settings: {e:#}"))?;
+    let confidence_ranking_enabled = loaded.model.confidence_module().is_some();
 
     if let Some(seed) = seed {
         tch::manual_seed(seed);
@@ -1816,7 +2201,7 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         &input_path,
         &out_dir,
         output_format,
-        &model,
+        &loaded.model,
         &pargs,
         affinity,
         use_potentials,
@@ -1827,6 +2212,7 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         device_requested.as_deref(),
         confidence_ranking_enabled,
         write_full_pae,
+        write_full_pde,
         max_msa_seqs,
         method.as_deref(),
         seed,
@@ -1849,16 +2235,18 @@ pub async fn run_predict_tch(args: PredictTchArgs<'_>) -> Result<()> {
         "step_scale": step_scale,
         "method_override": method,
         "method_feature_id": success.method_id,
-        "checkpoint_sha256": bundle.checkpoint_sha256,
-        "checkpoint_hparams_sha256": bundle.hparams_sha256,
-        "source_checkpoint_sha256": bundle.source_checkpoint_sha256,
-        "effective_diffusion_process_args": effective_sampler,
-        "device": match model.var_store().device() {
+        "checkpoint_sha256": &loaded.checkpoint_sha256,
+        "checkpoint_hparams_sha256": &loaded.hparams_sha256,
+        "source_checkpoint_sha256": &loaded.source_checkpoint_sha256,
+        "effective_diffusion_process_args": &loaded.effective_sampler,
+        "device": match loaded.model.var_store().device() {
             tch::Device::Cuda(index) => format!("cuda:{index}"),
             other => format!("{other:?}").to_lowercase(),
         },
         "output_format": output_format.to_string(),
         "selected_sample": success.ranking.selected_sample,
+        "exported_model_count": success.exported_model_count,
+        "exported_sample_ids": &success.exported_sample_ids,
         "ranking_metric": &success.ranking.ranking_metric,
         "ranking_score": success.ranking.ranking_score,
         "confidence_available": success.ranking.confidence_available,

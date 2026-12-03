@@ -181,12 +181,55 @@ fn stage_prepared(
     Ok(())
 }
 
-fn input_type(path: &Path) -> Option<bool> {
+pub(crate) fn input_type(path: &Path) -> Option<bool> {
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "fa" | "fasta" | "faa" | "fna" => Some(true),
         "yml" | "yaml" => Some(false),
         _ => None,
     }
+}
+
+#[cfg(feature = "tch")]
+pub(crate) fn stage_local_fasta(fasta_path: &Path, stage_dir: &Path) -> Result<PathBuf> {
+    let canonical = fasta_path
+        .canonicalize()
+        .with_context(|| format!("read FASTA input {}", fasta_path.display()))?;
+    let parent = canonical.parent().context("FASTA input has no parent")?;
+    let text =
+        fs::read_to_string(&canonical).with_context(|| format!("read {}", canonical.display()))?;
+    let mut doc = fasta_yaml(&text)?;
+    if let Some(sequences) = doc["sequences"].as_sequence_mut() {
+        for seq in sequences {
+            if let Some(msa) = seq.get_mut("protein").and_then(|p| p.get_mut("msa")) {
+                if let Some(raw) = msa.as_str() {
+                    if !raw.eq_ignore_ascii_case("empty") && Path::new(raw).is_relative() {
+                        let resolved = parent
+                            .join(raw)
+                            .canonicalize()
+                            .with_context(|| format!("resolve FASTA MSA {raw}"))?;
+                        *msa = Value::String(
+                            resolved
+                                .to_str()
+                                .context("non-UTF8 FASTA MSA path")?
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    let filename = Path::new(canonical.file_name().context("missing FASTA filename")?);
+    ensure!(
+        filename.file_stem().is_some_and(|s| matches!(
+            Path::new(s).components().next(),
+            Some(Component::Normal(_))
+        )),
+        "FASTA input must have a valid record stem"
+    );
+    fs::create_dir_all(stage_dir)?;
+    let staged = stage_dir.join(filename.with_extension("yaml"));
+    fs::write(&staged, serde_yaml::to_string(&doc)?)?;
+    Ok(staged)
 }
 
 fn stage_yaml(

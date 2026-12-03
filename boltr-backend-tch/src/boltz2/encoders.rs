@@ -10,7 +10,7 @@ use tch::{Device, Kind, Tensor};
 use crate::layers::Transition;
 use crate::tch_compat::{layer_norm_1d, linear_no_bias};
 
-use super::atom_window_keys::{get_indexing_matrix, single_to_keys};
+use super::atom_window_keys::{get_indexing_matrix, WindowKeyGather};
 use super::transformers::AtomTransformer;
 
 // ---------------------------------------------------------------------------
@@ -104,25 +104,34 @@ impl SingleConditioning {
         }
     }
 
-    /// Returns `(s_conditioned, normed_fourier)`.
-    ///
-    /// * `times`: `[B]` noise level (already `c_noise`-scaled)
-    /// * `s_trunk`: `[B, N, token_s]`
-    /// * `s_inputs`: `[B, N, token_s]`
-    pub fn forward(&self, times: &Tensor, s_trunk: &Tensor, s_inputs: &Tensor) -> (Tensor, Tensor) {
+    /// Step-invariant trunk + input projection `[B, N, 2 * token_s]`.
+    pub fn embed_inputs(&self, s_trunk: &Tensor, s_inputs: &Tensor) -> Tensor {
         let s = Tensor::cat(&[s_trunk, s_inputs], -1);
-        let mut s = self.single_embed.forward(&self.norm_single.forward(&s));
+        self.single_embed.forward(&self.norm_single.forward(&s))
+    }
 
+    /// Forward pass reusing a precomputed [`Self::embed_inputs`] tensor.
+    pub fn forward_from_embedded(&self, times: &Tensor, s_embedded: &Tensor) -> (Tensor, Tensor) {
         let fourier_embed = self.fourier_embed.forward(times);
         let normed_fourier = self.norm_fourier.forward(&fourier_embed);
         let fourier_to_single = self.fourier_to_single.forward(&normed_fourier);
-        s = fourier_to_single.unsqueeze(1) + s;
+        let mut s = fourier_to_single.unsqueeze(1) + s_embedded;
 
         for transition in &self.transitions {
             let t = transition.forward(&s, None);
             s = t + s;
         }
         (s, normed_fourier)
+    }
+
+    /// Returns `(s_conditioned, normed_fourier)`.
+    ///
+    /// * `times`: `[B]` noise level (already `c_noise`-scaled)
+    /// * `s_trunk`: `[B, N, token_s]`
+    /// * `s_inputs`: `[B, N, token_s]`
+    pub fn forward(&self, times: &Tensor, s_trunk: &Tensor, s_inputs: &Tensor) -> (Tensor, Tensor) {
+        let s = self.embed_inputs(s_trunk, s_inputs);
+        self.forward_from_embedded(times, &s)
     }
 }
 
@@ -466,11 +475,11 @@ impl AtomEncoder {
         let c = self.embed_atom_features.forward(&atom_feats);
 
         let indexing_matrix = get_indexing_matrix(k, w, h, ref_pos.device());
+        let gather = WindowKeyGather::new(k, w, h, ref_pos.device());
 
         // Build windowed pair features
         let atom_ref_pos_queries = ref_pos.reshape(&[b, k, w, 1, 3]);
-        let atom_ref_pos_keys =
-            single_to_keys(ref_pos, &indexing_matrix, w, h).reshape(&[b, k, 1, h, 3]);
+        let atom_ref_pos_keys = gather.gather(ref_pos).reshape(&[b, k, 1, h, 3]);
 
         let d = &atom_ref_pos_keys - &atom_ref_pos_queries;
         let d_norm = d
@@ -480,23 +489,15 @@ impl AtomEncoder {
 
         let atom_mask = atom_pad_mask.to_kind(Kind::Bool);
         let atom_mask_queries = atom_mask.reshape(&[b, k, w, 1]);
-        let atom_mask_keys = single_to_keys(
-            &atom_mask.unsqueeze(-1).to_kind(Kind::Float),
-            &indexing_matrix,
-            w,
-            h,
-        )
-        .reshape(&[b, k, 1, h])
-        .to_kind(Kind::Bool);
+        let atom_mask_keys = gather
+            .gather(&atom_mask.unsqueeze(-1).to_kind(Kind::Float))
+            .reshape(&[b, k, 1, h])
+            .to_kind(Kind::Bool);
         let atom_uid_queries = ref_space_uid.reshape(&[b, k, w, 1]);
-        let atom_uid_keys = single_to_keys(
-            &ref_space_uid.unsqueeze(-1).to_kind(Kind::Float),
-            &indexing_matrix,
-            w,
-            h,
-        )
-        .reshape(&[b, k, 1, h])
-        .to_kind(Kind::Int64);
+        let atom_uid_keys = gather
+            .gather(&ref_space_uid.unsqueeze(-1).to_kind(Kind::Float))
+            .reshape(&[b, k, 1, h])
+            .to_kind(Kind::Int64);
 
         let v = (atom_mask_queries
             .logical_and(&atom_mask_keys)
@@ -541,8 +542,7 @@ impl AtomEncoder {
                     );
                 let atom_to_token_queries =
                     atom_to_token.to_kind(Kind::Float).reshape(&[b, k, w, -1]);
-                let atom_to_token_keys =
-                    single_to_keys(&atom_to_token.to_kind(Kind::Float), &indexing_matrix, w, h);
+                let atom_to_token_keys = gather.gather(&atom_to_token.to_kind(Kind::Float));
                 let z_to_p_out = Tensor::einsum(
                     "bijd,bwki,bwlj->bwkld",
                     &[&z_to_p, &atom_to_token_queries, &atom_to_token_keys],
@@ -566,7 +566,7 @@ impl AtomEncoder {
 
         // Add c contributions to p
         let c_q = c.reshape(&[b, k, w, 1, c.size()[2]]);
-        let c_keys = single_to_keys(&c, &indexing_matrix, w, h).reshape(&[b, k, 1, h, c.size()[2]]);
+        let c_keys = gather.gather(&c).reshape(&[b, k, 1, h, c.size()[2]]);
         p = &p + &self.c_to_p_trans_q.forward(&c_q.relu());
         p = &p + &self.c_to_p_trans_k.forward(&c_keys.relu());
 
@@ -644,6 +644,55 @@ impl AtomAttentionEncoder {
             atom_to_token_trans_linear,
             token_s_out,
         }
+    }
+
+    #[must_use]
+    pub fn window_dims(&self) -> (i64, i64) {
+        self.atom_encoder.window_dims()
+    }
+
+    #[must_use]
+    pub fn prepare_combined_biases(&self, bias_w: &Tensor, key_mask_2d: &Tensor) -> Vec<Tensor> {
+        self.atom_encoder
+            .prepare_combined_biases(bias_w, key_mask_2d)
+    }
+
+    /// Cached forward for repeated denoising steps using pre-expanded `q_rep`, `c_rep`,
+    /// contiguous per-layer `enc_biases`, and `a2t_mean_t` (`[B*mult, N, M]`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn forward_cached(
+        &self,
+        q_rep: &Tensor,
+        c_rep: &Tensor,
+        enc_biases: &[Tensor],
+        a2t_mean_t: &Tensor,
+        r: &Tensor,
+        gather: &WindowKeyGather,
+    ) -> (Tensor, Tensor) {
+        let mut q = if self.structure_prediction {
+            let r_to_q = self
+                .r_to_q_trans
+                .as_ref()
+                .expect("AtomDecoder: r_to_q_trans missing despite structure_prediction")
+                .forward(r);
+            q_rep + r_to_q
+        } else {
+            q_rep.shallow_clone()
+        };
+
+        q = self
+            .atom_encoder
+            .forward_cached(&q, c_rep, enc_biases, gather);
+
+        let q_skip = q.shallow_clone();
+        let q_to_a = self
+            .atom_to_token_trans_linear
+            .forward(&q)
+            .relu()
+            .to_kind(Kind::Float);
+        let a = a2t_mean_t.bmm(&q_to_a).to_kind(q.kind());
+
+        (a, q_skip)
     }
 
     /// Returns `(a, q_skip, c_skip)`.
@@ -756,6 +805,41 @@ impl AtomAttentionDecoder {
             atom_feat_to_atom_pos_update_linear: atom_feat_linear,
             atom_s,
         }
+    }
+
+    #[must_use]
+    pub fn window_dims(&self) -> (i64, i64) {
+        self.atom_decoder.window_dims()
+    }
+
+    #[must_use]
+    pub fn prepare_combined_biases(&self, bias_w: &Tensor, key_mask_2d: &Tensor) -> Vec<Tensor> {
+        self.atom_decoder
+            .prepare_combined_biases(bias_w, key_mask_2d)
+    }
+
+    /// Cached forward for repeated denoising steps using pre-expanded `a2t_f32`,
+    /// contiguous per-layer `dec_biases`, and `gather`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn forward_cached(
+        &self,
+        a: &Tensor,
+        q: &Tensor,
+        c_rep: &Tensor,
+        dec_biases: &[Tensor],
+        a2t_f32: &Tensor,
+        gather: &WindowKeyGather,
+    ) -> Tensor {
+        let a_to_q = self.a_to_q_trans.forward(&a.to_kind(Kind::Float));
+        let a_to_q = a2t_f32.bmm(&a_to_q);
+
+        let mut q = q + a_to_q.to_kind(q.kind());
+        q = self
+            .atom_decoder
+            .forward_cached(&q, c_rep, dec_biases, gather);
+
+        self.atom_feat_to_atom_pos_update_linear
+            .forward(&self.atom_feat_to_atom_pos_update_norm.forward(&q))
     }
 
     /// Returns `r_update [B*mult, M, 3]`.

@@ -6,6 +6,7 @@ pub struct QcThresholds {
     pub peptide_cn_max: f32,
     pub ca_ca_min: f32,
     pub ca_ca_max: f32,
+    pub cis_proline_ca_ca_min: f32,
     pub n_ca_min: f32,
     pub n_ca_max: f32,
     pub ca_c_min: f32,
@@ -14,8 +15,10 @@ pub struct QcThresholds {
     pub c_o_max: f32,
     pub hard_chain_break_cn: f32,
     pub hard_overlap: f32,
-    /// Fail when `abs(omega)` is smaller than this value; trans peptide bonds sit near 180 deg.
+    /// Fail when `abs(omega)` is smaller than this value unless the bond is a valid cis-proline.
     pub omega_abs_min_degrees: f32,
+    /// Maximum `abs(omega)` accepted for canonical cis `Xaa-Pro` peptide bonds (`~0 deg`).
+    pub cis_proline_omega_abs_max_degrees: f32,
 }
 
 impl Default for QcThresholds {
@@ -25,6 +28,7 @@ impl Default for QcThresholds {
             peptide_cn_max: 1.55,
             ca_ca_min: 2.9,
             ca_ca_max: 4.5,
+            cis_proline_ca_ca_min: 2.65,
             n_ca_min: 1.25,
             n_ca_max: 1.70,
             ca_c_min: 1.30,
@@ -34,6 +38,7 @@ impl Default for QcThresholds {
             hard_chain_break_cn: 2.0,
             hard_overlap: 1.0,
             omega_abs_min_degrees: 90.0,
+            cis_proline_omega_abs_max_degrees: 30.0,
         }
     }
 }

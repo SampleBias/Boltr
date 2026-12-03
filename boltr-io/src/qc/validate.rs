@@ -262,6 +262,71 @@ mod tests {
         );
         assert!(relaxed.passed, "{:?}", relaxed.fail_reasons);
     }
+
+    #[test]
+    fn cis_proline_passes_while_cis_non_proline_and_twisted_proline_fail() {
+        let pro = token_id("PRO").expect("PRO") as i8;
+        let mut cis_pro = two_ala_structure();
+        cis_pro.residues[1].name = "PRO".to_string();
+        cis_pro.residues[1].res_type = pro;
+        cis_pro.atoms[6].coords = [4.38, 0.27, 0.01];
+        cis_pro.atoms[7].coords = [5.85, 0.45, 0.01];
+        cis_pro.atoms[8].coords = [6.35, 1.57, 0.01];
+        cis_pro.atoms[9].coords = [4.38, 0.27, 1.52];
+        for i in 6..10 {
+            cis_pro.coords[i] = cis_pro.atoms[i].coords;
+        }
+
+        let report_cis_pro = validate_structure_qc(
+            &cis_pro,
+            "cis_pro.cif",
+            QcThresholds::default(),
+            false,
+            false,
+        );
+        assert!(
+            report_cis_pro.passed,
+            "expected cis-Pro to pass, got {:?} (omega={:?})",
+            report_cis_pro.fail_reasons, report_cis_pro.omega_torsions
+        );
+        assert!(report_cis_pro.omega_torsions[0].omega_degrees.abs() < 5.0);
+
+        let mut cis_ala = cis_pro.clone();
+        cis_ala.residues[1].name = "ALA".to_string();
+        let report_cis_ala = validate_structure_qc(
+            &cis_ala,
+            "cis_ala.cif",
+            QcThresholds::default(),
+            false,
+            false,
+        );
+        assert!(!report_cis_ala.passed);
+        assert!(report_cis_ala
+            .fail_reasons
+            .iter()
+            .any(|r| r.contains("omega torsion out of tolerance")));
+
+        let mut twisted_pro = cis_pro;
+        twisted_pro.atoms[6].coords = [4.38, 0.90, 1.10];
+        twisted_pro.atoms[7].coords = [5.85, 0.90, 1.10];
+        twisted_pro.atoms[8].coords = [6.35, 2.02, 1.10];
+        twisted_pro.atoms[9].coords = [4.38, 0.90, 2.62];
+        for i in 6..10 {
+            twisted_pro.coords[i] = twisted_pro.atoms[i].coords;
+        }
+        let report_twisted = validate_structure_qc(
+            &twisted_pro,
+            "twisted_pro.cif",
+            QcThresholds::default(),
+            false,
+            false,
+        );
+        assert!(!report_twisted.passed);
+        assert!(report_twisted
+            .fail_reasons
+            .iter()
+            .any(|r| r.contains("omega torsion out of tolerance")));
+    }
 }
 
 fn push_fail_once(fail_reasons: &mut Vec<String>, reason: &str) {
@@ -449,9 +514,33 @@ pub fn validate_structure_qc(
                 push_fail_once(&mut fail_reasons, "hard chain break detected");
             }
 
+            let omega_opt = match (
+                a.atoms.get("CA"),
+                a.atoms.get("C"),
+                b.atoms.get("N"),
+                b.atoms.get("CA"),
+            ) {
+                (Some(ca_a), Some(c_a), Some(n_b), Some(ca_b)) => Some(dihedral_degrees(
+                    ca_a.coords,
+                    c_a.coords,
+                    n_b.coords,
+                    ca_b.coords,
+                )),
+                _ => None,
+            };
+            let is_cis_proline = b.residue_name.eq_ignore_ascii_case("PRO")
+                && omega_opt.is_some_and(|w| {
+                    w.is_finite() && w.abs() <= thresholds.cis_proline_omega_abs_max_degrees
+                });
+
             if let (Some(ca_a), Some(ca_b)) = (a.atoms.get("CA"), b.atoms.get("CA")) {
                 let d = distance(ca_a.coords, ca_b.coords);
-                let passed = in_range(d, thresholds.ca_ca_min, thresholds.ca_ca_max);
+                let ca_min = if is_cis_proline {
+                    thresholds.cis_proline_ca_ca_min
+                } else {
+                    thresholds.ca_ca_min
+                };
+                let passed = in_range(d, ca_min, thresholds.ca_ca_max);
                 if !passed {
                     push_fail_once(&mut fail_reasons, "CA-CA distance out of tolerance");
                 }
@@ -464,14 +553,9 @@ pub fn validate_structure_qc(
                 });
             }
 
-            if let (Some(ca_a), Some(c_a), Some(n_b), Some(ca_b)) = (
-                a.atoms.get("CA"),
-                a.atoms.get("C"),
-                b.atoms.get("N"),
-                b.atoms.get("CA"),
-            ) {
-                let omega = dihedral_degrees(ca_a.coords, c_a.coords, n_b.coords, ca_b.coords);
-                let passed = omega.is_finite() && omega.abs() >= thresholds.omega_abs_min_degrees;
+            if let Some(omega) = omega_opt {
+                let passed = omega.is_finite()
+                    && (omega.abs() >= thresholds.omega_abs_min_degrees || is_cis_proline);
                 if !passed {
                     push_fail_once(&mut fail_reasons, "omega torsion out of tolerance");
                 }

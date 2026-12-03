@@ -152,6 +152,65 @@ impl AttentionPairBiasV2 {
     ///
     /// # Arguments
     ///
+    #[must_use]
+    pub fn inf(&self) -> f64 {
+        self.inf
+    }
+
+    /// Fast forward path for repeated denoising steps where `[B, H, Q, K]` float32 bias + key-mask
+    /// penalty has been pre-materialized contiguously once outside the step loop.
+    pub fn forward_precomputed_bias(
+        &self,
+        s: &Tensor,
+        combined_bias_f32: &Tensor,
+        k_in: &Tensor,
+    ) -> Tensor {
+        let b = s.size()[0];
+        let q = self
+            .proj_q
+            .forward(s)
+            .view([b, -1, self.num_heads, self.head_dim]);
+        let k = self
+            .proj_k
+            .forward(k_in)
+            .view([b, -1, self.num_heads, self.head_dim]);
+        let v = self
+            .proj_v
+            .forward(k_in)
+            .view([b, -1, self.num_heads, self.head_dim]);
+
+        let g = self.proj_g.forward(s).sigmoid();
+
+        let q_float = if q.kind() == Kind::Float {
+            q
+        } else {
+            q.to_kind(Kind::Float)
+        };
+        let k_float = if k.kind() == Kind::Float {
+            k
+        } else {
+            k.to_kind(Kind::Float)
+        };
+        let v_float = if v.kind() == Kind::Float {
+            v
+        } else {
+            v.to_kind(Kind::Float)
+        };
+
+        let attn = Tensor::einsum("bihd,bjhd->bhij", &[&q_float, &k_float], None::<i64>);
+        let scale = (self.head_dim as f64).sqrt();
+        let attn = (attn / scale + combined_bias_f32).softmax(-1, Kind::Float);
+
+        let o = Tensor::einsum("bhij,bjhd->bihd", &[&attn, &v_float], None::<i64>);
+        let o = if o.kind() == s.kind() {
+            o
+        } else {
+            o.to_kind(s.kind())
+        };
+        let o = o.reshape([b, -1, self.c_s]) * g;
+        self.proj_o.forward(&o)
+    }
+
     /// * `s` - Sequence tensor of shape [B, N, c_s]
     /// * `z` - Pairwise tensor of shape [B, N, N, c_z] or [B, N, N] (bias only)
     /// * `mask` - Pairwise mask tensor of shape [B, N, N]

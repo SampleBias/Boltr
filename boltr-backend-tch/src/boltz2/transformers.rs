@@ -6,9 +6,9 @@
 use crate::attention::AttentionPairBiasV2;
 use crate::tch_compat::{linear_no_bias, LayerNormWeightOnly};
 use tch::nn::{linear, LinearConfig, Module, Path};
-use tch::{Device, Tensor};
+use tch::{Device, Kind, Tensor};
 
-use super::atom_window_keys::windowed_to_keys;
+use super::atom_window_keys::WindowKeyGather;
 
 // ---------------------------------------------------------------------------
 // AdaLN  (Algorithm 26)
@@ -154,6 +154,27 @@ impl DiffusionTransformerLayer {
         }
     }
 
+    pub fn forward_precomputed_bias(
+        &self,
+        a: &Tensor,
+        s: &Tensor,
+        combined_bias_f32: &Tensor,
+        to_keys: Option<&dyn Fn(&Tensor) -> Tensor>,
+    ) -> Tensor {
+        let b_val = self.adaln.forward(a, s);
+        let k_in = match to_keys {
+            Some(tk) => tk(&b_val),
+            None => b_val.shallow_clone(),
+        };
+        let b_val = self
+            .pair_bias_attn
+            .forward_precomputed_bias(&b_val, combined_bias_f32, &k_in);
+        let b_val = self.output_projection_linear.forward(s).sigmoid() * b_val;
+        let a_out = a + b_val;
+        let t = self.transition.forward(&a_out, s);
+        &a_out + t
+    }
+
     pub fn forward(
         &self,
         a: &Tensor,
@@ -241,6 +262,45 @@ impl DiffusionTransformer {
         }
     }
 
+    /// Pre-slice `[B, Q, K, L*H]` pair bias and fuse `(1 - key_mask) * (-inf)` into one
+    /// contiguous `[B, H, Q, K]` float32 tensor per layer.
+    pub fn prepare_combined_biases(&self, bias: &Tensor, key_mask_2d: &Tensor) -> Vec<Tensor> {
+        if !self.pair_bias_attn || self.num_layers == 0 {
+            return Vec::new();
+        }
+        let size = bias.size();
+        let per_layer = size[3] / self.num_layers;
+        let bias_reshaped = bias.reshape([size[0], size[1], size[2], self.num_layers, per_layer]);
+        let mask_exp = key_mask_2d.to_kind(Kind::Float).unsqueeze(1).unsqueeze(1);
+        let mut out = Vec::with_capacity(self.num_layers as usize);
+        for (i, layer) in self.layers.iter().enumerate() {
+            let neg_inf = mask_exp
+                .ones_like()
+                .g_sub(&mask_exp)
+                .g_mul_scalar(-layer.pair_bias_attn.inf());
+            let b_l = bias_reshaped
+                .select(3, i as i64)
+                .permute([0, 3, 1, 2])
+                .to_kind(Kind::Float);
+            out.push((&b_l + &neg_inf).contiguous());
+        }
+        out
+    }
+
+    pub fn forward_precomputed_biases(
+        &self,
+        a: &Tensor,
+        s: &Tensor,
+        combined_biases: &[Tensor],
+        to_keys: Option<&dyn Fn(&Tensor) -> Tensor>,
+    ) -> Tensor {
+        let mut out = a.shallow_clone();
+        for (layer, cb) in self.layers.iter().zip(combined_biases.iter()) {
+            out = layer.forward_precomputed_bias(&out, s, cb, to_keys);
+        }
+        out
+    }
+
     pub fn forward(
         &self,
         a: &Tensor,
@@ -315,6 +375,44 @@ impl AtomTransformer {
         }
     }
 
+    #[must_use]
+    pub fn window_dims(&self) -> (i64, i64) {
+        (self.attn_window_queries, self.attn_window_keys)
+    }
+
+    #[must_use]
+    pub fn prepare_combined_biases(&self, bias_w: &Tensor, key_mask_2d: &Tensor) -> Vec<Tensor> {
+        self.diffusion_transformer
+            .prepare_combined_biases(bias_w, key_mask_2d)
+    }
+
+    /// Windowed atom-level attention with precomputed key gather and contiguous per-layer `[BK, H_heads, W, H]` biases.
+    pub fn forward_cached(
+        &self,
+        q: &Tensor,
+        c: &Tensor,
+        combined_biases: &[Tensor],
+        gather: &WindowKeyGather,
+    ) -> Tensor {
+        let w = self.attn_window_queries;
+        let size = q.size();
+        let (b, n, d) = (size[0], size[1], size[2]);
+        let nw = n / w;
+
+        let q_w = q.reshape([b * nw, w, d]);
+        let c_w = c.reshape([b * nw, w, c.size()[2]]);
+        let to_keys = |t: &Tensor| gather.windowed_to_keys(t, b, n);
+
+        let out = self.diffusion_transformer.forward_precomputed_biases(
+            &q_w,
+            &c_w,
+            combined_biases,
+            Some(&to_keys),
+        );
+
+        out.reshape([b, nw * w, d])
+    }
+
     /// Windowed atom-level attention.
     ///
     /// * `q`: `[B, M, D]` atom queries
@@ -330,16 +428,13 @@ impl AtomTransformer {
         bias: &Tensor,
         mask: &Tensor,
         multiplicity: i64,
-        indexing_matrix: &Tensor,
+        _indexing_matrix: &Tensor,
     ) -> Tensor {
         let w = self.attn_window_queries;
         let h = self.attn_window_keys;
         let size = q.size();
-        let (b, n, d) = (size[0], size[1], size[2]);
+        let (b, n, _d) = (size[0], size[1], size[2]);
         let nw = n / w;
-
-        let q_w = q.reshape(&[b * nw, w, d]);
-        let c_w = c.reshape(&[b * nw, w, c.size()[2]]);
 
         let bias_exp = if bias.size()[0] == b {
             bias.shallow_clone()
@@ -355,24 +450,12 @@ impl AtomTransformer {
         } else {
             mask.repeat_interleave_self_int(multiplicity, Some(0), None)
         };
-        let mask_w = mask_exp.reshape(&[b * nw, w]);
+        let mask_w = mask_exp.reshape([b * nw, w, 1]);
+        let gather = WindowKeyGather::new(nw, w, h, q.device());
+        let mask_keys_2d = gather.windowed_to_keys(&mask_w, b, n).squeeze_dim(2);
+        let combined_biases = self.prepare_combined_biases(&bias_w, &mask_keys_2d);
 
-        let im = indexing_matrix.shallow_clone();
-        let batch = b;
-        let n_atoms = n;
-        let to_keys: Box<dyn Fn(&Tensor) -> Tensor> =
-            Box::new(move |t: &Tensor| windowed_to_keys(t, batch, n_atoms, w, h, &im));
-
-        let out = self.diffusion_transformer.forward(
-            &q_w,
-            &c_w,
-            Some(&bias_w),
-            &mask_w,
-            1,
-            Some(&*to_keys),
-        );
-
-        out.reshape(&[b, nw * w, d])
+        self.forward_cached(q, c, &combined_biases, &gather)
     }
 }
 
