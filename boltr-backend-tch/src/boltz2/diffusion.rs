@@ -15,12 +15,33 @@ use tch::{Device, Kind, Tensor};
 
 use crate::tch_compat::{layer_norm_1d, linear_no_bias};
 
+use super::atom_window_keys::WindowKeyGather;
 use super::diffusion_conditioning::DiffusionConditioningOutput;
 use super::diffusion_geometry::{compute_random_augmentation, weighted_rigid_align};
 use super::encoders::{AtomAttentionDecoder, AtomAttentionEncoder, SingleConditioning};
 use super::potentials::{get_potentials_boltz2, PotentialBatchFeats};
 use super::steering::SteeringParams;
 use super::transformers::DiffusionTransformer;
+
+/// Step-invariant conditioning and window gather state for one denoiser microbatch.
+pub struct PreparedScoreChunk {
+    offset: i64,
+    count: i64,
+    s_embedded: Tensor,
+    q_rep: Tensor,
+    c_rep: Tensor,
+    atom_enc_biases: Vec<Tensor>,
+    atom_dec_biases: Vec<Tensor>,
+    a2t_f32: Tensor,
+    a2t_mean_t: Tensor,
+    token_trans_biases: Vec<Tensor>,
+    gather: WindowKeyGather,
+}
+
+pub(crate) struct PreparedScorePlan {
+    total: i64,
+    chunks: Vec<PreparedScoreChunk>,
+}
 
 // ---------------------------------------------------------------------------
 // DiffusionModule  (score network)
@@ -120,6 +141,127 @@ impl DiffusionModule {
             atom_attention_decoder,
             token_s,
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_chunk(
+        &self,
+        offset: i64,
+        s_inputs: &Tensor,
+        s_trunk: &Tensor,
+        cond: &DiffusionConditioningOutput,
+        token_pad_mask: &Tensor,
+        atom_pad_mask: &Tensor,
+        atom_to_token: &Tensor,
+        multiplicity: i64,
+    ) -> PreparedScoreChunk {
+        let b_in = s_inputs.size()[0];
+        let m_atoms = atom_pad_mask.size()[1];
+        let eff_b = b_in * multiplicity;
+        let (w, h) = self.atom_attention_encoder.window_dims();
+        let nw = m_atoms / w;
+        let gather = WindowKeyGather::new(nw, w, h, s_trunk.device());
+
+        let rep = |t: &Tensor| {
+            if multiplicity == 1 {
+                t.shallow_clone()
+            } else {
+                t.repeat_interleave_self_int(multiplicity, Some(0), None)
+            }
+        };
+
+        let s_embedded = self
+            .single_conditioner
+            .embed_inputs(&rep(s_trunk), &rep(s_inputs));
+        let q_rep = rep(&cond.q);
+        let c_rep = rep(&cond.c);
+        let atom_mask_rep = rep(atom_pad_mask);
+        let mask_w = atom_mask_rep.reshape([eff_b * nw, w, 1]);
+        let atom_mask_keys_2d = gather
+            .windowed_to_keys(&mask_w, eff_b, m_atoms)
+            .squeeze_dim(2);
+
+        let enc_b = rep(&cond.atom_enc_bias);
+        let atom_enc_bias_w = enc_b.reshape([eff_b * nw, w, h, enc_b.size()[4]]);
+        let atom_enc_biases = self
+            .atom_attention_encoder
+            .prepare_combined_biases(&atom_enc_bias_w, &atom_mask_keys_2d);
+
+        let dec_b = rep(&cond.atom_dec_bias);
+        let atom_dec_bias_w = dec_b.reshape([eff_b * nw, w, h, dec_b.size()[4]]);
+        let atom_dec_biases = self
+            .atom_attention_decoder
+            .prepare_combined_biases(&atom_dec_bias_w, &atom_mask_keys_2d);
+
+        let a2t_f32 = rep(&atom_to_token.to_kind(Kind::Float)).contiguous();
+        // Keep the transpose as a view, as the uncached encoder and upstream Boltz do. A contiguous
+        // copy holds the same values, but on CUDA `bmm` then rounds differently and the
+        // released-checkpoint replay no longer matches upstream bit for bit.
+        let a2t_mean_t = (&a2t_f32
+            / (a2t_f32.sum_dim_intlist(&[1i64][..], true, Kind::Float) + 1e-6))
+            .transpose(1, 2);
+
+        let token_mask_rep = rep(&token_pad_mask.to_kind(Kind::Float));
+        let token_trans_bias_rep = rep(&cond.token_trans_bias.to_kind(Kind::Float));
+        let token_trans_biases = self
+            .token_transformer
+            .prepare_combined_biases(&token_trans_bias_rep, &token_mask_rep);
+
+        PreparedScoreChunk {
+            offset,
+            count: eff_b,
+            s_embedded,
+            q_rep,
+            c_rep,
+            atom_enc_biases,
+            atom_dec_biases,
+            a2t_f32,
+            a2t_mean_t,
+            token_trans_biases,
+            gather,
+        }
+    }
+
+    pub fn forward_prepared(
+        &self,
+        r_noisy: &Tensor,
+        times: &Tensor,
+        chunk: &PreparedScoreChunk,
+    ) -> Tensor {
+        let (s, _normed_fourier) = self
+            .single_conditioner
+            .forward_from_embedded(times, &chunk.s_embedded);
+
+        let (a, q_skip) = self.atom_attention_encoder.forward_cached(
+            &chunk.q_rep,
+            &chunk.c_rep,
+            &chunk.atom_enc_biases,
+            &chunk.a2t_mean_t,
+            r_noisy,
+            &chunk.gather,
+        );
+
+        let s_to_a = self
+            .s_to_a_linear_linear
+            .forward(&self.s_to_a_linear_norm.forward(&s));
+        let mut a = a + s_to_a;
+
+        a = self.token_transformer.forward_precomputed_biases(
+            &a,
+            &s,
+            &chunk.token_trans_biases,
+            None,
+        );
+        a = self.a_norm.forward(&a);
+
+        self.atom_attention_decoder.forward_cached(
+            &a,
+            &q_skip,
+            &chunk.c_rep,
+            &chunk.atom_dec_biases,
+            &chunk.a2t_f32,
+            &chunk.gather,
+        )
     }
 
     /// Score model forward pass.
@@ -404,6 +546,113 @@ impl AtomDiffusion {
         noisy + self.step_scale * (sigma_t - t_hat) * derivative
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_score_plan(
+        &self,
+        s_inputs: &Tensor,
+        s_trunk: &Tensor,
+        cond: &DiffusionConditioningOutput,
+        token_pad_mask: &Tensor,
+        atom_pad_mask: &Tensor,
+        atom_to_token: &Tensor,
+        multiplicity: i64,
+        max_parallel_samples: Option<i64>,
+    ) -> PreparedScorePlan {
+        let total = s_inputs.size()[0] * multiplicity;
+        let cap = max_parallel_samples.unwrap_or(total);
+        assert!(
+            cap > 0 && multiplicity > 0,
+            "sample counts must be positive"
+        );
+        if total <= cap {
+            let chunk = self.score_model.prepare_chunk(
+                0,
+                s_inputs,
+                s_trunk,
+                cond,
+                token_pad_mask,
+                atom_pad_mask,
+                atom_to_token,
+                multiplicity,
+            );
+            return PreparedScorePlan {
+                total,
+                chunks: vec![chunk],
+            };
+        }
+        // Chunk only denoiser evaluations: noise generation and FK resampling
+        // remain global, preserving the particle population and RNG ordering.
+        let mut chunks = Vec::new();
+        for batch in 0..s_inputs.size()[0] {
+            let conditioning = cond.select_batch(batch);
+            let s_in_b = s_inputs.narrow(0, batch, 1);
+            let s_tr_b = s_trunk.narrow(0, batch, 1);
+            let tok_b = token_pad_mask.narrow(0, batch, 1);
+            let atom_b = atom_pad_mask.narrow(0, batch, 1);
+            let a2t_b = atom_to_token.narrow(0, batch, 1);
+            let mut sample = 0;
+            while sample < multiplicity {
+                let count = cap.min(multiplicity - sample);
+                let offset = batch * multiplicity + sample;
+                chunks.push(self.score_model.prepare_chunk(
+                    offset,
+                    &s_in_b,
+                    &s_tr_b,
+                    &conditioning,
+                    &tok_b,
+                    &atom_b,
+                    &a2t_b,
+                    count,
+                ));
+                sample += count;
+            }
+        }
+        PreparedScorePlan { total, chunks }
+    }
+
+    fn preconditioned_network_forward_prepared(
+        &self,
+        noised_atom_coords: &Tensor,
+        sigma: &Tensor,
+        plan: &PreparedScorePlan,
+    ) -> Tensor {
+        assert_eq!(
+            noised_atom_coords.size()[0],
+            plan.total,
+            "sample batch/multiplicity mismatch"
+        );
+        if plan.chunks.len() == 1 {
+            let chunk = &plan.chunks[0];
+            #[cfg(test)]
+            self.largest_denoiser_batch
+                .fetch_max(chunk.count, std::sync::atomic::Ordering::Relaxed);
+            let padded_sigma = sigma.unsqueeze(-1).unsqueeze(-1);
+            let r_noisy = &self.c_in(&padded_sigma) * noised_atom_coords;
+            let r_update = self
+                .score_model
+                .forward_prepared(&r_noisy, &self.c_noise(sigma), chunk);
+            return &self.c_skip(&padded_sigma) * noised_atom_coords
+                + &self.c_out(&padded_sigma) * r_update;
+        }
+        let mut outputs = Vec::with_capacity(plan.chunks.len());
+        for chunk in &plan.chunks {
+            #[cfg(test)]
+            self.largest_denoiser_batch
+                .fetch_max(chunk.count, std::sync::atomic::Ordering::Relaxed);
+            let coords_c = noised_atom_coords.narrow(0, chunk.offset, chunk.count);
+            let sigma_c = sigma.narrow(0, chunk.offset, chunk.count);
+            let padded_sigma = sigma_c.unsqueeze(-1).unsqueeze(-1);
+            let r_noisy = &self.c_in(&padded_sigma) * &coords_c;
+            let r_update =
+                self.score_model
+                    .forward_prepared(&r_noisy, &self.c_noise(&sigma_c), chunk);
+            outputs.push(
+                &self.c_skip(&padded_sigma) * coords_c + &self.c_out(&padded_sigma) * r_update,
+            );
+        }
+        Tensor::cat(&outputs, 0)
+    }
+
     /// Preconditioned network forward: scale input → run score model → scale output.
     #[allow(clippy::too_many_arguments)]
     fn preconditioned_network_forward(
@@ -419,64 +668,17 @@ impl AtomDiffusion {
         multiplicity: i64,
         max_parallel_samples: Option<i64>,
     ) -> Tensor {
-        let total = noised_atom_coords.size()[0];
-        let cap = max_parallel_samples.unwrap_or(total);
-        assert!(
-            cap > 0 && multiplicity > 0,
-            "sample counts must be positive"
-        );
-        assert_eq!(
-            total,
-            s_inputs.size()[0] * multiplicity,
-            "sample batch/multiplicity mismatch"
-        );
-        if total > cap {
-            let mut outputs = Vec::new();
-            // Chunk only denoiser evaluations: noise generation and FK resampling
-            // remain global, preserving the particle population and RNG ordering.
-            for batch in 0..s_inputs.size()[0] {
-                let conditioning = cond.select_batch(batch);
-                let mut sample = 0;
-                while sample < multiplicity {
-                    let count = cap.min(multiplicity - sample);
-                    let offset = batch * multiplicity + sample;
-                    outputs.push(self.preconditioned_network_forward(
-                        &noised_atom_coords.narrow(0, offset, count),
-                        &sigma.narrow(0, offset, count),
-                        &s_inputs.narrow(0, batch, 1),
-                        &s_trunk.narrow(0, batch, 1),
-                        &conditioning,
-                        &token_pad_mask.narrow(0, batch, 1),
-                        &atom_pad_mask.narrow(0, batch, 1),
-                        &atom_to_token.narrow(0, batch, 1),
-                        count,
-                        None,
-                    ));
-                    sample += count;
-                }
-            }
-            return Tensor::cat(&outputs, 0);
-        }
-        #[cfg(test)]
-        self.largest_denoiser_batch
-            .fetch_max(total, std::sync::atomic::Ordering::Relaxed);
-        let padded_sigma = sigma.unsqueeze(-1).unsqueeze(-1); // [B, 1, 1]
-
-        let r_noisy = &self.c_in(&padded_sigma) * noised_atom_coords;
-
-        let r_update = self.score_model.forward(
+        let plan = self.prepare_score_plan(
             s_inputs,
             s_trunk,
-            &r_noisy,
-            &self.c_noise(sigma),
             cond,
             token_pad_mask,
             atom_pad_mask,
             atom_to_token,
             multiplicity,
+            max_parallel_samples,
         );
-
-        &self.c_skip(&padded_sigma) * noised_atom_coords + &self.c_out(&padded_sigma) * r_update
+        self.preconditioned_network_forward_prepared(noised_atom_coords, sigma, &plan)
     }
 
     /// Karras et al. noise schedule: `sigma_i` from `sigma_max` to `sigma_min`.
@@ -489,6 +691,22 @@ impl AtomDiffusion {
         .pow_tensor_scalar(self.rho);
         let sigmas = sigmas * self.sigma_data;
         Tensor::cat(&[sigmas, Tensor::zeros(&[1], (Kind::Float, device))], 0)
+    }
+
+    /// Copy the float32 device schedule to host once so the denoising loop performs
+    /// zero per-step GPU-to-CPU scalar synchronizations while preserving exact f32 values.
+    fn sample_schedule_host(&self, num_steps: i64, device: Device) -> Vec<f64> {
+        let sigmas = self
+            .sample_schedule(num_steps, device)
+            .to_device(Device::Cpu)
+            .to_kind(Kind::Float)
+            .contiguous();
+        let len = sigmas.numel();
+        let mut buf = vec![0.0_f32; len];
+        sigmas
+            .f_copy_data(&mut buf, len)
+            .expect("copy sigma schedule to host");
+        buf.into_iter().map(f64::from).collect()
     }
 
     /// Run the full reverse-diffusion sampling loop (no steering / potentials).
@@ -628,14 +846,28 @@ impl AtomDiffusion {
         let atom_mask = atom_pad_mask.repeat_interleave_self_int(multiplicity, Some(0), None);
         let shape = [atom_mask.size()[0], atom_mask.size()[1], 3];
 
-        let sigmas = self.sample_schedule(num_steps, device);
+        let sigmas = self.sample_schedule_host(num_steps, device);
+        let plan = tch::no_grad(|| {
+            self.prepare_score_plan(
+                s_inputs,
+                s_trunk,
+                cond,
+                token_pad_mask,
+                atom_pad_mask,
+                atom_to_token,
+                multiplicity,
+                max_parallel_samples,
+            )
+        });
 
-        let init_sigma =
-            f64::try_from(sigmas.select(0, 0)).unwrap_or(self.sigma_max * self.sigma_data);
+        let init_sigma = sigmas
+            .first()
+            .copied()
+            .unwrap_or(self.sigma_max * self.sigma_data);
         let mut atom_coords = Tensor::randn(&shape, (Kind::Float, device)) * init_sigma;
         for step_idx in 0..(num_steps as usize) {
-            let sigma_tm = f64::try_from(sigmas.select(0, step_idx as i64)).unwrap();
-            let sigma_t = f64::try_from(sigmas.select(0, (step_idx + 1) as i64)).unwrap();
+            let sigma_tm = sigmas[step_idx];
+            let sigma_t = sigmas[step_idx + 1];
             let gamma = self.sampling_gamma(sigma_t);
 
             // Center coordinates
@@ -651,17 +883,10 @@ impl AtomDiffusion {
                 Tensor::full(&[atom_coords_noisy.size()[0]], t_hat, (Kind::Float, device));
 
             let _no_grad = tch::no_grad_guard();
-            let denoised = self.preconditioned_network_forward(
+            let denoised = self.preconditioned_network_forward_prepared(
                 &atom_coords_noisy,
                 &t_hat_tensor,
-                s_inputs,
-                s_trunk,
-                cond,
-                token_pad_mask,
-                atom_pad_mask,
-                atom_to_token,
-                multiplicity,
-                max_parallel_samples,
+                &plan,
             );
             atom_coords = self.advance_coords(&atom_coords_noisy, &denoised, t_hat, sigma_t);
         }
@@ -711,10 +936,24 @@ impl AtomDiffusion {
         let mut atom_mask = atom_pad_mask.repeat_interleave_self_int(mult_eff, Some(0), None);
         let shape = [atom_mask.size()[0], atom_mask.size()[1], 3i64];
 
-        let sigmas = self.sample_schedule(num_steps, device);
+        let sigmas = self.sample_schedule_host(num_steps, device);
+        let plan = tch::no_grad(|| {
+            self.prepare_score_plan(
+                s_inputs,
+                s_trunk,
+                cond,
+                token_pad_mask,
+                atom_pad_mask,
+                atom_to_token,
+                mult_eff,
+                max_parallel_samples,
+            )
+        });
 
-        let init_sigma =
-            f64::try_from(sigmas.select(0, 0)).unwrap_or(self.sigma_max * self.sigma_data);
+        let init_sigma = sigmas
+            .first()
+            .copied()
+            .unwrap_or(self.sigma_max * self.sigma_data);
         let mut atom_coords = normal_draw(&shape, device) * init_sigma;
         let mut atom_coords_denoised: Option<Tensor> = None;
         let mut scaled_guidance_update: Option<Tensor> = None;
@@ -736,8 +975,8 @@ impl AtomDiffusion {
         }
 
         for step_idx in 0..(num_steps as usize) {
-            let sigma_tm = f64::try_from(sigmas.select(0, step_idx as i64)).unwrap();
-            let sigma_t = f64::try_from(sigmas.select(0, (step_idx + 1) as i64)).unwrap();
+            let sigma_tm = sigmas[step_idx];
+            let sigma_t = sigmas[step_idx + 1];
             let gamma = self.sampling_gamma(sigma_t);
 
             let (random_r, random_tr) = rigid_draw(mult_eff, device, Kind::Float);
@@ -776,17 +1015,10 @@ impl AtomDiffusion {
                 Tensor::full(&[atom_coords_noisy.size()[0]], t_hat, (Kind::Float, device));
 
             let _no_grad = tch::no_grad_guard();
-            let mut acd = self.preconditioned_network_forward(
+            let mut acd = self.preconditioned_network_forward_prepared(
                 &atom_coords_noisy,
                 &t_hat_tensor,
-                s_inputs,
-                s_trunk,
-                cond,
-                token_pad_mask,
-                atom_pad_mask,
-                atom_to_token,
-                mult_eff,
-                max_parallel_samples,
+                &plan,
             );
 
             let fk_resample_now = steering.fk_steering
@@ -1125,6 +1357,183 @@ mod tests {
         let v1 = idx.int64_value(&[1]);
         assert!((0..3).contains(&v0), "sample 0 index in 0..3, got {v0}");
         assert!((3..6).contains(&v1), "sample 1 index in 3..6, got {v1}");
+    }
+
+    #[test]
+    fn prepared_score_chunk_matches_uncached_forward_and_schedule_host() {
+        tch::no_grad(|| {
+            let device = Device::Cpu;
+            let vs = VarStore::new(device);
+            let ad = AtomDiffusion::new(
+                vs.root(),
+                16,
+                16,
+                4,
+                8,
+                8,
+                1,
+                2,
+                1,
+                2,
+                1,
+                2,
+                1,
+                AtomDiffusionConfig::default(),
+                device,
+            );
+            for (_, mut w) in vs.variables() {
+                w.copy_(&(Tensor::randn_like(&w) * 0.1));
+            }
+            let sig_tensor = ad.sample_schedule(12, device);
+            let sig_host = ad.sample_schedule_host(12, device);
+            assert_eq!(sig_host.len(), 13);
+            for (idx, &val) in sig_host.iter().enumerate() {
+                assert_eq!(
+                    val,
+                    f64::try_from(sig_tensor.select(0, idx as i64)).unwrap()
+                );
+            }
+
+            let random = |shape: &[i64]| Tensor::randn(shape, (Kind::Float, device));
+            let cond = DiffusionConditioningOutput {
+                q: random(&[1, 8, 16]),
+                c: random(&[1, 8, 16]),
+                p: random(&[1, 2, 4, 8, 4]),
+                indexing_matrix: super::super::atom_window_keys::get_indexing_matrix(
+                    2, 4, 8, device,
+                ),
+                atom_enc_bias: random(&[1, 2, 4, 8, 2]),
+                atom_dec_bias: random(&[1, 2, 4, 8, 2]),
+                token_trans_bias: random(&[1, 3, 3, 2]),
+            };
+            let s_inputs = random(&[1, 3, 16]);
+            let s_trunk = random(&[1, 3, 16]);
+            let token_mask = Tensor::ones(&[1, 3], (Kind::Float, device));
+            let atom_mask = Tensor::ones(&[1, 8], (Kind::Float, device));
+            let a2t = Tensor::from_slice(&[0_i64, 0, 0, 1, 1, 2, 2, 2])
+                .to_device(device)
+                .view([1, 8])
+                .one_hot(3)
+                .to_kind(Kind::Float);
+            for mult in [1_i64, 3] {
+                let r_noisy = random(&[mult, 8, 3]);
+                let times = random(&[mult]);
+                let uncached = ad.score_model.forward(
+                    &s_inputs,
+                    &s_trunk,
+                    &r_noisy,
+                    &times,
+                    &cond,
+                    &token_mask,
+                    &atom_mask,
+                    &a2t,
+                    mult,
+                );
+                let chunk = ad.score_model.prepare_chunk(
+                    0,
+                    &s_inputs,
+                    &s_trunk,
+                    &cond,
+                    &token_mask,
+                    &atom_mask,
+                    &a2t,
+                    mult,
+                );
+                let cached = ad.score_model.forward_prepared(&r_noisy, &times, &chunk);
+                assert!(
+                    cached.allclose(&uncached, 1e-5, 1e-6, false),
+                    "mult={mult}, max diff={}",
+                    (&cached - &uncached).abs().max().double_value(&[])
+                );
+            }
+        });
+    }
+
+    /// Released-checkpoint replay needs the prepared path to match the uncached path bit for bit.
+    /// Uneven atom counts per token make `bmm` on CUDA sensitive to the operand's memory layout.
+    #[test]
+    fn prepared_score_chunk_is_bit_identical_with_uneven_atoms_per_token() {
+        tch::no_grad(|| {
+            let device = test_device::golden_device();
+            let (w, h) = (32_i64, 128_i64);
+            let (n_tok, n_atoms) = (16_i64, 4 * w);
+            let vs = tch::nn::VarStore::new(device);
+            let dm = DiffusionModule::new(
+                vs.root(),
+                32,
+                16,
+                w,
+                h,
+                16.0,
+                256,
+                2,
+                4,
+                2,
+                4,
+                2,
+                4,
+                2,
+                device,
+            );
+            for (_, mut weight) in vs.variables() {
+                weight.copy_(&(Tensor::randn_like(&weight) * 0.05));
+            }
+            let random = |shape: &[i64]| Tensor::randn(shape, (Kind::Float, device));
+            let cond = DiffusionConditioningOutput {
+                q: random(&[1, n_atoms, 16]),
+                c: random(&[1, n_atoms, 16]),
+                p: random(&[1, 4, w, h, 8]),
+                indexing_matrix: super::super::atom_window_keys::get_indexing_matrix(
+                    4, w, h, device,
+                ),
+                atom_enc_bias: random(&[1, 4, w, h, 8]),
+                atom_dec_bias: random(&[1, 4, w, h, 8]),
+                token_trans_bias: random(&[1, n_tok, n_tok, 8]),
+            };
+            let s_inputs = random(&[1, n_tok, 32]);
+            let s_trunk = random(&[1, n_tok, 32]);
+            let token_mask = Tensor::ones([1, n_tok], (Kind::Float, device));
+            let atom_mask = Tensor::ones([1, n_atoms], (Kind::Float, device));
+            let token_of_atom: Vec<i64> = (0..n_tok)
+                .flat_map(|token| vec![token; if token % 2 == 0 { 5 } else { 11 }])
+                .collect();
+            assert_eq!(token_of_atom.len() as i64, n_atoms);
+            let a2t = Tensor::from_slice(&token_of_atom)
+                .to_device(device)
+                .view([1, n_atoms])
+                .one_hot(n_tok)
+                .to_kind(Kind::Float);
+            let r_noisy = random(&[1, n_atoms, 3]);
+            let times = random(&[1]);
+
+            let uncached = dm.forward(
+                &s_inputs,
+                &s_trunk,
+                &r_noisy,
+                &times,
+                &cond,
+                &token_mask,
+                &atom_mask,
+                &a2t,
+                1,
+            );
+            let chunk = dm.prepare_chunk(
+                0,
+                &s_inputs,
+                &s_trunk,
+                &cond,
+                &token_mask,
+                &atom_mask,
+                &a2t,
+                1,
+            );
+            let cached = dm.forward_prepared(&r_noisy, &times, &chunk);
+            let max_diff = (&cached - &uncached).abs().max().double_value(&[]);
+            assert_eq!(
+                max_diff, 0.0,
+                "prepared and uncached denoiser differ on {device:?}"
+            );
+        });
     }
 }
 

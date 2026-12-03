@@ -50,3 +50,22 @@ path = "src/bin/write_token_features_ala_golden.rs"
 [[bin]]
 name = "write_trunk_collate_from_fixture"
 path = "src/bin/write_trunk_collate_from_fixture.rs"
+
+# Pre-existing style lints in historical boltr-io modules; correctness/suspicious lints stay active.
+[lints.clippy]
+bool_assert_comparison = "allow"
+chunks_exact_to_as_chunks = "allow"
+explicit_counter_loop = "allow"
+field_reassign_with_default = "allow"
+items_after_test_module = "allow"
+len_zero = "allow"
+manual_contains = "allow"
+manual_div_ceil = "allow"
+manual_repeat_n = "allow"
+map_entry = "allow"
+needless_borrows_for_generic_args = "allow"
+needless_range_loop = "allow"
+option_as_ref_deref = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+unnecessary_find_map = "allow"

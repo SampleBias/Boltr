@@ -258,7 +258,7 @@ enum Commands {
     },
 }
 
-#[derive(clap::Args, Debug)]
+#[derive(clap::Args, Clone, Debug)]
 struct PredictOptions {
     /// Input path: a `.yaml`/`.fasta` file, or a directory (processes all `.yaml`/`.fasta` inside).
     input: String,
@@ -267,9 +267,13 @@ struct PredictOptions {
     #[arg(short, long, default_value = "./output")]
     output: String,
 
-    /// Worker GPU: auto, gpu, cuda, or cuda:N. All predictions require remote CUDA.
+    /// Device: auto, gpu, cuda, cuda:N (or cpu with --local). Remote jobs require Runpod CUDA.
     #[arg(long, default_value = "auto")]
     device: String,
+
+    /// Run prediction locally on this machine (--device auto/cuda/cuda:N/gpu/cpu) instead of dispatching to a Runpod worker (env: BOLTR_LOCAL=1).
+    #[arg(long, default_value_t = false)]
+    local: bool,
 
     /// Model / asset cache directory.
     /// Falls back to `BOLTZ_CACHE` env var, then `~/.cache/boltr`.
@@ -509,11 +513,22 @@ async fn run_cli() -> Result<()> {
             options.validate()?;
             let requested =
                 std::env::var("BOLTR_DEVICE").unwrap_or_else(|_| options.device.clone());
-            let device = remote::cuda_device(&requested)?;
             let auto_requested = requested.trim().eq_ignore_ascii_case("auto");
+            let run_local = options.local || std::env::var("BOLTR_LOCAL").as_deref() == Ok("1");
+            if run_local {
+                let (device, _) = device_resolve::resolve_predict_device(&requested)?;
+                #[cfg(feature = "tch")]
+                return predict_entry(options, device, auto_requested).await;
+                #[cfg(not(feature = "tch"))]
+                {
+                    let _ = (device, auto_requested);
+                    bail!("local prediction (--local) requires a binary built with --features tch");
+                }
+            }
+            let device = remote::cuda_device(&requested)?;
             if remote::running_on_worker() {
                 #[cfg(feature = "tch")]
-                return predict_flow(
+                return predict_entry(
                     options,
                     device,
                     auto_requested
@@ -742,35 +757,147 @@ impl PredictOptions {
         if self.affinity || input.affinity_binder().is_some() {
             bail!("native affinity prediction is not supported by this worker");
         }
-        if !self.spike_only {
-            if self.write_full_pde {
-                bail!("full PDE export is not supported by this worker");
-            }
-            if self.use_potentials
+        if !self.spike_only
+            && (self.use_potentials
                 || self.constraints_dir.is_some()
                 || input.constraints.as_ref().is_some_and(|v| !v.is_empty())
-                || input.templates.iter().flatten().any(|t| t.force)
-            {
-                bail!("native constraint/potential gradients are not implemented; use upstream Boltz for constrained requests");
-            }
+                || input.templates.iter().flatten().any(|t| t.force))
+        {
+            bail!("native constraint/potential gradients are not implemented; use upstream Boltz for constrained requests");
         }
         Ok(())
     }
 }
 
+/// Run every record of a local batch, then fail with all record errors so one rejected
+/// input does not prevent the remaining inputs from being predicted.
 #[cfg(feature = "tch")]
-async fn predict_flow(
-    options: PredictOptions,
+async fn run_batch_records<T, F, Fut>(records: Vec<(String, T)>, mut run: F) -> Result<()>
+where
+    F: FnMut(String, T) -> Fut,
+    Fut: std::future::Future<Output = Result<()>>,
+{
+    let total = records.len();
+    let mut failed = Vec::new();
+    for (stem, record) in records {
+        if let Err(err) = run(stem.clone(), record).await {
+            tracing::error!(record = %stem, error = %format!("{err:#}"), "record failed; continuing with the remaining records");
+            failed.push(format!("{stem}: {err:#}"));
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        bail!(
+            "{} of {total} records failed:\n{}",
+            failed.len(),
+            failed.join("\n")
+        )
+    }
+}
+
+#[cfg(feature = "tch")]
+async fn predict_entry(
+    mut options: PredictOptions,
     device_in: String,
     auto_requested: bool,
 ) -> Result<()> {
+    let input_path = Path::new(&options.input);
+    if input_path.is_dir() {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(input_path)?
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && remote::input_type(p).is_some())
+            .collect();
+        files.sort();
+        anyhow::ensure!(
+            !files.is_empty(),
+            "input directory has no YAML or FASTA records: {}",
+            input_path.display()
+        );
+        let stage_dir = tempfile::tempdir().context("create local FASTA staging dir")?;
+        let mut names = std::collections::BTreeSet::new();
+        let mut records = Vec::with_capacity(files.len());
+        for (idx, file) in files.into_iter().enumerate() {
+            let is_fasta = remote::input_type(&file).unwrap_or(false);
+            let stem = file
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .context("missing input record stem")?
+                .to_owned();
+            anyhow::ensure!(
+                stem != "worker.log" && names.insert(stem.clone()),
+                "reserved or duplicate output record name {stem}"
+            );
+            let yaml_path = if is_fasta {
+                remote::stage_local_fasta(&file, &stage_dir.path().join(format!("record-{idx}")))?
+            } else {
+                file
+            };
+            let parsed = boltr_io::parse_input_path(&yaml_path)?;
+            options.validate_capabilities(&parsed)?;
+            records.push((stem, (yaml_path, parsed)));
+        }
+
+        let (resolved_device, _) = device_resolve::resolve_predict_device(&device_in)?;
+        let preloaded = if records.len() > 1 && !options.spike_only {
+            let cache = resolve_cache_dir(options.cache_dir.as_deref());
+            Some(predict_tch::LoadedPredictModel::load(
+                &cache,
+                options.checkpoint.as_deref(),
+                &resolved_device,
+                options.step_scale,
+            )?)
+        } else {
+            None
+        };
+
+        let out_root = PathBuf::from(&options.output);
+        return run_batch_records(records, |stem, (yaml_path, parsed)| {
+            let mut rec_opts = options.clone();
+            rec_opts.input = yaml_path.display().to_string();
+            rec_opts.output = out_root.join(stem).display().to_string();
+            predict_flow_single(
+                rec_opts,
+                parsed,
+                resolved_device.clone(),
+                auto_requested,
+                preloaded.as_ref(),
+            )
+        })
+        .await;
+    }
+
+    let _fasta_stage_guard;
+    if remote::input_type(input_path) == Some(true) {
+        let stage_dir = tempfile::tempdir().context("create local FASTA staging dir")?;
+        let staged = remote::stage_local_fasta(input_path, stage_dir.path())?;
+        options.input = staged.display().to_string();
+        _fasta_stage_guard = Some(stage_dir);
+    } else {
+        _fasta_stage_guard = None;
+    }
+
     let parsed = boltr_io::parse_input_path(&options.input)?;
     options.validate_capabilities(&parsed)?;
+    predict_flow_single(options, parsed, device_in, auto_requested, None).await
+}
+
+#[cfg(feature = "tch")]
+async fn predict_flow_single(
+    options: PredictOptions,
+    parsed: boltr_io::BoltzInput,
+    device_in: String,
+    auto_requested: bool,
+    preloaded_model: Option<&predict_tch::LoadedPredictModel>,
+) -> Result<()> {
     let PredictOptions {
         input,
         cache_dir,
         output,
         device: _,
+        local: _,
         use_msa_server,
         ref msa_server_url,
         msa_pairing_strategy,
@@ -1108,38 +1235,41 @@ async fn predict_flow(
         boltr_io::resolve_preprocess_load_dirs(&yaml_parent, extra_mols_dir.as_deref(), None, true)
             .0
             .or_else(|| cached_chemistry.is_dir().then_some(cached_chemistry));
-    predict_tch::run_predict_tch(predict_tch::PredictTchArgs {
-        input_path: input_path.to_path_buf(),
-        cache,
-        out_dir,
-        device,
-        affinity,
-        use_potentials,
-        quality_preset,
-        seed,
-        overrides,
-        step_scale,
-        output_format,
-        method,
-        max_msa_seqs,
-        num_samples: effective_num_samples,
-        checkpoint: checkpoint.clone(),
-        affinity_checkpoint: affinity_checkpoint.clone(),
-        affinity_mw_correction,
-        sampling_steps_affinity,
-        diffusion_samples_affinity,
-        preprocessing_threads,
-        override_flag,
-        write_full_pae,
-        write_full_pde,
-        spike_only,
-        extra_mols_dir,
-        constraints_dir,
-        preprocess_auto_extras,
-        ensemble_mode,
-        device_requested,
-        parsed: &parsed,
-    })
+    predict_tch::run_predict_tch_with_model(
+        predict_tch::PredictTchArgs {
+            input_path: input_path.to_path_buf(),
+            cache,
+            out_dir,
+            device,
+            affinity,
+            use_potentials,
+            quality_preset,
+            seed,
+            overrides,
+            step_scale,
+            output_format,
+            method,
+            max_msa_seqs,
+            num_samples: effective_num_samples,
+            checkpoint: checkpoint.clone(),
+            affinity_checkpoint: affinity_checkpoint.clone(),
+            affinity_mw_correction,
+            sampling_steps_affinity,
+            diffusion_samples_affinity,
+            preprocessing_threads,
+            override_flag,
+            write_full_pae,
+            write_full_pde,
+            spike_only,
+            extra_mols_dir,
+            constraints_dir,
+            preprocess_auto_extras,
+            ensemble_mode,
+            device_requested,
+            parsed: &parsed,
+        },
+        preloaded_model,
+    )
     .await?;
     Ok(())
 }
@@ -1240,4 +1370,44 @@ fn run_tokens_to_npz(
         "wrote token batch npz"
     );
     Ok(())
+}
+
+#[cfg(all(test, feature = "tch"))]
+mod batch_tests {
+    use super::run_batch_records;
+
+    fn records() -> Vec<(String, u8)> {
+        vec![("alpha".into(), 1), ("beta".into(), 2), ("gamma".into(), 3)]
+    }
+
+    #[tokio::test]
+    async fn failed_record_does_not_skip_later_records() {
+        let mut attempted = Vec::new();
+        let err = run_batch_records(records(), |stem, n| {
+            attempted.push(stem);
+            async move {
+                if n == 2 {
+                    anyhow::bail!("all native samples failed geometry QC");
+                }
+                Ok(())
+            }
+        })
+        .await
+        .unwrap_err();
+
+        assert_eq!(attempted, ["alpha", "beta", "gamma"]);
+        let message = format!("{err:#}");
+        assert!(message.contains("1 of 3 records failed"), "{message}");
+        assert!(
+            message.contains("beta: all native samples failed geometry QC"),
+            "{message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn all_records_succeeding_returns_ok() {
+        run_batch_records(records(), |_, _| async { Ok(()) })
+            .await
+            .unwrap();
+    }
 }

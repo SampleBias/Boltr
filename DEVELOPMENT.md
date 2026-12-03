@@ -451,7 +451,7 @@ rustup update
 
 4. **`boltr-io` disables library doctests** (`[lib] doctest = false` in its `Cargo.toml`) so `cargo test -p boltr-io` does not invoke `rustdoc` on that crate—avoiding temp-file quota failures. The former `BoltzInput` doc example is covered by `tests/yaml_parse.rs`.
 
-5. **CLI integration tests** (`boltr-cli/tests/*_cli.rs`) use `target/boltr-cli-test-tmp/` (see `tests/common.rs`) instead of `/tmp` so file writes stay on the project volume when `/tmp` is quota-limited.
+5. **CLI integration tests** use Cargo’s `CARGO_TARGET_TMPDIR` (see `boltr-cli/tests/common.rs`) so scratch files follow `CARGO_TARGET_DIR` without modifying the source tree.
 
 ## Contact & Support
 

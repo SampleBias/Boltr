@@ -10,6 +10,8 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 mod inputs;
+#[cfg(feature = "tch")]
+pub(crate) use inputs::{input_type, stage_local_fasta};
 
 #[derive(Debug)]
 pub struct WorkerExit(pub u8, PathBuf);

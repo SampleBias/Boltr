@@ -13,7 +13,7 @@ pub struct BoltzModel;
 #[cfg(not(feature = "tch-backend"))]
 impl BoltzModel {
     pub fn new() -> Self {
-        Self::default()
+        Self
     }
 
     pub fn forward(&self) -> Result<()> {

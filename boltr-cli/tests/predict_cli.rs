@@ -141,6 +141,7 @@ fn predict_help_shows_all_flags() {
     assert!(stdout.contains("--preprocess-auto-boltz-gpu"));
     assert!(stdout.contains("--preprocess-post-boltz-empty-cache"));
     assert!(stdout.contains("--device"));
+    assert!(stdout.contains("--local"));
     assert!(stdout.contains("auto"));
     assert!(stdout.contains("Runpod") || stdout.contains("remote CUDA"));
     assert!(stdout.contains("BOLTR_AUTO_PREPROCESS_BOLTZ_CPU"));
@@ -216,5 +217,127 @@ fn invalid_prediction_settings_fail_before_preprocessing() {
             .unwrap();
         assert!(!output.status.success(), "{flag} {value}");
         assert!(!tmp.path().join("output").exists());
+    }
+}
+
+#[test]
+fn local_flag_and_env_validate_explicit_gpu_and_run_cpu_spike_without_runpod_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let gpu_out = dir.path().join("gpu_out");
+    let gpu_res = Command::new(boltr_bin())
+        .env_remove("BOLTR_RUNPOD_HOST")
+        .env_remove("BOLTR_RUNPOD_WORKER")
+        .env_remove("RUNPOD_POD_ID")
+        .env_remove("BOLTR_DEVICE")
+        .args([
+            "predict",
+            minimal_yaml_path().to_str().unwrap(),
+            "--local",
+            "--device",
+            "cuda:999999",
+            "--output",
+            gpu_out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!gpu_res.status.success());
+    assert!(!gpu_out.exists());
+
+    #[cfg(feature = "tch")]
+    {
+        let cache_dir = dir.path().join("cache");
+        fs::create_dir_all(&cache_dir).unwrap();
+        fs::write(
+            cache_dir.join("boltz2_hparams.json"),
+            r#"{"token_s": 16, "token_z": 8}"#,
+        )
+        .unwrap();
+        let header = br#"{"probe":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#;
+        let mut st_bytes = Vec::with_capacity(8 + header.len() + 4);
+        st_bytes.extend_from_slice(&(header.len() as u64).to_le_bytes());
+        st_bytes.extend_from_slice(header);
+        st_bytes.extend_from_slice(&0.0_f32.to_le_bytes());
+        fs::write(cache_dir.join("boltz2_conf.safetensors"), st_bytes).unwrap();
+
+        let inputs_dir = dir.path().join("batch_inputs");
+        fs::create_dir_all(&inputs_dir).unwrap();
+        fs::write(inputs_dir.join("alpha.fa"), ">A|protein|empty\nAG\n").unwrap();
+        fs::write(
+            inputs_dir.join("beta.yaml"),
+            "sequences:\n  - protein:\n      id: A\n      sequence: AG\n      msa: empty\n",
+        )
+        .unwrap();
+
+        let batch_out = dir.path().join("batch_out");
+        let run = Command::new(boltr_bin())
+            .env_remove("BOLTR_RUNPOD_HOST")
+            .env_remove("BOLTR_RUNPOD_WORKER")
+            .env_remove("RUNPOD_POD_ID")
+            .env_remove("BOLTR_DEVICE")
+            .args([
+                "predict",
+                inputs_dir.to_str().unwrap(),
+                "--local",
+                "--device",
+                "cpu",
+                "--cache-dir",
+                cache_dir.to_str().unwrap(),
+                "--spike-only",
+                "--preprocess",
+                "off",
+                "--recycling-steps",
+                "1",
+                "--output",
+                batch_out.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "local batch spike failed: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        for rec in ["alpha", "beta"] {
+            assert!(batch_out
+                .join(rec)
+                .join("boltr_backend_spike_ok.txt")
+                .is_file());
+            let summary: serde_json::Value = serde_json::from_slice(
+                &fs::read(batch_out.join(rec).join("boltr_run_summary.json")).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(summary["device"], "cpu");
+        }
+
+        let env_out = dir.path().join("env_out");
+        let env_run = Command::new(boltr_bin())
+            .env_remove("BOLTR_RUNPOD_HOST")
+            .env_remove("BOLTR_RUNPOD_WORKER")
+            .env_remove("RUNPOD_POD_ID")
+            .env_remove("BOLTR_DEVICE")
+            .env("BOLTR_LOCAL", "1")
+            .args([
+                "predict",
+                inputs_dir.join("alpha.fa").to_str().unwrap(),
+                "--device",
+                "auto",
+                "--cache-dir",
+                cache_dir.to_str().unwrap(),
+                "--spike-only",
+                "--preprocess",
+                "off",
+                "--recycling-steps",
+                "0",
+                "--output",
+                env_out.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            env_run.status.success(),
+            "BOLTR_LOCAL=1 spike failed: {}",
+            String::from_utf8_lossy(&env_run.stderr)
+        );
+        assert!(env_out.join("boltr_backend_spike_ok.txt").is_file());
     }
 }

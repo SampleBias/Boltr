@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use boltr_io::{parse_input_path, PredictionRunSummary};
 
+mod common;
+
 #[test]
 fn prediction_summary_roundtrip() {
     let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -31,7 +33,7 @@ fn prediction_summary_roundtrip() {
 
 #[test]
 fn summary_json_roundtrip_to_file() {
-    let dir = tempfile::tempdir_in(test_temp_root()).unwrap();
+    let dir = tempfile::tempdir_in(common::test_temp_root()).unwrap();
     let mut p = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     p.push("../boltr-io/tests/fixtures/minimal_protein.yaml");
     let input = parse_input_path(&p).expect("parse");
@@ -58,13 +60,4 @@ fn summary_json_roundtrip_to_file() {
     assert_eq!(v["affinity"], true);
     assert_eq!(v["use_potentials"], true);
     assert_eq!(v["boltr_predict_args_path"], "boltr_predict_args.json");
-}
-
-/// Shared temp root under `target/` for CLI tests.
-fn test_temp_root() -> PathBuf {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join("boltr-cli-test-tmp");
-    std::fs::create_dir_all(&root).expect("create test temp root under target/");
-    root
 }

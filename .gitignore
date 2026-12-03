@@ -54,6 +54,8 @@ results/
 
 # Logs
 logs/
+.bg-logs/
+.vers/reports/
 *.log
 
 # OS

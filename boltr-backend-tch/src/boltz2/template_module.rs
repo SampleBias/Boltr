@@ -143,6 +143,67 @@ impl TemplateV2Module {
         pair_mask: &Tensor,
         use_kernels: bool,
     ) -> Tensor {
+        let bt_size = feats.template_restype.size();
+        let b = bt_size[0];
+        let t = bt_size[1];
+        let n = bt_size[2];
+
+        if t == 0 || n == 0 {
+            return Tensor::zeros([b, n, n, self.token_z], (z.kind(), z.device()));
+        }
+
+        let active = feats
+            .template_mask
+            .sum_dim_intlist(&[2i64][..], false, Kind::Float)
+            .gt(0.0);
+        // `u_proj` has no bias, so zero active templates contribute exact zero to `z`.
+        if active.any().int64_value(&[]) == 0 {
+            return Tensor::zeros([b, n, n, self.token_z], (z.kind(), z.device()));
+        }
+
+        let active_cols = active.any_dim(0, false).nonzero().squeeze_dim(1);
+        if active_cols.size()[0] < t {
+            let sel = |tensor: &Tensor| tensor.index_select(1, &active_cols);
+            let res_type = sel(feats.template_restype);
+            let frame_rot = sel(feats.template_frame_rot);
+            let frame_t = sel(feats.template_frame_t);
+            let frame_mask = sel(feats.template_mask_frame);
+            let cb_coords = sel(feats.template_cb);
+            let ca_coords = sel(feats.template_ca);
+            let cb_mask = sel(feats.template_mask_cb);
+            let visibility_ids = sel(feats.visibility_ids);
+            let template_mask = sel(feats.template_mask);
+            let sliced = TemplateFeatures {
+                template_restype: &res_type,
+                template_frame_rot: &frame_rot,
+                template_frame_t: &frame_t,
+                template_mask_frame: &frame_mask,
+                template_cb: &cb_coords,
+                template_ca: &ca_coords,
+                template_mask_cb: &cb_mask,
+                visibility_ids: &visibility_ids,
+                template_mask: &template_mask,
+            };
+            return self.forward_active_templates(
+                z,
+                &sliced,
+                &active.index_select(1, &active_cols),
+                pair_mask,
+                use_kernels,
+            );
+        }
+
+        self.forward_active_templates(z, feats, &active, pair_mask, use_kernels)
+    }
+
+    fn forward_active_templates(
+        &self,
+        z: &Tensor,
+        feats: &TemplateFeatures,
+        active: &Tensor,
+        pair_mask: &Tensor,
+        use_kernels: bool,
+    ) -> Tensor {
         let res_type = feats.template_restype;
         let frame_rot = feats.template_frame_rot;
         let frame_t = feats.template_frame_t;
@@ -157,12 +218,7 @@ impl TemplateV2Module {
         let t = bt_size[1];
         let n = bt_size[2];
 
-        // template_mask: [B, T, N] → any over N → [B, T]
-        let template_mask = feats
-            .template_mask
-            .sum_dim_intlist(&[2i64][..], false, Kind::Float)
-            .gt(0.0)
-            .to_kind(Kind::Float);
+        let template_mask = active.to_kind(Kind::Float);
         let num_templates = template_mask
             .sum_dim_intlist(&[1i64][..], false, Kind::Float)
             .clamp_min(1.0); // [B] — avoid `f64::MAX` upper bound (tch Scalar overflow on clamp)
@@ -428,5 +484,89 @@ mod tests {
         let expected = Tensor::from_slice(&[1.0_f32, 0.0, 0.0]);
         let diff = (&v10 - &expected).abs().max().double_value(&[]);
         assert!(diff < 1e-5, "unit vector mismatch: diff = {diff}");
+    }
+
+    #[test]
+    fn zero_and_partially_padded_templates_match_dense_evaluation() {
+        tch::no_grad(|| {
+            let device = Device::Cpu;
+            let vs = VarStore::new(device);
+            let tmpl = TemplateV2Module::new(
+                vs.root().sub("template_module"),
+                16,
+                8,
+                2,
+                Some(0.0),
+                Some(4),
+                Some(2),
+                None,
+                None,
+                None,
+                None,
+                None,
+                device,
+            );
+            for (_, mut w) in vs.variables() {
+                w.copy_(&(Tensor::randn_like(&w) * 0.1));
+            }
+            let (b, t, n) = (2_i64, 4_i64, 6_i64);
+            let z = Tensor::randn(&[b, n, n, 16], (Kind::Float, device));
+            let pair_mask = Tensor::ones(&[b, n, n], (Kind::Float, device));
+            let restype = Tensor::rand(&[b, t, n, BOLTZ_NUM_TOKENS], (Kind::Float, device));
+            let rot = Tensor::eye(3, (Kind::Float, device))
+                .view([1, 1, 1, 3, 3])
+                .expand(&[b, t, n, 3, 3], false);
+            let frame_t = Tensor::randn(&[b, t, n, 3], (Kind::Float, device));
+            let mask_frame = Tensor::ones(&[b, t, n], (Kind::Float, device));
+            let cb = Tensor::randn(&[b, t, n, 3], (Kind::Float, device)) * 5.0;
+            let ca = Tensor::randn(&[b, t, n, 3], (Kind::Float, device)) * 5.0;
+            let mask_cb = Tensor::ones(&[b, t, n], (Kind::Float, device));
+            let vis = Tensor::zeros(&[b, t, n], (Kind::Int64, device));
+
+            // All-zero template_mask short-circuits to exact zero and matches dense forward.
+            let empty_mask = Tensor::zeros(&[b, t, n], (Kind::Float, device));
+            let empty_feats = TemplateFeatures {
+                template_restype: &restype,
+                template_frame_rot: &rot,
+                template_frame_t: &frame_t,
+                template_mask_frame: &mask_frame,
+                template_cb: &cb,
+                template_ca: &ca,
+                template_mask_cb: &mask_cb,
+                visibility_ids: &vis,
+                template_mask: &empty_mask,
+            };
+            let fast_empty = tmpl.forward(&z, &empty_feats, &pair_mask, false);
+            let dense_empty = tmpl.forward_active_templates(
+                &z,
+                &empty_feats,
+                &Tensor::zeros(&[b, t], (Kind::Bool, device)),
+                &pair_mask,
+                false,
+            );
+            assert!(fast_empty.equal(&Tensor::zeros_like(&fast_empty)));
+            assert!(fast_empty.equal(&dense_empty));
+
+            // Batch 0 uses slots 0 and 2; batch 1 has no templates; slots 1 and 3 are dummy padding.
+            let partial_mask = Tensor::zeros(&[b, t, n], (Kind::Float, device));
+            let _ = partial_mask.i((0, 0)).fill_(1.0);
+            let _ = partial_mask.i((0, 2)).fill_(1.0);
+            let partial_feats = TemplateFeatures {
+                template_mask: &partial_mask,
+                ..empty_feats
+            };
+            let active = partial_mask
+                .sum_dim_intlist(&[2i64][..], false, Kind::Float)
+                .gt(0.0);
+            let sliced_out = tmpl.forward(&z, &partial_feats, &pair_mask, false);
+            let dense_out =
+                tmpl.forward_active_templates(&z, &partial_feats, &active, &pair_mask, false);
+            assert!(
+                sliced_out.allclose(&dense_out, 1e-5, 1e-6, false),
+                "max diff {}",
+                (&sliced_out - &dense_out).abs().max().double_value(&[])
+            );
+            assert!(sliced_out.i(1).equal(&Tensor::zeros_like(&sliced_out.i(1))));
+        });
     }
 }

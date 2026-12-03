@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::qc::geometry::{add, distance, normalize, scale, sub};
+use crate::qc::geometry::{add, dihedral_degrees, distance, normalize, scale, sub};
 use crate::qc::protein::{exported_atom_indices, heavy_atom_indices, protein_chains};
 use crate::qc::report::QcThresholds;
 use crate::structure_v2::StructureV2Tables;
@@ -21,7 +21,7 @@ pub struct RelaxationOutcome {
     pub message: String,
 }
 
-fn restraints(structure: &StructureV2Tables) -> Vec<DistanceRestraint> {
+fn restraints(structure: &StructureV2Tables, thresholds: QcThresholds) -> Vec<DistanceRestraint> {
     let mut out = Vec::new();
     for chain in protein_chains(structure) {
         for residue in &chain.residues {
@@ -58,10 +58,17 @@ fn restraints(structure: &StructureV2Tables) -> Vec<DistanceRestraint> {
                 });
             }
             if let (Some(ca_a), Some(ca_b)) = (a.atoms.get("CA"), b.atoms.get("CA")) {
+                let is_cis_pro = b.residue_name.eq_ignore_ascii_case("PRO")
+                    && matches!(
+                        (a.atoms.get("C"), b.atoms.get("N")),
+                        (Some(c_a), Some(n_b))
+                            if dihedral_degrees(ca_a.coords, c_a.coords, n_b.coords, ca_b.coords).abs()
+                                <= thresholds.cis_proline_omega_abs_max_degrees
+                    );
                 out.push(DistanceRestraint {
                     a: ca_a.index,
                     b: ca_b.index,
-                    target: 3.8,
+                    target: if is_cis_pro { 2.95 } else { 3.8 },
                     weight: 0.6,
                 });
             }
@@ -118,7 +125,7 @@ pub fn relax_structure(
             message: error.to_string(),
         };
     }
-    let rs = restraints(structure);
+    let rs = restraints(structure, thresholds);
     if rs.is_empty() {
         return RelaxationOutcome {
             attempted: false,
