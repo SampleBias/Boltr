@@ -769,6 +769,33 @@ impl PredictOptions {
     }
 }
 
+/// Run every record of a local batch, then fail with all record errors so one rejected
+/// input does not prevent the remaining inputs from being predicted.
+#[cfg(feature = "tch")]
+async fn run_batch_records<T, F, Fut>(records: Vec<(String, T)>, mut run: F) -> Result<()>
+where
+    F: FnMut(String, T) -> Fut,
+    Fut: std::future::Future<Output = Result<()>>,
+{
+    let total = records.len();
+    let mut failed = Vec::new();
+    for (stem, record) in records {
+        if let Err(err) = run(stem.clone(), record).await {
+            tracing::error!(record = %stem, error = %format!("{err:#}"), "record failed; continuing with the remaining records");
+            failed.push(format!("{stem}: {err:#}"));
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        bail!(
+            "{} of {total} records failed:\n{}",
+            failed.len(),
+            failed.join("\n")
+        )
+    }
+}
+
 #[cfg(feature = "tch")]
 async fn predict_entry(
     mut options: PredictOptions,
@@ -810,7 +837,7 @@ async fn predict_entry(
             };
             let parsed = boltr_io::parse_input_path(&yaml_path)?;
             options.validate_capabilities(&parsed)?;
-            records.push((yaml_path, parsed, stem));
+            records.push((stem, (yaml_path, parsed)));
         }
 
         let (resolved_device, _) = device_resolve::resolve_predict_device(&device_in)?;
@@ -827,7 +854,7 @@ async fn predict_entry(
         };
 
         let out_root = PathBuf::from(&options.output);
-        for (yaml_path, parsed, stem) in records {
+        return run_batch_records(records, |stem, (yaml_path, parsed)| {
             let mut rec_opts = options.clone();
             rec_opts.input = yaml_path.display().to_string();
             rec_opts.output = out_root.join(stem).display().to_string();
@@ -838,9 +865,8 @@ async fn predict_entry(
                 auto_requested,
                 preloaded.as_ref(),
             )
-            .await?;
-        }
-        return Ok(());
+        })
+        .await;
     }
 
     let _fasta_stage_guard;
@@ -1344,4 +1370,44 @@ fn run_tokens_to_npz(
         "wrote token batch npz"
     );
     Ok(())
+}
+
+#[cfg(all(test, feature = "tch"))]
+mod batch_tests {
+    use super::run_batch_records;
+
+    fn records() -> Vec<(String, u8)> {
+        vec![("alpha".into(), 1), ("beta".into(), 2), ("gamma".into(), 3)]
+    }
+
+    #[tokio::test]
+    async fn failed_record_does_not_skip_later_records() {
+        let mut attempted = Vec::new();
+        let err = run_batch_records(records(), |stem, n| {
+            attempted.push(stem);
+            async move {
+                if n == 2 {
+                    anyhow::bail!("all native samples failed geometry QC");
+                }
+                Ok(())
+            }
+        })
+        .await
+        .unwrap_err();
+
+        assert_eq!(attempted, ["alpha", "beta", "gamma"]);
+        let message = format!("{err:#}");
+        assert!(message.contains("1 of 3 records failed"), "{message}");
+        assert!(
+            message.contains("beta: all native samples failed geometry QC"),
+            "{message}"
+        );
+    }
+
+    #[tokio::test]
+    async fn all_records_succeeding_returns_ok() {
+        run_batch_records(records(), |_, _| async { Ok(()) })
+            .await
+            .unwrap();
+    }
 }
