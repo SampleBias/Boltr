@@ -194,10 +194,12 @@ impl DiffusionModule {
             .prepare_combined_biases(&atom_dec_bias_w, &atom_mask_keys_2d);
 
         let a2t_f32 = rep(&atom_to_token.to_kind(Kind::Float)).contiguous();
+        // Keep the transpose as a view, as the uncached encoder and upstream Boltz do. A contiguous
+        // copy holds the same values, but on CUDA `bmm` then rounds differently and the
+        // released-checkpoint replay no longer matches upstream bit for bit.
         let a2t_mean_t = (&a2t_f32
             / (a2t_f32.sum_dim_intlist(&[1i64][..], true, Kind::Float) + 1e-6))
-            .transpose(1, 2)
-            .contiguous();
+            .transpose(1, 2);
 
         let token_mask_rep = rep(&token_pad_mask.to_kind(Kind::Float));
         let token_trans_bias_rep = rep(&cond.token_trans_bias.to_kind(Kind::Float));
@@ -1444,6 +1446,93 @@ mod tests {
                     (&cached - &uncached).abs().max().double_value(&[])
                 );
             }
+        });
+    }
+
+    /// Released-checkpoint replay needs the prepared path to match the uncached path bit for bit.
+    /// Uneven atom counts per token make `bmm` on CUDA sensitive to the operand's memory layout.
+    #[test]
+    fn prepared_score_chunk_is_bit_identical_with_uneven_atoms_per_token() {
+        tch::no_grad(|| {
+            let device = test_device::golden_device();
+            let (w, h) = (32_i64, 128_i64);
+            let (n_tok, n_atoms) = (16_i64, 4 * w);
+            let vs = tch::nn::VarStore::new(device);
+            let dm = DiffusionModule::new(
+                vs.root(),
+                32,
+                16,
+                w,
+                h,
+                16.0,
+                256,
+                2,
+                4,
+                2,
+                4,
+                2,
+                4,
+                2,
+                device,
+            );
+            for (_, mut weight) in vs.variables() {
+                weight.copy_(&(Tensor::randn_like(&weight) * 0.05));
+            }
+            let random = |shape: &[i64]| Tensor::randn(shape, (Kind::Float, device));
+            let cond = DiffusionConditioningOutput {
+                q: random(&[1, n_atoms, 16]),
+                c: random(&[1, n_atoms, 16]),
+                p: random(&[1, 4, w, h, 8]),
+                indexing_matrix: super::super::atom_window_keys::get_indexing_matrix(
+                    4, w, h, device,
+                ),
+                atom_enc_bias: random(&[1, 4, w, h, 8]),
+                atom_dec_bias: random(&[1, 4, w, h, 8]),
+                token_trans_bias: random(&[1, n_tok, n_tok, 8]),
+            };
+            let s_inputs = random(&[1, n_tok, 32]);
+            let s_trunk = random(&[1, n_tok, 32]);
+            let token_mask = Tensor::ones([1, n_tok], (Kind::Float, device));
+            let atom_mask = Tensor::ones([1, n_atoms], (Kind::Float, device));
+            let token_of_atom: Vec<i64> = (0..n_tok)
+                .flat_map(|token| vec![token; if token % 2 == 0 { 5 } else { 11 }])
+                .collect();
+            assert_eq!(token_of_atom.len() as i64, n_atoms);
+            let a2t = Tensor::from_slice(&token_of_atom)
+                .to_device(device)
+                .view([1, n_atoms])
+                .one_hot(n_tok)
+                .to_kind(Kind::Float);
+            let r_noisy = random(&[1, n_atoms, 3]);
+            let times = random(&[1]);
+
+            let uncached = dm.forward(
+                &s_inputs,
+                &s_trunk,
+                &r_noisy,
+                &times,
+                &cond,
+                &token_mask,
+                &atom_mask,
+                &a2t,
+                1,
+            );
+            let chunk = dm.prepare_chunk(
+                0,
+                &s_inputs,
+                &s_trunk,
+                &cond,
+                &token_mask,
+                &atom_mask,
+                &a2t,
+                1,
+            );
+            let cached = dm.forward_prepared(&r_noisy, &times, &chunk);
+            let max_diff = (&cached - &uncached).abs().max().double_value(&[]);
+            assert_eq!(
+                max_diff, 0.0,
+                "prepared and uncached denoiser differ on {device:?}"
+            );
         });
     }
 }
