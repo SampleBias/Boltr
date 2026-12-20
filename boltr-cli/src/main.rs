@@ -959,7 +959,12 @@ async fn predict_flow_single(
         tracing::info!(device = %device, "device");
     }
     tracing::debug!(strategy = %msa_pairing_strategy, "MSA pairing strategy");
-    let effective_num_samples = num_samples.unwrap_or(if quality_preset { 2 } else { 1 });
+    let effective_num_samples = diffusion_samples
+        .map(usize::try_from)
+        .transpose()
+        .context("diffusion_samples exceeds the supported range")?
+        .or(num_samples)
+        .unwrap_or(if quality_preset { 2 } else { 1 });
 
     let input_path = Path::new(&input);
     tracing::info!(

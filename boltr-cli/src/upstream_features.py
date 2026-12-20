@@ -72,6 +72,67 @@ def ensure_mols(cache, url):
             (temporary / "mols").rename(mols)
 
 
+def _export_rdkit_mol_to_ccd_json(code, mol):
+    ids = [conf.GetId() for conf in mol.GetConformers()]
+    if not ids:
+        raise ValueError(f"{code}: no reference conformer")
+    conformer = mol.GetConformer(ids[0])
+    atoms, indices = [], {}
+    for atom in mol.GetAtoms():
+        if atom.GetAtomicNum() == 1:
+            continue
+        name = atom.GetProp("name") if atom.HasProp("name") else f"{atom.GetSymbol()}{atom.GetIdx() + 1}"
+        position = conformer.GetAtomPosition(atom.GetIdx())
+        coords = [float(position.x), float(position.y), float(position.z)]
+        indices[atom.GetIdx()] = len(atoms)
+        atoms.append({
+            "name": name,
+            "atomic_num": int(atom.GetAtomicNum()),
+            "formal_charge": int(atom.GetFormalCharge()),
+            "chirality_tag": str(atom.GetChiralTag()),
+            "leaving_atom": atom.HasProp("leaving_atom") and atom.GetProp("leaving_atom").lower() in ("1", "true", "y"),
+            "conformer_coords": coords,
+        })
+    bonds = []
+    for bond in mol.GetBonds():
+        start, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        if start in indices and end in indices:
+            bonds.append({
+                "atom_idx_1": indices[start],
+                "atom_idx_2": indices[end],
+                "bond_type": str(bond.GetBondType()),
+            })
+    return {"code": code, "atoms": atoms, "bonds": bonds}
+
+
+def export_extra_mols_json(processed_mols_dir, canonical_chem_dir):
+    """Export Boltz SMILES/extra molecule pickles into Rust CCD JSON alongside canonical amino acids."""
+    if not processed_mols_dir.is_dir():
+        return
+    pkls = sorted(processed_mols_dir.glob("*.pkl"))
+    if not pkls:
+        return
+    import pickle
+    exported = 0
+    for pkl in pkls:
+        with pkl.open("rb") as fh:
+            obj = pickle.load(fh)
+        mapping = obj if isinstance(obj, dict) else {pkl.stem: obj}
+        for code, mol in mapping.items():
+            if mol is None or not hasattr(mol, "GetAtoms"):
+                continue
+            data = _export_rdkit_mol_to_ccd_json(str(code), mol)
+            (processed_mols_dir / f"{code}.json").write_text(
+                json.dumps(data, indent=2, allow_nan=False), encoding="utf-8"
+            )
+            exported += 1
+    if exported > 0 and canonical_chem_dir.is_dir():
+        for src in canonical_chem_dir.glob("*.json"):
+            dst = processed_mols_dir / src.name
+            if not dst.exists():
+                shutil.copy2(src, dst)
+
+
 def prepare(receipt, argv):
     from boltz import main as boltz
 
@@ -110,6 +171,7 @@ def prepare(receipt, argv):
             api_key_header=opts["api_key_header"],
             api_key_value=msa_credential("api_key_value", "MSA_API_KEY_VALUE"),
         )
+        export_extra_mols_json(out_dir / "processed" / "mols", cache / "canonical-chemistry")
         receipt.write_text(json.dumps(opts["max_msa_seqs"]))
 
 
