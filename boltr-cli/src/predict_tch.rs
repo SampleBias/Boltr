@@ -849,7 +849,14 @@ fn export_ranked_samples(
             boltr_io::write_plddt_npz_path(out_dir, record_id, model_rank, &plddt_vec)
                 .context("write pLDDT npz")?;
         }
-        write_structure_file(out_dir, record_id, model_rank, output_format, &candidate)?;
+        write_structure_file_with_policy(
+            out_dir,
+            record_id,
+            model_rank,
+            output_format,
+            &candidate,
+            qc_policy,
+        )?;
         maybe_write_full_pae_npz(
             out_dir,
             record_id,
@@ -968,6 +975,12 @@ fn try_predict_from_preprocess(
         constraints_dir,
         preprocess_auto_extras,
     );
+    // In mixed native+boltz directory batches, `--preprocess-auto-extras` can discover a
+    // sibling `constraints/` directory created by another record; skip it for native records
+    // that have no per-record constraint file unless `--constraints-dir` was explicitly passed.
+    let constraints_pb = constraints_pb.filter(|dir| {
+        constraints_dir.is_some() || dir.join(format!("{}.npz", record.id)).is_file()
+    });
     let inference_input = load_input(
         record,
         &preprocess_dir,
@@ -1312,12 +1325,31 @@ fn write_qc_reports(record_dir: &Path, base: &str, report: &boltr_io::QcReport) 
     Ok(())
 }
 
+#[cfg(test)]
 fn write_structure_file(
     out_dir: &Path,
     record_id: &str,
     model_rank: usize,
     output_format: OutputFormat,
     candidate: &QcCandidate,
+) -> Result<PathBuf> {
+    write_structure_file_with_policy(
+        out_dir,
+        record_id,
+        model_rank,
+        output_format,
+        candidate,
+        QcPolicy::Strict,
+    )
+}
+
+fn write_structure_file_with_policy(
+    out_dir: &Path,
+    record_id: &str,
+    model_rank: usize,
+    output_format: OutputFormat,
+    candidate: &QcCandidate,
+    qc_policy: QcPolicy,
 ) -> Result<PathBuf> {
     let record_dir = out_dir.join(record_id);
     std::fs::create_dir_all(&record_dir)
@@ -1328,7 +1360,7 @@ fn write_structure_file(
     if let Some(error) = &report.coordinate_error {
         bail!("structure export aborted for {record_id} model {model_rank}: {error}");
     }
-    if report.passed {
+    if candidate.accepted_under(qc_policy) {
         if report.relaxation_fixed {
             write_structure_pair(&record_dir, &base, Some("relaxed"), structure)?;
         }
