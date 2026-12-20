@@ -56,6 +56,10 @@ required-features = ["tch-backend"]
 name = "trunk_init_golden"
 required-features = ["tch-backend"]
 
+[[test]]
+name = "phase2_perf_parity"
+required-features = ["tch-backend"]
+
 [[bin]]
 name = "gen_boltz2_smoke_safetensors"
 path = "src/bin/gen_boltz2_smoke_safetensors.rs"

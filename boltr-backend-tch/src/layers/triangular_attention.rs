@@ -128,12 +128,16 @@ impl TriangleAttention {
         x: &Tensor,
         mask: Option<&Tensor>,
         chunk_size: Option<i64>,
-        _use_kernels: bool,
+        use_kernels: bool,
     ) -> Tensor {
         let mask_tensor = if let Some(m) = mask {
-            m.shallow_clone()
+            if m.kind() == x.kind() {
+                m.shallow_clone()
+            } else {
+                m.to_kind(x.kind())
+            }
         } else {
-            Tensor::ones(&x.size()[..x.dim() - 1], (Kind::Float, self.device))
+            Tensor::ones(&x.size()[..x.dim() - 1], (x.kind(), self.device))
         };
 
         let mut x = x.shallow_clone();
@@ -165,7 +169,7 @@ impl TriangleAttention {
         let chunk = chunk_size.unwrap_or(outer);
         assert!(chunk > 0, "triangle attention chunk_size must be positive");
         let output = if chunk >= outer {
-            self.mha_with_bias(&x, &mask_bias, &triangle_bias)
+            self.mha_with_bias(&x, &mask_bias, &triangle_bias, use_kernels)
         } else {
             let mut pieces = Vec::new();
             let mut start = 0;
@@ -175,6 +179,7 @@ impl TriangleAttention {
                     &x.narrow(1, start, len),
                     &mask_bias.narrow(1, start, len),
                     &triangle_bias,
+                    use_kernels,
                 ));
                 start += len;
             }
@@ -189,39 +194,66 @@ impl TriangleAttention {
     }
 
     /// `_attention` in primitives.py: softmax over keys, biases broadcast onto `[*, H, J, J]`.
-    fn mha_with_bias(&self, x: &Tensor, mask_bias: &Tensor, triangle_bias: &Tensor) -> Tensor {
+    fn mha_with_bias(
+        &self,
+        x: &Tensor,
+        mask_bias: &Tensor,
+        triangle_bias: &Tensor,
+        use_kernels: bool,
+    ) -> Tensor {
         let b = x.size()[0];
         let i = x.size()[1];
         let j = x.size()[2];
         let h = self.no_heads;
         let d = self.c_hidden;
+        let orig_kind = x.kind();
 
         let q = self.mha_linear_q.forward(x);
         let k = self.mha_linear_k.forward(x);
         let v = self.mha_linear_v.forward(x);
 
-        let q = q
-            .reshape(&[b, i, j, h, d])
-            .transpose(2, 3)
-            .to_kind(Kind::Float)
-            / (d as f64).sqrt();
-        let k = k
-            .reshape(&[b, i, j, h, d])
-            .transpose(2, 3)
-            .to_kind(Kind::Float);
-        let v = v
-            .reshape(&[b, i, j, h, d])
-            .transpose(2, 3)
-            .to_kind(Kind::Float);
+        let mut o = if use_kernels {
+            let q4 = q
+                .reshape(&[b, i, j, h, d])
+                .transpose(2, 3)
+                .reshape(&[b * i, h, j, d]);
+            let k4 = k
+                .reshape(&[b, i, j, h, d])
+                .transpose(2, 3)
+                .reshape(&[b * i, h, j, d]);
+            let v4 = v
+                .reshape(&[b, i, j, h, d])
+                .transpose(2, 3)
+                .reshape(&[b * i, h, j, d]);
+            // Broadcast [B, I, 1, 1, J] + [B, 1, H, J, J] -> [B*I, H, J, J].
+            let bias4 = (mask_bias.to_kind(orig_kind) + triangle_bias.to_kind(orig_kind))
+                .reshape(&[b * i, h, j, j]);
+            Tensor::scaled_dot_product_attention(&q4, &k4, &v4, Some(&bias4), 0.0, false, None)
+                .reshape(&[b, i, h, j, d])
+                .transpose(2, 3)
+        } else {
+            let q = q
+                .reshape(&[b, i, j, h, d])
+                .transpose(2, 3)
+                .to_kind(Kind::Float)
+                / (d as f64).sqrt();
+            let k = k
+                .reshape(&[b, i, j, h, d])
+                .transpose(2, 3)
+                .to_kind(Kind::Float);
+            let v = v
+                .reshape(&[b, i, j, h, d])
+                .transpose(2, 3)
+                .to_kind(Kind::Float);
 
-        let kt = k.transpose(-1, -2);
-        let mut a = q.matmul(&kt);
-        a = a + mask_bias.to_kind(Kind::Float);
-        a = a + triangle_bias.to_kind(Kind::Float);
-        a = a.softmax(-1, Kind::Float);
+            let kt = k.transpose(-1, -2);
+            let mut a = q.matmul(&kt);
+            a = a + mask_bias.to_kind(Kind::Float);
+            a = a + triangle_bias.to_kind(Kind::Float);
+            a = a.softmax(-1, Kind::Float);
 
-        let mut o = a.matmul(&v);
-        o = o.transpose(2, 3);
+            a.matmul(&v).transpose(2, 3).to_kind(orig_kind)
+        };
 
         let g = self.mha_linear_g.forward(x).sigmoid();
         let g = g.reshape(&[b, i, j, h, d]).to_kind(o.kind());

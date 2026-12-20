@@ -53,6 +53,40 @@ fn z_trunk_affinity_crop(
     z * cross.unsqueeze(3)
 }
 
+/// Precision policy for [`Boltz2Model`] inference after FP32 checkpoint loading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InferencePrecision {
+    /// Full FP32 everywhere (bit-exact replay reference).
+    #[default]
+    Fp32,
+    /// Upstream Boltz-2 `bf16-mixed` style: BF16 trunk (Pairformer, MSA, Template), FP32 diffusion & confidence.
+    Bf16Trunk,
+    /// BF16 trunk + BF16 diffusion denoiser & confidence Pairformer (FP32 sampler, SVD alignment, conditioning, & heads).
+    Bf16,
+}
+
+impl InferencePrecision {
+    pub fn from_cli_str(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "fp32" | "f32" | "float32" => Ok(Self::Fp32),
+            "bf16-trunk" | "bf16_trunk" | "mixed" => Ok(Self::Bf16Trunk),
+            "bf16" | "bfloat16" => Ok(Self::Bf16),
+            other => anyhow::bail!(
+                "unsupported precision {other:?}; expected one of: fp32, bf16-trunk, bf16"
+            ),
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fp32 => "fp32",
+            Self::Bf16Trunk => "bf16-trunk",
+            Self::Bf16 => "bf16",
+        }
+    }
+}
+
 /// `len(const.bond_types) + 1` in Boltz (`boltz-reference/.../const.py`).
 pub const BOND_TYPE_EMBEDDING_NUM: i64 = 7;
 
@@ -804,6 +838,67 @@ impl Boltz2Model {
                 missing
             );
         }
+        Ok(())
+    }
+
+    /// Enable or disable fused SDPA and batched-GEMM triangle fast paths across trunk,
+    /// diffusion denoiser, and confidence stack. Leave `false` for bit-exact FP32 replay.
+    pub fn set_use_fast_kernels(&mut self, enabled: bool) {
+        self.trunk.set_use_fast_kernels(enabled);
+        self.structure_module.score_model.set_use_sdpa(enabled);
+        if let Some(conf) = self.confidence_module.as_mut() {
+            conf.set_use_fast_kernels(enabled);
+        }
+    }
+
+    /// Cast selected model submodules in place after strict FP32 weight loading.
+    ///
+    /// Geometric embeddings, diffusion conditioning, Fourier time projections, EDM sampler updates,
+    /// Kabsch alignment, and confidence aggregation heads always remain in FP32.
+    pub fn set_precision(&mut self, precision: InferencePrecision) -> Result<()> {
+        let target_kind = match precision {
+            InferencePrecision::Fp32 => Kind::Float,
+            InferencePrecision::Bf16Trunk | InferencePrecision::Bf16 => Kind::BFloat16,
+        };
+        tch::no_grad(|| {
+            let vars = self.var_store.variables();
+            for (name, mut tensor) in vars {
+                let in_trunk = name.starts_with("s_norm.")
+                    || name.starts_with("z_norm.")
+                    || name.starts_with("s_recycle.")
+                    || name.starts_with("z_recycle.")
+                    || name.starts_with("pairformer_module.")
+                    || name.starts_with("msa_module.")
+                    || name.starts_with("template_module.");
+                let in_score_or_conf = (name.starts_with("structure_module.score_model.")
+                    && !name.starts_with(
+                        "structure_module.score_model.single_conditioner.fourier_embed.",
+                    ))
+                    || name.starts_with("confidence_module.pairformer_stack.");
+
+                let want_kind = match precision {
+                    InferencePrecision::Fp32 => Kind::Float,
+                    InferencePrecision::Bf16Trunk => {
+                        if in_trunk {
+                            target_kind
+                        } else {
+                            Kind::Float
+                        }
+                    }
+                    InferencePrecision::Bf16 => {
+                        if in_trunk || in_score_or_conf {
+                            target_kind
+                        } else {
+                            Kind::Float
+                        }
+                    }
+                };
+                if tensor.kind() != want_kind {
+                    let converted = tensor.to_kind(want_kind);
+                    tensor.set_data(&converted);
+                }
+            }
+        });
         Ok(())
     }
 

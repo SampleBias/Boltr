@@ -169,6 +169,11 @@ impl PairformerLayer {
     /// # Returns
     ///
     /// Tuple of (updated_s, updated_z)
+    /// Enable or disable fused SDPA on this layer's sequence attention.
+    pub fn set_use_sdpa(&mut self, enabled: bool) {
+        self.attention.set_use_sdpa(enabled);
+    }
+
     pub fn forward(
         &self,
         s: &Tensor,
@@ -177,73 +182,62 @@ impl PairformerLayer {
         pair_mask: &Tensor,
         chunk_size_tri_attn: Option<i64>,
         training: bool,
-        _use_kernels: bool,
+        use_kernels: bool,
     ) -> (Tensor, Tensor) {
         // Compute pairwise stack
         let mut z = z.shallow_clone();
+        let skip_dropout = !training || self.dropout == 0.0;
 
         // Triangle multiplication outgoing
-        let dropout_mask = self.create_dropout_mask(&z, training);
-        let z_out = self.tri_mul_out.forward(&z, pair_mask, false);
-        z = if !training && self.dropout == 0.0 {
+        let z_out = self.tri_mul_out.forward(&z, pair_mask, use_kernels);
+        z = if skip_dropout {
             z + z_out
         } else {
-            z + dropout_mask * z_out
+            let drop = self.create_dropout_mask(&z, training).to_kind(z.kind());
+            z + drop * z_out
         };
 
         // Triangle multiplication incoming
-        let dropout_mask = self.create_dropout_mask(&z, training);
-        let z_out = self.tri_mul_in.forward(&z, pair_mask, false);
-        z = if !training && self.dropout == 0.0 {
+        let z_out = self.tri_mul_in.forward(&z, pair_mask, use_kernels);
+        z = if skip_dropout {
             z + z_out
         } else {
-            z + dropout_mask * z_out
+            let drop = self.create_dropout_mask(&z, training).to_kind(z.kind());
+            z + drop * z_out
         };
 
         // Triangle attention starting
-        let dropout_mask = self.create_dropout_mask(&z, training);
-        let z_out = self
-            .tri_att_start
-            .forward(&z, Some(pair_mask), chunk_size_tri_attn, false);
-        z = if !training && self.dropout == 0.0 {
+        let z_out =
+            self.tri_att_start
+                .forward(&z, Some(pair_mask), chunk_size_tri_attn, use_kernels);
+        z = if skip_dropout {
             z + z_out
         } else {
-            z + dropout_mask * z_out
+            let drop = self.create_dropout_mask(&z, training).to_kind(z.kind());
+            z + drop * z_out
         };
 
         // Triangle attention ending (columnwise dropout)
-        let dropout_mask = self.create_dropout_mask_columnwise(&z, training);
         let z_out = self
             .tri_att_end
-            .forward(&z, Some(pair_mask), chunk_size_tri_attn, false);
-        z = if !training && self.dropout == 0.0 {
+            .forward(&z, Some(pair_mask), chunk_size_tri_attn, use_kernels);
+        z = if skip_dropout {
             z + z_out
         } else {
-            z + dropout_mask * z_out
+            let drop = self
+                .create_dropout_mask_columnwise(&z, training)
+                .to_kind(z.kind());
+            z + drop * z_out
         };
 
-        // Transition z
-        let z_out = self.transition_z.forward(&z, None);
+        // Transition z (chunk outer pair axis when N > 256 to bound peak VRAM)
+        let trans_chunk = if z.size()[1] > 256 { Some(128) } else { None };
+        let z_out = self.transition_z.forward(&z, trans_chunk);
         z = z + z_out;
 
         // Compute sequence stack
         let s_normed = self.pre_norm_s.forward(s);
-
-        // Cast to float for attention (autocast disabled)
-        let s_normed_float = s_normed.to_kind(Kind::Float);
-        let z_float = z.to_kind(Kind::Float);
-        let mask_float = mask.to_kind(Kind::Float);
-
-        let s_out_float = self.attention.forward(
-            &s_normed_float,
-            &z_float,
-            &mask_float,
-            &s_normed_float,
-            None,
-        );
-
-        let s_out = s_out_float.to_kind(s.kind());
-
+        let s_out = self.attention.forward(&s_normed, &z, mask, &s_normed, None);
         let s = s + s_out;
 
         // Transition s
@@ -382,9 +376,25 @@ impl PairformerModule {
         self.num_blocks
     }
 
+    /// Parameter dtype of the first layer (or `Kind::Float` if empty).
+    #[must_use]
+    pub fn compute_kind(&self) -> Kind {
+        self.layers
+            .first()
+            .and_then(|l| l.pre_norm_s.ws.as_ref())
+            .map_or(Kind::Float, Tensor::kind)
+    }
+
     /// Set training mode (affects dropout behavior)
     pub fn set_training(&mut self, training: bool) {
         self.training = training;
+    }
+
+    /// Enable or disable fused SDPA on all layer attention modules.
+    pub fn set_use_sdpa(&mut self, enabled: bool) {
+        for layer in &mut self.layers {
+            layer.set_use_sdpa(enabled);
+        }
     }
 
     /// Forward pass through all layers
@@ -395,7 +405,7 @@ impl PairformerModule {
     /// * `z` - Pairwise tensor of shape [B, N, N, token_z]
     /// * `mask` - Sequence mask of shape [B, N, N]
     /// * `pair_mask` - Pairwise mask of shape [B, N, N]
-    /// * `_use_kernels` - Placeholder for kernel usage
+    /// * `use_kernels` - Enable fused SDPA / batched-GEMM triangle fast paths
     ///
     /// # Returns
     ///
@@ -406,7 +416,7 @@ impl PairformerModule {
         z: &Tensor,
         mask: &Tensor,
         pair_mask: &Tensor,
-        _use_kernels: bool,
+        use_kernels: bool,
     ) -> (Tensor, Tensor) {
         let mut s = s.shallow_clone();
         let mut z = z.shallow_clone();
@@ -415,17 +425,14 @@ impl PairformerModule {
         // During training, chunk_size is None; during eval, it's based on threshold
         let chunk_size_tri_attn = if self.training {
             None
+        } else if z.size()[1] > 256 {
+            // chunk_size_threshold from const.py
+            Some(128)
         } else {
-            if z.size()[1] > 256 {
-                // chunk_size_threshold from const.py
-                Some(128)
-            } else {
-                Some(512)
-            }
+            Some(512)
         };
 
         for layer in &self.layers {
-            // TODO: Implement activation checkpointing
             let (s_new, z_new) = layer.forward(
                 &s,
                 &z,
@@ -433,7 +440,7 @@ impl PairformerModule {
                 pair_mask,
                 chunk_size_tri_attn,
                 self.training,
-                false,
+                use_kernels,
             );
             s = s_new;
             z = z_new;

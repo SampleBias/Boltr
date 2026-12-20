@@ -265,7 +265,7 @@ impl TemplateV2Module {
         let res_type_j = res_type
             .unsqueeze(2)
             .expand(&[b, t, n, n, BOLTZ_NUM_TOKENS], false);
-        let a_tij = Tensor::cat(&[&a_tij, &res_type_i, &res_type_j], -1);
+        let a_tij = Tensor::cat(&[&a_tij, &res_type_i, &res_type_j], -1).to_kind(z.kind());
         // [B, T, N, N, num_bins + 5 + 2*num_tokens]
         let a_tij = self.a_proj.forward(&a_tij); // [B, T, N, N, template_dim]
 
@@ -273,6 +273,7 @@ impl TemplateV2Module {
 
         // Expand pair_mask for each template: [B, N, N] → [B*T, N, N]
         let pair_mask_t = pair_mask
+            .to_kind(z.kind())
             .unsqueeze(1)
             .expand(&[b, t, n, n], false)
             .reshape(&[b * t, n, n]);
@@ -294,10 +295,11 @@ impl TemplateV2Module {
         // num_templates: [B] → [B, 1, 1, 1]
         let ntmpl = num_templates.unsqueeze(-1).unsqueeze(-1).unsqueeze(-1);
 
-        let u = (&v * &tmask).sum_dim_intlist(&[1i64][..], false, Kind::Float) / &ntmpl; // [B, N, N, template_dim]
+        let u = (&v.to_kind(Kind::Float) * &tmask).sum_dim_intlist(&[1i64][..], false, Kind::Float)
+            / &ntmpl; // [B, N, N, template_dim]
 
         // Output projection
-        self.u_proj.forward(&u.relu())
+        self.u_proj.forward(&u.relu().to_kind(z.kind()))
     }
 
     /// CB–CB pairwise distances → binned one-hot distogram.

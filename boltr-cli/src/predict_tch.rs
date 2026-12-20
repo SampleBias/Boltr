@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use boltr_backend_tch::{
     resolve_predict_args, Boltz2DiffusionArgs, Boltz2Hparams, Boltz2Model, Boltz2PredictArgs,
-    PredictArgsCliOverrides, PredictStepOutput, RelPosFeatures, SteeringParams,
+    InferencePrecision, PredictArgsCliOverrides, PredictStepOutput, RelPosFeatures, SteeringParams,
 };
 use boltr_io::config::BoltzInput;
 use boltr_io::{
@@ -1072,6 +1072,9 @@ pub struct PredictTchArgs<'a> {
     pub method: Option<String>,
     pub num_samples: usize,
     pub checkpoint: Option<PathBuf>,
+    pub precision: InferencePrecision,
+    pub fast_kernels: bool,
+    pub verify_checkpoint: bool,
     pub affinity_checkpoint: Option<PathBuf>,
     pub affinity_mw_correction: bool,
     pub sampling_steps_affinity: Option<i64>,
@@ -1986,18 +1989,44 @@ pub struct LoadedPredictModel {
 }
 
 impl LoadedPredictModel {
+    #[allow(dead_code)]
     pub fn load(
         cache: &Path,
         checkpoint: Option<&Path>,
         device_str: &str,
         step_scale: f64,
     ) -> Result<Self> {
+        Self::load_with_options(
+            cache,
+            checkpoint,
+            device_str,
+            step_scale,
+            InferencePrecision::Fp32,
+            false,
+            false,
+        )
+    }
+
+    pub fn load_with_options(
+        cache: &Path,
+        checkpoint: Option<&Path>,
+        device_str: &str,
+        step_scale: f64,
+        precision: InferencePrecision,
+        fast_kernels: bool,
+        verify_checkpoint: bool,
+    ) -> Result<Self> {
         if !step_scale.is_finite() || step_scale <= 0.0 {
             bail!("step_scale must be finite and positive");
         }
         let conf_path = resolve_conf_checkpoint(checkpoint, cache)?;
         let mut verification_timer = boltr_backend_tch::stage_timer::StageTimer::new(Device::Cpu);
-        let mut bundle = crate::checkpoint_bundle::verify(&conf_path)?;
+        let force_rehash = verify_checkpoint
+            || matches!(
+                std::env::var("BOLTR_VERIFY_CHECKPOINT").as_deref(),
+                Ok("1" | "true" | "TRUE")
+            );
+        let mut bundle = crate::checkpoint_bundle::verify_with_policy(&conf_path, force_rehash)?;
         verification_timer.finish("checkpoint_verification");
 
         let mut hparams = Boltz2Hparams::from_json_slice(&bundle.hparams)?;
@@ -2059,6 +2088,19 @@ impl LoadedPredictModel {
         bundle
             .load_weights(&mut model)
             .context("checkpoint is incomplete or incompatible with the inference graph")?;
+        if fast_kernels {
+            model.set_use_fast_kernels(true);
+        }
+        if precision != InferencePrecision::Fp32 {
+            model
+                .set_precision(precision)
+                .context("apply requested inference precision")?;
+        }
+        tracing::info!(
+            precision = precision.as_str(),
+            fast_kernels,
+            "configured Boltz2Model runtime execution"
+        );
         load_timer.finish("model_construction_and_weight_load");
 
         Ok(Self {
@@ -2100,6 +2142,9 @@ pub async fn run_predict_tch_with_model(
         method,
         num_samples: _,
         checkpoint,
+        precision,
+        fast_kernels,
+        verify_checkpoint,
         affinity_checkpoint: _,
         affinity_mw_correction: _,
         sampling_steps_affinity: _,
@@ -2169,8 +2214,15 @@ pub async fn run_predict_tch_with_model(
     let loaded = match preloaded {
         Some(existing) => existing,
         None => {
-            owned_loaded =
-                LoadedPredictModel::load(&cache, checkpoint.as_deref(), &device, step_scale)?;
+            owned_loaded = LoadedPredictModel::load_with_options(
+                &cache,
+                checkpoint.as_deref(),
+                &device,
+                step_scale,
+                precision,
+                fast_kernels,
+                verify_checkpoint,
+            )?;
             &owned_loaded
         }
     };

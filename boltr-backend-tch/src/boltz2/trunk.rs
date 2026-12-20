@@ -30,6 +30,7 @@ pub struct TrunkV2 {
     token_s: i64,
     token_z: i64,
     training: bool,
+    use_fast_kernels: bool,
 
     // Initialization layers (for first iteration)
     s_init: tch::nn::Linear,
@@ -211,6 +212,7 @@ impl TrunkV2 {
             token_s,
             token_z,
             training: false,
+            use_fast_kernels: false,
             s_init,
             z_init_1,
             z_init_2,
@@ -282,6 +284,17 @@ impl TrunkV2 {
         self.pairformer.set_training(training);
     }
 
+    /// Enable or disable fused SDPA and batched-GEMM triangle fast paths across the trunk.
+    pub fn set_use_fast_kernels(&mut self, enabled: bool) {
+        self.use_fast_kernels = enabled;
+        self.pairformer.set_use_sdpa(enabled);
+    }
+
+    #[must_use]
+    pub fn use_fast_kernels(&self) -> bool {
+        self.use_fast_kernels
+    }
+
     /// Forward through pairformer stack (owned component)
     ///
     /// This is the **core method** that other components use to process (s, z).
@@ -306,7 +319,8 @@ impl TrunkV2 {
         mask: &Tensor,
         pair_mask: &Tensor,
     ) -> (Tensor, Tensor) {
-        self.pairformer.forward(s, z, mask, pair_mask, false)
+        self.pairformer
+            .forward(s, z, mask, pair_mask, self.use_fast_kernels)
     }
 
     /// Full forward pass through trunk with recycling
@@ -358,26 +372,39 @@ impl TrunkV2 {
         anyhow::ensure!(recycling_steps >= 0, "recycling_steps must be nonnegative");
         let batch_size = s_init.size()[0];
         let num_tokens = s_init.size()[1];
+        let out_kind = s_init.kind();
+        let trunk_kind = self.s_recycle.ws.kind();
 
-        let mask = token_pad_mask.to_kind(tch::Kind::Float);
+        let s_init_k = if s_init.kind() == trunk_kind {
+            s_init.shallow_clone()
+        } else {
+            s_init.to_kind(trunk_kind)
+        };
+        let z_init_k = if z_init.kind() == trunk_kind {
+            z_init.shallow_clone()
+        } else {
+            z_init.to_kind(trunk_kind)
+        };
+
+        let mask = token_pad_mask.to_kind(trunk_kind);
         let pair_mask = mask.unsqueeze(1) * mask.unsqueeze(2);
 
         let mut s = Tensor::zeros(
             &[batch_size, num_tokens, self.token_s],
-            (s_init.kind(), self.device),
+            (trunk_kind, self.device),
         );
         let mut z = Tensor::zeros(
             &[batch_size, num_tokens, num_tokens, self.token_z],
-            (z_init.kind(), self.device),
+            (trunk_kind, self.device),
         );
 
         for _i in 0..=recycling_steps {
-            let (s_recycled, z_recycled) = self.apply_recycling(s_init, z_init, &s, &z);
+            let (s_recycled, z_recycled) = self.apply_recycling(&s_init_k, &z_init_k, &s, &z);
             s = s_recycled;
             z = z_recycled;
 
             if let (Some(tmpl), Some(feats)) = (&self.template, template_feats) {
-                z = &z + tmpl.forward(&z, feats, &pair_mask, false);
+                z = &z + tmpl.forward(&z, feats, &pair_mask, self.use_fast_kernels);
             }
             if msa_feats.is_some() {
                 // Python adds the complete MSA result to recycled z and conditions
@@ -388,9 +415,14 @@ impl TrunkV2 {
                     Some(512)
                 };
                 z = &z
-                    + self
-                        .msa
-                        .forward_trunk_step(&z, s_inputs, msa_feats, false, chunk, false);
+                    + self.msa.forward_trunk_step(
+                        &z,
+                        s_inputs,
+                        msa_feats,
+                        false,
+                        chunk,
+                        self.use_fast_kernels,
+                    );
             }
 
             let (s_new, z_new) = self.forward_pairformer(&s, &z, &mask, &pair_mask);
@@ -398,7 +430,11 @@ impl TrunkV2 {
             z = z_new;
         }
 
-        Ok((s, z))
+        if trunk_kind == out_kind {
+            Ok((s, z))
+        } else {
+            Ok((s.to_kind(out_kind), z.to_kind(out_kind)))
+        }
     }
 
     /// Get token_s dimension

@@ -45,7 +45,8 @@ pub use input_embedder::{
     BOLTZ_MSA_PROFILE_IN, BOLTZ_NUM_TOKENS,
 };
 pub use model::{
-    Boltz2DiffusionArgs, Boltz2Model, PredictStepFeats, PredictStepOutput, BOND_TYPE_EMBEDDING_NUM,
+    Boltz2DiffusionArgs, Boltz2Model, InferencePrecision, PredictStepFeats, PredictStepOutput,
+    BOND_TYPE_EMBEDDING_NUM,
 };
 pub use msa_module::{MsaFeatures, MsaModule};
 pub use potentials::{get_potentials_boltz2, Potential, PotentialBatchFeats};

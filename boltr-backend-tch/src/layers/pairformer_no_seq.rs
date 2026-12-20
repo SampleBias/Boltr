@@ -99,31 +99,47 @@ impl PairformerNoSeqLayer {
         use_kernels: bool,
     ) -> Tensor {
         let mut z = z.shallow_clone();
+        let skip_dropout = !training || self.dropout == 0.0;
 
-        let drop = dropout_mask_pair(self.dropout, &z, training);
         let z_out = self.tri_mul_out.forward(&z, pair_mask, use_kernels);
-        z = z + drop * z_out;
+        z = if skip_dropout {
+            z + z_out
+        } else {
+            let drop = dropout_mask_pair(self.dropout, &z, training).to_kind(z.kind());
+            z + drop * z_out
+        };
 
-        let drop = dropout_mask_pair(self.dropout, &z, training);
         let z_out = self.tri_mul_in.forward(&z, pair_mask, use_kernels);
-        z = z + drop * z_out;
+        z = if skip_dropout {
+            z + z_out
+        } else {
+            let drop = dropout_mask_pair(self.dropout, &z, training).to_kind(z.kind());
+            z + drop * z_out
+        };
 
-        let drop = dropout_mask_pair(self.dropout, &z, training);
         let z_out =
             self.tri_att_start
                 .forward(&z, Some(pair_mask), chunk_size_tri_attn, use_kernels);
-        z = z + drop * z_out;
+        z = if skip_dropout {
+            z + z_out
+        } else {
+            let drop = dropout_mask_pair(self.dropout, &z, training).to_kind(z.kind());
+            z + drop * z_out
+        };
 
-        let drop = dropout_mask_columnwise(self.dropout, &z, training);
         let z_out = self
             .tri_att_end
             .forward(&z, Some(pair_mask), chunk_size_tri_attn, use_kernels);
-        z = z + drop * z_out;
+        z = if skip_dropout {
+            z + z_out
+        } else {
+            let drop = dropout_mask_columnwise(self.dropout, &z, training).to_kind(z.kind());
+            z + drop * z_out
+        };
 
-        {
-            let z_t = self.transition_z.forward(&z, None);
-            z + z_t
-        }
+        let trans_chunk = if z.size()[1] > 256 { Some(128) } else { None };
+        let z_t = self.transition_z.forward(&z, trans_chunk);
+        z + z_t
     }
 }
 

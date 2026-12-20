@@ -82,29 +82,34 @@ impl Transition {
         }
     }
 
-    /// Forward pass
+    /// Forward pass.
     ///
-    /// # Arguments
-    ///
-    /// * `x` - Input tensor of shape [..., D]
-    /// * `_chunk_size` - Placeholder for chunked computation (not yet implemented)
-    ///
-    /// # Returns
-    ///
-    /// Output tensor of shape [..., out_dim]
-    pub fn forward(&self, x: &Tensor, _chunk_size: Option<i64>) -> Tensor {
-        // Apply LayerNorm
-        let x_normed = self.norm.forward(x);
+    /// When `chunk_size` is `Some(c)` and the input has rank >= 3 with `size[1] > c`,
+    /// chunks along dimension 1 (e.g., pair outer token axis or MSA depth) to bound
+    /// the `[..., 4*dim]` SwiGLU intermediate allocation without changing math.
+    pub fn forward(&self, x: &Tensor, chunk_size: Option<i64>) -> Tensor {
+        if let Some(chunk) = chunk_size {
+            if chunk > 0 && x.dim() >= 3 && x.size()[1] > chunk {
+                let outer = x.size()[1];
+                let mut pieces = Vec::with_capacity(((outer + chunk - 1) / chunk) as usize);
+                let mut start = 0;
+                while start < outer {
+                    let len = chunk.min(outer - start);
+                    pieces.push(self.forward_unchunked(&x.narrow(1, start, len)));
+                    start += len;
+                }
+                return Tensor::cat(&pieces, 1);
+            }
+        }
+        self.forward_unchunked(x)
+    }
 
-        // SiLU activation on fc1
+    fn forward_unchunked(&self, x: &Tensor) -> Tensor {
+        let x_normed = self.norm.forward(x);
         let fc1_out = self.fc1.forward(&x_normed);
         let silu_out = fc1_out.silu();
-
-        // Gate with fc2
         let fc2_out = self.fc2.forward(&x_normed);
         let gated = silu_out * fc2_out;
-
-        // Final projection
         self.fc3.forward(&gated)
     }
 }

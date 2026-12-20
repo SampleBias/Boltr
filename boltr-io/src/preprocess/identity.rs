@@ -48,7 +48,7 @@ struct BundleIdentity {
 pub fn sha256_file(path: &Path) -> Result<String> {
     let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut hash = Sha256::new();
-    let mut buf = [0u8; 65536];
+    let mut buf = vec![0u8; 2 * 1024 * 1024];
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {

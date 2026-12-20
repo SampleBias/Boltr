@@ -112,7 +112,17 @@ impl SingleConditioning {
 
     /// Forward pass reusing a precomputed [`Self::embed_inputs`] tensor.
     pub fn forward_from_embedded(&self, times: &Tensor, s_embedded: &Tensor) -> (Tensor, Tensor) {
-        let fourier_embed = self.fourier_embed.forward(times);
+        let times_f32 = if times.kind() == Kind::Float {
+            times.shallow_clone()
+        } else {
+            times.to_kind(Kind::Float)
+        };
+        let fourier_embed = self.fourier_embed.forward(&times_f32);
+        let fourier_embed = if fourier_embed.kind() == s_embedded.kind() {
+            fourier_embed
+        } else {
+            fourier_embed.to_kind(s_embedded.kind())
+        };
         let normed_fourier = self.norm_fourier.forward(&fourier_embed);
         let fourier_to_single = self.fourier_to_single.forward(&normed_fourier);
         let mut s = fourier_to_single.unsqueeze(1) + s_embedded;
@@ -651,6 +661,10 @@ impl AtomAttentionEncoder {
         self.atom_encoder.window_dims()
     }
 
+    pub fn set_use_sdpa(&mut self, enabled: bool) {
+        self.atom_encoder.set_use_sdpa(enabled);
+    }
+
     #[must_use]
     pub fn prepare_combined_biases(&self, bias_w: &Tensor, key_mask_2d: &Tensor) -> Vec<Tensor> {
         self.atom_encoder
@@ -812,6 +826,10 @@ impl AtomAttentionDecoder {
         self.atom_decoder.window_dims()
     }
 
+    pub fn set_use_sdpa(&mut self, enabled: bool) {
+        self.atom_decoder.set_use_sdpa(enabled);
+    }
+
     #[must_use]
     pub fn prepare_combined_biases(&self, bias_w: &Tensor, key_mask_2d: &Tensor) -> Vec<Tensor> {
         self.atom_decoder
@@ -830,7 +848,7 @@ impl AtomAttentionDecoder {
         a2t_f32: &Tensor,
         gather: &WindowKeyGather,
     ) -> Tensor {
-        let a_to_q = self.a_to_q_trans.forward(&a.to_kind(Kind::Float));
+        let a_to_q = self.a_to_q_trans.forward(a).to_kind(Kind::Float);
         let a_to_q = a2t_f32.bmm(&a_to_q);
 
         let mut q = q + a_to_q.to_kind(q.kind());

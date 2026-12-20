@@ -262,6 +262,7 @@ pub struct ConfidenceModule {
     heads: ConfidenceHeads,
     no_update_s: bool,
     token_level_confidence: bool,
+    use_fast_kernels: bool,
 }
 
 impl ConfidenceModule {
@@ -371,7 +372,14 @@ impl ConfidenceModule {
             heads,
             no_update_s: cfg.no_update_s,
             token_level_confidence: cfg.token_level_confidence,
+            use_fast_kernels: false,
         }
+    }
+
+    /// Enable or disable fused SDPA and batched-GEMM triangle fast paths on the confidence stack.
+    pub fn set_use_fast_kernels(&mut self, enabled: bool) {
+        self.use_fast_kernels = enabled;
+        self.pairformer_stack.set_use_sdpa(enabled);
     }
 
     pub(super) fn prepare_pair(
@@ -630,12 +638,36 @@ impl ConfidenceModule {
             .to_kind(Kind::Float);
         let pair_mask = mask.unsqueeze(2) * mask.unsqueeze(1);
 
-        let (s_t, z_t) = self
-            .pairformer_stack
-            .forward(&s, &z, &mask, &pair_mask, false);
+        let stack_kind = self.pairformer_stack.compute_kind();
+        let (s_in, z_in, mask_in, pair_mask_in) = if stack_kind == Kind::Float {
+            (s, z, mask, pair_mask)
+        } else {
+            (
+                s.to_kind(stack_kind),
+                z.to_kind(stack_kind),
+                mask.to_kind(stack_kind),
+                pair_mask.to_kind(stack_kind),
+            )
+        };
 
-        let s = s_t;
-        let z = z_t;
+        let (s_t, z_t) = self.pairformer_stack.forward(
+            &s_in,
+            &z_in,
+            &mask_in,
+            &pair_mask_in,
+            self.use_fast_kernels,
+        );
+
+        let s = if s_t.kind() == Kind::Float {
+            s_t
+        } else {
+            s_t.to_kind(Kind::Float)
+        };
+        let z = if z_t.kind() == Kind::Float {
+            z_t
+        } else {
+            z_t.to_kind(Kind::Float)
+        };
 
         self.heads.forward(
             &s,

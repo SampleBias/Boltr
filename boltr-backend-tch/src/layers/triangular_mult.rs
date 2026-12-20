@@ -104,40 +104,37 @@ impl TriangleMultiplicationOutgoing {
     /// # Returns
     ///
     /// Output tensor of shape [B, N, N, D]
-    pub fn forward(&self, x: &Tensor, mask: &Tensor, _use_kernels: bool) -> Tensor {
-        // Input gating: D -> 2D
+    pub fn forward(&self, x: &Tensor, mask: &Tensor, use_kernels: bool) -> Tensor {
+        let orig_kind = x.kind();
         let x_normed = self.norm_in.forward(x);
         let x_in = x_normed.shallow_clone();
 
-        // Project and gate
         let x_proj = self.p_in.forward(&x_normed);
         let x_gate = self.g_in.forward(&x_normed).sigmoid();
         let x = x_proj * x_gate;
 
-        // Apply mask
-        let mask_expanded = mask.unsqueeze(-1);
+        let mask_expanded = mask.unsqueeze(-1).to_kind(orig_kind);
         let x = x * mask_expanded;
 
-        // Split into a and b (each shape [B, N, N, D/2])
         let chunks = x.chunk(2, -1);
-        let a = chunks.get(0).unwrap(); // [B, N, N, D/2]
-        let b = chunks.get(1).unwrap(); // [B, N, N, D/2]
+        let a = &chunks[0];
+        let b = &chunks[1];
 
-        // Cast to float32 for precision
-        let a_float = a.to_kind(Kind::Float);
-        let b_float = b.to_kind(Kind::Float);
+        let x_triangular = if use_kernels {
+            // Batched GEMM layout for "bikd,bjkd->bijd" in native dtype (FP32 accum on BF16 TC).
+            a.permute([0, 3, 1, 2])
+                .matmul(&b.permute([0, 3, 2, 1]))
+                .permute([0, 2, 3, 1])
+        } else {
+            let a_float = a.to_kind(Kind::Float);
+            let b_float = b.to_kind(Kind::Float);
+            Tensor::einsum("bikd,bjkd->bijd", &[&a_float, &b_float], None::<i64>).to_kind(orig_kind)
+        };
 
-        // Triangular projection: `torch.einsum("bikd,bjkd->bijd", a, b)` (Boltz reference).
-        let x_triangular = Tensor::einsum("bikd,bjkd->bijd", &[&a_float, &b_float], None::<i64>);
-
-        // Output gating
         let x_normed_out = self.norm_out.forward(&x_triangular);
         let x_proj_out = self.p_out.forward(&x_normed_out);
         let x_gate_out = self.g_out.forward(&x_in).sigmoid();
-        let x = x_proj_out * x_gate_out;
-
-        // Restore original dtype
-        x.to_kind(x.kind())
+        x_proj_out * x_gate_out
     }
 }
 
@@ -238,40 +235,37 @@ impl TriangleMultiplicationIncoming {
     /// # Returns
     ///
     /// Output tensor of shape [B, N, N, D]
-    pub fn forward(&self, x: &Tensor, mask: &Tensor, _use_kernels: bool) -> Tensor {
-        // Input gating: D -> 2D
+    pub fn forward(&self, x: &Tensor, mask: &Tensor, use_kernels: bool) -> Tensor {
+        let orig_kind = x.kind();
         let x_normed = self.norm_in.forward(x);
         let x_in = x_normed.shallow_clone();
 
-        // Project and gate
         let x_proj = self.p_in.forward(&x_normed);
         let x_gate = self.g_in.forward(&x_normed).sigmoid();
         let x = x_proj * x_gate;
 
-        // Apply mask
-        let mask_expanded = mask.unsqueeze(-1);
+        let mask_expanded = mask.unsqueeze(-1).to_kind(orig_kind);
         let x = x * mask_expanded;
 
-        // Split into a and b (each shape [B, N, N, D/2])
         let chunks = x.chunk(2, -1);
-        let a = chunks.get(0).unwrap(); // [B, N, N, D/2]
-        let b = chunks.get(1).unwrap(); // [B, N, N, D/2]
+        let a = &chunks[0];
+        let b = &chunks[1];
 
-        // Cast to float32 for precision
-        let a_float = a.to_kind(Kind::Float);
-        let b_float = b.to_kind(Kind::Float);
+        let x_triangular = if use_kernels {
+            // Batched GEMM layout for "bkid,bkjd->bijd" in native dtype (FP32 accum on BF16 TC).
+            a.permute([0, 3, 2, 1])
+                .matmul(&b.permute([0, 3, 1, 2]))
+                .permute([0, 2, 3, 1])
+        } else {
+            let a_float = a.to_kind(Kind::Float);
+            let b_float = b.to_kind(Kind::Float);
+            Tensor::einsum("bkid,bkjd->bijd", &[&a_float, &b_float], None::<i64>).to_kind(orig_kind)
+        };
 
-        // Triangular projection: `torch.einsum("bkid,bkjd->bijd", a, b)` (Boltz reference).
-        let x_triangular = Tensor::einsum("bkid,bkjd->bijd", &[&a_float, &b_float], None::<i64>);
-
-        // Output gating
         let x_normed_out = self.norm_out.forward(&x_triangular);
         let x_proj_out = self.p_out.forward(&x_normed_out);
         let x_gate_out = self.g_out.forward(&x_in).sigmoid();
-        let x = x_proj_out * x_gate_out;
-
-        // Restore original dtype
-        x.to_kind(x.kind())
+        x_proj_out * x_gate_out
     }
 }
 
