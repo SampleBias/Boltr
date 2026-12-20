@@ -898,7 +898,6 @@ mod tests {
 
     #[test]
     fn align_z_to_p_with_p_fixes_swapped_window_axes() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let p = Tensor::zeros(&[1, 2, 32, 128, 16], (Kind::Float, device));
         let swapped = Tensor::zeros(&[1, 2, 128, 32, 16], (Kind::Float, device));
@@ -908,7 +907,6 @@ mod tests {
 
     #[test]
     fn fourier_embedding_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let fe = FourierEmbedding::new(vs.root(), 256);
@@ -919,7 +917,6 @@ mod tests {
 
     #[test]
     fn single_conditioning_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let ts = 32_i64;
@@ -934,7 +931,6 @@ mod tests {
 
     #[test]
     fn pairwise_conditioning_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let tz = 32_i64;

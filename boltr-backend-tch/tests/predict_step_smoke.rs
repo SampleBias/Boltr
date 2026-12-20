@@ -8,7 +8,6 @@ use tch::{Device, Kind, Tensor};
 
 #[test]
 fn predict_step_random_smoke() {
-    tch::maybe_init_cuda();
     tch::manual_seed(20260916);
     let device = Device::Cpu;
     let token_s = 64_i64;

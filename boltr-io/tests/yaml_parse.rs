@@ -629,8 +629,8 @@ fn full_schema_integration() {
 #[test]
 fn roundtrip_serialize_deserialize() {
     let input = parse_fixture("full_schema.yaml");
-    let yaml_str = serde_yaml::to_string(&input).expect("serialize");
-    let back: BoltzInput = serde_yaml::from_str(&yaml_str).expect("deserialize");
+    let yaml_str = yaml_serde::to_string(&input).expect("serialize");
+    let back: BoltzInput = yaml_serde::from_str(&yaml_str).expect("deserialize");
     assert_eq!(back.summary_chain_ids(), input.summary_chain_ids());
     assert_eq!(back.version, input.version);
     assert_eq!(back.proteins().len(), input.proteins().len());
@@ -804,8 +804,8 @@ templates:
 #[test]
 fn yaml_roundtrip_minimal_protein_only() {
     let input = parse_fixture("minimal_protein_only.yaml");
-    let yaml = serde_yaml::to_string(&input).expect("serialize BoltzInput");
-    let parsed: BoltzInput = serde_yaml::from_str(&yaml).expect("roundtrip parse");
+    let yaml = yaml_serde::to_string(&input).expect("serialize BoltzInput");
+    let parsed: BoltzInput = yaml_serde::from_str(&yaml).expect("roundtrip parse");
     assert_eq!(parsed.version, input.version);
     assert_eq!(parsed.summary_chain_ids(), input.summary_chain_ids());
 }

@@ -28,7 +28,6 @@ fn input_embedder_allclose_python_golden() {
     if !golden_requested() && test_device::golden_device() == tch::Device::Cpu {
         return;
     }
-    tch::maybe_init_cuda();
     let path = fixture_path();
     assert!(
         path.is_file(),

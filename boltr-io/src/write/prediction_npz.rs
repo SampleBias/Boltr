@@ -99,7 +99,7 @@ mod tests {
         let buf = std::fs::read(&path).unwrap();
         let mut za = ZipArchive::new(std::io::Cursor::new(&buf)).unwrap();
         let mut names: Vec<String> = (0..za.len())
-            .map(|i| za.by_index(i).unwrap().name().to_string())
+            .map(|i| za.by_index(i).unwrap().name().unwrap().into_owned())
             .collect();
         names.sort();
         assert_eq!(names, vec!["pae.npy"]);

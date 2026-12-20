@@ -265,7 +265,6 @@ mod tests {
 
     #[test]
     fn msa_module_forward_shapes() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let b = 1_i64;
         let s = 4_i64;
@@ -312,7 +311,6 @@ mod tests {
 
     #[test]
     fn msa_module_none_feats_identity() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = tch::nn::VarStore::new(device);
         let m = MsaModule::new(

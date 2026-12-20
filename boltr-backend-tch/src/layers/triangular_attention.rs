@@ -278,9 +278,18 @@ impl TriangleAttention {
             // Broadcast [B, I, 1, 1, J] + [B, 1, H, J, J] -> [B*I, H, J, J].
             let bias4 = (mask_bias.to_kind(orig_kind) + triangle_bias.to_kind(orig_kind))
                 .reshape(&[b * i, h, j, j]);
-            Tensor::scaled_dot_product_attention(&q4, &k4, &v4, Some(&bias4), 0.0, false, None)
-                .reshape(&[b, i, h, j, d])
-                .transpose(2, 3)
+            Tensor::scaled_dot_product_attention(
+                &q4,
+                &k4,
+                &v4,
+                Some(&bias4),
+                0.0,
+                false,
+                None,
+                false,
+            )
+            .reshape(&[b, i, h, j, d])
+            .transpose(2, 3)
         } else {
             let q = q
                 .reshape(&[b, i, j, h, d])
@@ -369,7 +378,6 @@ mod tests {
 
     #[test]
     fn test_triangle_attention_starting_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let c_in = 128;
@@ -399,7 +407,6 @@ mod tests {
 
     #[test]
     fn test_triangle_attention_ending_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let c_in = 128;

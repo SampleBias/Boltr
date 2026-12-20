@@ -137,7 +137,6 @@ mod tests {
 
     #[test]
     fn contact_forward_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let token_z = 32_i64;
         let b = 2_i64;

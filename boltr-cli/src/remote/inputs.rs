@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::PredictOptions;
 use anyhow::{bail, ensure, Context, Result};
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 fn safe_relative(path: &Path) -> bool {
     path.components().any(|c| matches!(c, Component::Normal(_)))
@@ -78,7 +78,7 @@ fn fasta_yaml(text: &str) -> Result<Value> {
         };
         entries.push(serde_json::json!({(name):entity}));
     }
-    Ok(serde_yaml::to_value(
+    Ok(yaml_serde::to_value(
         serde_json::json!({"version":1,"sequences":entries}),
     )?)
 }
@@ -228,7 +228,7 @@ pub(crate) fn stage_local_fasta(fasta_path: &Path, stage_dir: &Path) -> Result<P
     );
     fs::create_dir_all(stage_dir)?;
     let staged = stage_dir.join(filename.with_extension("yaml"));
-    fs::write(&staged, serde_yaml::to_string(&doc)?)?;
+    fs::write(&staged, yaml_serde::to_string(&doc)?)?;
     Ok(staged)
 }
 
@@ -247,9 +247,9 @@ fn stage_yaml(
     let mut doc = if fasta {
         fasta_yaml(std::str::from_utf8(&bytes)?)?
     } else {
-        serde_yaml::from_slice(&bytes)?
+        yaml_serde::from_slice(&bytes)?
     };
-    let parsed: boltr_io::BoltzInput = serde_yaml::from_value(doc.clone())?;
+    let parsed: boltr_io::BoltzInput = yaml_serde::from_value(doc.clone())?;
     ensure!(!parsed.sequences.is_empty(), "input has no sequences");
     options.validate_capabilities(&parsed)?;
     let mut changed = fasta;
@@ -292,7 +292,7 @@ fn stage_yaml(
     let prepared = dest.join(&filename);
     ensure!(!prepared.exists(), "input name collides with a sidecar");
     if changed {
-        fs::write(&prepared, serde_yaml::to_string(&doc)?)?;
+        fs::write(&prepared, yaml_serde::to_string(&doc)?)?;
     } else {
         fs::write(&prepared, &bytes)?;
     }

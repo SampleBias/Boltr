@@ -109,7 +109,6 @@ mod tests {
 
     #[test]
     fn test_outer_product_mean_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let c_m = 64;

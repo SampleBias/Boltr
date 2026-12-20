@@ -342,7 +342,6 @@ mod tests {
 
     #[test]
     fn forward_with_atom_repr_shapes() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let token_s = 384_i64;
         let b = 2_i64;

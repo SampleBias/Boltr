@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Create repo-local .venv with a PyTorch version whose **C++ headers match tch 0.16**
-# (torch-sys bundles libtch generated for LibTorch / PyTorch 2.3.0).
+# Create repo-local .venv with a PyTorch version whose **C++ headers match tch 0.27**
+# (torch-sys bundles libtch generated for LibTorch / PyTorch 2.15.0).
 #
-# - Uses Python 3.12 / 3.11 / 3.10 (NOT 3.13+): PyTorch 2.3 wheels + stable ABI for tch.
-# - Pins torch==2.3.0 so C++ compile of libtch succeeds (bypassing the version *string* check is NOT enough).
+# - Uses Python 3.13 / 3.12 / 3.11: official PyTorch 2.15 wheels + stable ABI for tch.
+# - Pins torch==2.15.0 so C++ compile of libtch succeeds (bypassing the version *string* check is NOT enough).
 #
 # Run:  bash scripts/bootstrap_dev_venv.sh
 #       bash scripts/bootstrap_dev_venv.sh --force   # remove existing .venv first
@@ -16,7 +16,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 # Must match boltr-backend-tch's tch (torch-sys) expected LibTorch API.
-TORCH_PIN="${BOLTR_TORCH_VERSION:-2.3.0}"
+TORCH_PIN="${BOLTR_TORCH_VERSION:-2.15.0}"
 
 WANT_FORCE=0
 if [[ "${1:-}" == "--force" ]]; then
@@ -34,27 +34,23 @@ pick_venv_python() {
     exit 1
   fi
   local p
-  for p in python3.12 python3.11 python3.10; do
+  for p in python3.12 python3.11 python3.13; do
     if command -v "$p" >/dev/null 2>&1; then
       echo "$p"
       return
     fi
   done
-  echo "No python3.12 / python3.11 / python3.10 on PATH." >&2
-  echo "tch 0.16 + latest pip 'torch' on Python 3.13+ breaks C++ build (libtch vs ATen headers)." >&2
-  echo "Arch: there is no official 'python312' in core/extra (only latest 'python'). Pick one:" >&2
-  echo "  • AUR:  yay -S python312   or   paru -S python312" >&2
-  echo "  • Repo: sudo pacman -S pyenv && pyenv install 3.12 && export BOLTR_VENV_PYTHON=\"\$HOME/.pyenv/versions/<3.12.x>/bin/python\"" >&2
-  echo "  • Or skip Python torch: DEVELOPMENT.md Path A (LibTorch 2.3.0 zip), unset LIBTORCH_USE_PYTORCH." >&2
+  echo "No python3.11 / python3.12 / python3.13 on PATH." >&2
+  echo "tch 0.27 requires PyTorch ${TORCH_PIN} headers." >&2
+  echo "  • Or skip Python torch: DEVELOPMENT.md Path A (LibTorch ${TORCH_PIN} zip), unset LIBTORCH_USE_PYTORCH." >&2
   exit 1
 }
 
 VPY="$(pick_venv_python)"
 echo "Using $VPY for .venv ($(command -v "$VPY"))"
 
-# Reject e.g. BOLTR_VENV_PYTHON=python3.14 — libtch in tch 0.16 won't compile against that torch.
-if ! "$VPY" -c 'import sys; v=sys.version_info; raise SystemExit(0 if v.major==3 and 10<=v.minor<=12 else 1)'; then
-  echo "ERROR: $VPY must be Python 3.10, 3.11, or 3.12 for tch 0.16 + torch ${TORCH_PIN}." >&2
+if ! "$VPY" -c 'import sys; v=sys.version_info; raise SystemExit(0 if v.major==3 and 11<=v.minor<=13 else 1)'; then
+  echo "ERROR: $VPY must be Python 3.11, 3.12, or 3.13 for tch 0.27 + torch ${TORCH_PIN}." >&2
   exit 1
 fi
 
@@ -67,10 +63,9 @@ if [[ ! -d .venv ]]; then
   "$VPY" -m venv .venv
 fi
 
-# Without --force, an old .venv (e.g. python3.14) is kept; pip then installs torch into wrong headers → hasORT / _scaled_mm errors.
-if ! .venv/bin/python -c 'import sys; v=sys.version_info; raise SystemExit(0 if v.major==3 and 10<=v.minor<=12 else 1)'; then
+if ! .venv/bin/python -c 'import sys; v=sys.version_info; raise SystemExit(0 if v.major==3 and 11<=v.minor<=13 else 1)'; then
   VNOW="$(.venv/bin/python -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
-  echo "ERROR: Existing .venv uses Python ${VNOW}, not 3.10–3.12." >&2
+  echo "ERROR: Existing .venv uses Python ${VNOW}, not 3.11–3.13." >&2
   echo "Recreate it:  bash scripts/bootstrap_dev_venv.sh --force" >&2
   exit 1
 fi

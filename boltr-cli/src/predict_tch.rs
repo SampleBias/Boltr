@@ -1210,8 +1210,8 @@ pub fn load_hparams_for_predict(cache_dir: &Path) -> Result<Boltz2Hparams> {
 pub fn yaml_predict_args_from_input_path(input: &Path) -> Result<Option<serde_json::Value>> {
     let text =
         std::fs::read_to_string(input).with_context(|| format!("read {}", input.display()))?;
-    let v: serde_yaml::Value =
-        serde_yaml::from_str(&text).with_context(|| format!("YAML {}", input.display()))?;
+    let v: yaml_serde::Value =
+        yaml_serde::from_str(&text).with_context(|| format!("YAML {}", input.display()))?;
     match v.get("predict_args") {
         Some(node) => Ok(Some(
             serde_json::to_value(node).unwrap_or(serde_json::Value::Null),
@@ -1968,7 +1968,6 @@ async fn try_model_spike(
         cuda_is_available, parse_device_spec, safetensor_names_not_in_var_store,
     };
 
-    tch::maybe_init_cuda();
     tracing::info!(
         cuda_available = cuda_is_available(),
         requested_device = %device_str,

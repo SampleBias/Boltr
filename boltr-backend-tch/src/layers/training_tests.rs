@@ -11,7 +11,6 @@ mod tests {
 
     #[test]
     fn test_pairformer_layer_training_mode() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 64;
@@ -65,7 +64,6 @@ mod tests {
 
     #[test]
     fn test_pairformer_layer_eval_mode_no_dropout() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 64;
@@ -119,7 +117,6 @@ mod tests {
 
     #[test]
     fn test_pairformer_module_training_mode() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 64;
@@ -188,7 +185,6 @@ mod tests {
 
     #[test]
     fn test_pairformer_module_chunk_size_training() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 64;
@@ -258,7 +254,6 @@ mod tests {
 
     #[test]
     fn test_dropout_mask_shape_broadcast() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 64;

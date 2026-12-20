@@ -21,11 +21,11 @@ tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
-serde_yaml.workspace = true
+yaml_serde.workspace = true
 ndarray.workspace = true
 boltr-io = { path = "../boltr-io" }
 boltr-backend-tch = { path = "../boltr-backend-tch", optional = true }
-tch = { version = "0.16", optional = true, features = ["download-libtorch"] }
+tch = { version = "0.27", optional = true, features = ["download-libtorch"] }
 dirs.workspace = true
 which = "6"
 tar.workspace = true

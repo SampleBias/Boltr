@@ -16,7 +16,6 @@ fn fixture_path() -> std::path::PathBuf {
 
 #[test]
 fn pairformer_layer_allclose_python_golden() {
-    tch::maybe_init_cuda();
     let path = fixture_path();
     assert!(
         path.is_file(),

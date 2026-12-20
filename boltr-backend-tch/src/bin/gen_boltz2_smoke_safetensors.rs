@@ -7,7 +7,6 @@ use boltr_backend_tch::Boltz2Model;
 use tch::Device;
 
 fn main() {
-    tch::maybe_init_cuda();
     let device = Device::Cpu;
     let m = Boltz2Model::with_options(device, 64, 32, Some(1));
     let out = Path::new(env!("CARGO_MANIFEST_DIR"))

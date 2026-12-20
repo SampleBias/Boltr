@@ -742,7 +742,7 @@ fn cuda_kernels_direct_abi_matches_torch_reference() {
             let bias = Tensor::randn([d], (Kind::Float, device));
             let ref_ln = Tensor::layer_norm(
                 &ref_a.permute([0, 2, 3, 1]),
-                &[d],
+                [d],
                 Some(&w),
                 Some(&bias),
                 1e-5,
@@ -757,7 +757,7 @@ fn cuda_kernels_direct_abi_matches_torch_reference() {
             let bias_bf = bias.to_kind(Kind::BFloat16);
             let ref_ln_bf = Tensor::layer_norm(
                 &ref_a_bf.permute([0, 2, 3, 1]),
-                &[d],
+                [d],
                 Some(&w_bf),
                 Some(&bias_bf),
                 1e-5,

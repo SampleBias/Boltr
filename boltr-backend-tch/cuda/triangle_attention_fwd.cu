@@ -250,12 +250,14 @@ __global__ __launch_bounds__(128, 8) void tri_attn_fwd_bf16_d32_tc_kernel(
 
             float tb00, tb01, tb10, tb11;
             if (full_k) {
-                const __nv_bfloat16* p0 = tb_bh + static_cast<int64_t>(q0) * j64 + k0;
-                const __nv_bfloat16* p1 = tb_bh + static_cast<int64_t>(q1) * j64 + k0;
-                tb00 = (q0 < J) ? __bfloat162float(__ldg(&p0[0])) : 0.0f;
-                tb01 = (q0 < J) ? __bfloat162float(__ldg(&p0[1])) : 0.0f;
-                tb10 = (q1 < J) ? __bfloat162float(__ldg(&p1[0])) : 0.0f;
-                tb11 = (q1 < J) ? __bfloat162float(__ldg(&p1[1])) : 0.0f;
+                const __nv_bfloat16* p0 =
+                    (q0 < J) ? (tb_bh + static_cast<int64_t>(q0) * j64 + k0) : nullptr;
+                const __nv_bfloat16* p1 =
+                    (q1 < J) ? (tb_bh + static_cast<int64_t>(q1) * j64 + k0) : nullptr;
+                tb00 = p0 ? __bfloat162float(__ldg(&p0[0])) : 0.0f;
+                tb01 = p0 ? __bfloat162float(__ldg(&p0[1])) : 0.0f;
+                tb10 = p1 ? __bfloat162float(__ldg(&p1[0])) : 0.0f;
+                tb11 = p1 ? __bfloat162float(__ldg(&p1[1])) : 0.0f;
             } else {
                 tb00 = (q0 < J && k0 < J)
                            ? __bfloat162float(__ldg(&tb_bh[static_cast<int64_t>(q0) * j64 + k0]))

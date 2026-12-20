@@ -177,7 +177,6 @@ mod tests {
 
     #[test]
     fn forward_matches_expected_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let b = 2_i64;
         let n = 11_i64;
@@ -213,7 +212,6 @@ mod tests {
     /// `cyclic_pos_enc=true` with a non-zero period exercises the wrap branch (Python parity).
     #[test]
     fn forward_cyclic_period_runs() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let b = 1_i64;
         let n = 9_i64;

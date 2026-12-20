@@ -8,7 +8,6 @@ use tch::{Device, Kind, Tensor};
 
 #[test]
 fn atom_transformer_forward_w32_h128() {
-    tch::maybe_init_cuda();
     let device = Device::Cpu;
     let w = 32_i64;
     let h = 128_i64;

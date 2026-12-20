@@ -15,6 +15,6 @@ pub fn parse_input_path(path: impl AsRef<Path>) -> Result<BoltzInput> {
 }
 
 pub fn parse_input_str(text: &str) -> Result<BoltzInput> {
-    let v: BoltzInput = serde_yaml::from_str(text).context("serde_yaml")?;
+    let v: BoltzInput = yaml_serde::from_str(text).context("yaml_serde")?;
     Ok(v)
 }

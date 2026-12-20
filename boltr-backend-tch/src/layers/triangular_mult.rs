@@ -366,7 +366,6 @@ mod tests {
 
     #[test]
     fn test_triangular_mult_outgoing_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let dim = 128;
@@ -386,7 +385,6 @@ mod tests {
 
     #[test]
     fn test_triangular_mult_incoming_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let dim = 128;

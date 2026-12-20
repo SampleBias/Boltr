@@ -122,7 +122,6 @@ mod tests {
 
     #[test]
     fn test_transition_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let dim = 128;
@@ -142,7 +141,6 @@ mod tests {
 
     #[test]
     fn test_transition_with_out_dim() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let dim = 128;

@@ -90,7 +90,6 @@ mod tests {
 
     #[test]
     fn distogram_forward_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let token_z = 32_i64;
@@ -105,7 +104,6 @@ mod tests {
 
     #[test]
     fn distogram_multi_forward_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let token_z = 32_i64;
@@ -126,7 +124,6 @@ mod tests {
 
     #[test]
     fn bfactor_forward_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let token_s = 64_i64;

@@ -1360,7 +1360,6 @@ mod tests {
 
     #[test]
     fn sample_schedule_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let cfg = AtomDiffusionConfig::default();
@@ -1391,7 +1390,6 @@ mod tests {
 
     #[test]
     fn fk_resample_indices_last_step_keeps_one_particle_per_sample() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         // Two samples × three particles; last-step draw is 1 index per sample.
         let w = Tensor::from_slice(&[0.1f32, 0.8, 0.1, 0.5, 0.3, 0.2])

@@ -1438,7 +1438,6 @@ mod tests {
 
     #[test]
     fn var_store_keys_missing_in_empty_safetensors() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let m = Boltz2Model::with_options(device, 64, 32, Some(1));
         let dir = tempfile::tempdir().unwrap();
@@ -1465,7 +1464,6 @@ mod tests {
 
     #[test]
     fn s_init_linear_runs() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let ts = 384_i64;
         let m = Boltz2Model::new(device, ts);
@@ -1476,7 +1474,6 @@ mod tests {
 
     #[test]
     fn trunk_forward_runs_small() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let token_s = 64_i64;
         let token_z = 32_i64;
@@ -1492,7 +1489,6 @@ mod tests {
 
     #[test]
     fn trunk_forward_with_rel_pos_runs() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let token_s = 64_i64;
         let token_z = 32_i64;
@@ -1526,7 +1522,6 @@ mod tests {
 
     #[test]
     fn trunk_forward_with_token_bonds_and_types() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let token_s = 64_i64;
         let token_z = 32_i64;
@@ -1573,7 +1568,6 @@ mod tests {
 
     #[test]
     fn input_embedder_tail_then_trunk_runs() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let token_s = 64_i64;
         let token_z = 32_i64;
@@ -1601,7 +1595,6 @@ mod tests {
 
     #[test]
     fn trunk_forward_with_contact_conditioning() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let token_s = 64_i64;
         let token_z = 32_i64;
@@ -1656,7 +1649,6 @@ mod tests {
     /// embedder output (§5.2 IO → full embedder → trunk).
     #[test]
     fn predict_step_trunk_from_embedder_matches_preembedded_s_inputs() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let token_s = 64_i64;
         let token_z = 32_i64;
@@ -1769,7 +1761,6 @@ mod tests {
 
     #[test]
     fn safetensors_partial_load_roundtrip_var_store() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let path =
             std::env::temp_dir().join(format!("boltr_vs_rt_{}.safetensors", std::process::id()));
@@ -1796,7 +1787,6 @@ mod tests {
     /// (regenerate with `cargo run -p boltr-backend-tch --bin gen_boltz2_smoke_safetensors --features tch-backend`).
     #[test]
     fn pinned_smoke_safetensors_require_all_vars_loads() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/boltz2_smoke/boltz2_smoke.safetensors");
@@ -1817,7 +1807,6 @@ mod tests {
 
     #[test]
     fn confidence_module_optional_on_model() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let m = Boltz2Model::with_all_options(
             device,
@@ -1862,7 +1851,6 @@ mod tests {
 
     #[test]
     fn with_all_options_builds_template_module_when_enabled() {
-        tch::maybe_init_cuda();
         let mut d = Boltz2DiffusionArgs::default();
         d.use_templates = Some((32, 1));
         let m = Boltz2Model::with_all_options(

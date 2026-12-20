@@ -10,7 +10,6 @@ use tch::{Device, Kind, Tensor};
 
 #[test]
 fn predict_step_trunk_from_embedder_runs() {
-    tch::maybe_init_cuda();
     let device = Device::Cpu;
     let token_s = 64_i64;
     let token_z = 32_i64;

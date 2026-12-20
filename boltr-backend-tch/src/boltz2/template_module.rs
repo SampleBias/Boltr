@@ -367,7 +367,6 @@ mod tests {
 
     #[test]
     fn template_v2_forward_shapes() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_z: i64 = 64;
@@ -420,7 +419,6 @@ mod tests {
 
     #[test]
     fn distogram_bin_range() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let root = vs.root();
@@ -452,7 +450,6 @@ mod tests {
 
     #[test]
     fn unit_vectors_identity_frame() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let b = 1_i64;
         let t = 1_i64;

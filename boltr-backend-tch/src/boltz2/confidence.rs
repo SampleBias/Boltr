@@ -1067,7 +1067,6 @@ mod tests {
 
     #[test]
     fn boltz2_confidence_weights_load_without_missing_module_keys() {
-        tch::maybe_init_cuda();
         let cache = Path::new("/root/.cache/boltr");
         let hparams_path = cache.join("boltz2_hparams.json");
         let safetensors_path = cache.join("boltz2_conf.safetensors");
@@ -1119,7 +1118,6 @@ mod tests {
 
     #[test]
     fn confidence_chunking_preserves_mixed_protein_ligand_scores() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let b = 1_i64;
         let n = 16_i64;

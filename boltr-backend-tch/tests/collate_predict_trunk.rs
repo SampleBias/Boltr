@@ -19,7 +19,6 @@ fn collate_fixture_path() -> std::path::PathBuf {
 
 #[test]
 fn collate_smoke_predict_step_trunk_runs_with_msa() {
-    tch::maybe_init_cuda();
     let path = collate_fixture_path();
     assert!(
         path.is_file(),

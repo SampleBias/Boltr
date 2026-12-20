@@ -36,18 +36,18 @@ if [[ -x "$ROOT/.venv/bin/python" ]]; then
   VPY="$("$ROOT/.venv/bin/python" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
   echo "repo .venv: Python $VPY"
   case "$VPY" in
-    3.13|3.14|3.15)
-      echo "  WARNING: tch 0.16 libtch C++ is built for PyTorch 2.3 + older Pythons; 3.13+ + latest torch → compile errors (hasORT, _scaled_mm, …)."
-      echo "           Fix: rm -rf .venv && bash scripts/bootstrap_dev_venv.sh   (needs python3.12 on PATH, or pyenv/AUR — see script output / DEVELOPMENT.md)"
+    3.14|3.15)
+      echo "  WARNING: tch 0.27 libtch C++ is built for PyTorch 2.15 + Python 3.11–3.13."
+      echo "           Fix: rm -rf .venv && bash scripts/bootstrap_dev_venv.sh"
       ;;
   esac
   if "$ROOT/.venv/bin/python" -c 'import torch' >/dev/null 2>&1; then
     TV="$("$ROOT/.venv/bin/python" -c 'import torch; print(torch.__version__.split("+")[0])')"
     echo "repo .venv: torch $TV"
     case "$TV" in
-      2.3.*) echo "  (aligned with tch 0.16 / torch-sys 2.3.0 line)" ;;
+      2.15.*) echo "  (aligned with tch 0.27 / torch-sys 2.15.0 line)" ;;
       *)
-        echo "  WARNING: C++ headers may not match tch 0.16 — expect libtch build failures unless you use torch 2.3.x or Path A LibTorch 2.3.0."
+        echo "  WARNING: C++ headers may not match tch 0.27 — expect libtch build failures unless you use torch 2.15.x or Path A LibTorch 2.15.0."
         ;;
     esac
     echo "  use: scripts/cargo-tch … or source .venv/bin/activate"

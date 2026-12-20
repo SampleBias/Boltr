@@ -553,7 +553,6 @@ mod tests {
     #[test]
     #[cfg(feature = "tch-backend")]
     fn test_trunk_owns_pairformer() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 384;
@@ -631,7 +630,6 @@ mod tests {
     #[test]
     #[cfg(feature = "tch-backend")]
     fn test_trunk_full_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 256;
@@ -671,7 +669,6 @@ mod tests {
     #[test]
     #[cfg(feature = "tch-backend")]
     fn test_trunk_api_for_component_connection() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 128;

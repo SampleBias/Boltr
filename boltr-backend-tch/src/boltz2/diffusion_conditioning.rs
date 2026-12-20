@@ -230,7 +230,6 @@ mod tests {
 
     #[test]
     fn diffusion_conditioning_output_shapes() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
 

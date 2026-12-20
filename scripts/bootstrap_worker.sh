@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare the pinned native worker on a Linux Runpod with NVIDIA CUDA 12.1 support.
+# Prepare the pinned native worker on a Linux Runpod with NVIDIA CUDA 13.2 support.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -20,10 +20,10 @@ if [[ ! -x .venv/bin/python ]]; then
     "$python" -m venv .venv
 fi
 py="$root/.venv/bin/python"
-"$py" -c 'import sys; assert (3, 10) <= sys.version_info[:2] <= (3, 12), "worker requires Python 3.10-3.12"'
-"$py" -m pip install --index-url https://download.pytorch.org/whl/cu121 'torch==2.3.0+cu121'
+"$py" -c 'import sys; assert (3, 11) <= sys.version_info[:2] <= (3, 13), "worker requires Python 3.11-3.13"'
+"$py" -m pip install --index-url https://download.pytorch.org/whl/cu132 'torch==2.15.0+cu132'
 "$py" -m pip install setuptools wheel 'numpy<2' 'safetensors==0.5.3' 'omegaconf==2.3.0' 'rdkit==2025.3.5'
-"$py" -c 'import torch; assert torch.__version__ == "2.3.0+cu121" and torch.cuda.is_available(), "worker requires PyTorch 2.3.0+cu121 and CUDA"'
+"$py" -c 'import torch; assert torch.__version__ == "2.15.0+cu132" and torch.cuda.is_available(), "worker requires PyTorch 2.15.0+cu132 and CUDA"'
 ref_venv="${BOLTR_BOLTZ_VENV:-$root/.venv-boltz}"
 BOLTR_BOLTZ_VENV="$ref_venv" BOLTR_BOLTZ_PYTHON="$python" BOLTR_BOLTZ_TORCH_VERSION=2.4.1 bash scripts/bootstrap_boltz_gpu_venv.sh
 ref_venv="$(realpath "$ref_venv")"

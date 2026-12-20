@@ -31,7 +31,6 @@ Options:
 }
 
 fn main() {
-    tch::maybe_init_cuda();
     let mut token_s = 384_i64;
     let mut token_z = 128_i64;
     let mut blocks: Option<i64> = None;

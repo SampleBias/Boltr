@@ -195,7 +195,6 @@ pub fn parent_visible_cuda_device_count() -> usize {
     }
     #[cfg(feature = "tch")]
     {
-        tch::maybe_init_cuda();
         if tch::Cuda::is_available() {
             return tch::Cuda::device_count().max(0) as usize;
         }

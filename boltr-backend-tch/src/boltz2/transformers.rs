@@ -478,7 +478,6 @@ mod tests {
 
     #[test]
     fn adaln_forward_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let dim = 64;
@@ -492,7 +491,6 @@ mod tests {
 
     #[test]
     fn conditioned_transition_block_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let dim = 64;
@@ -505,7 +503,6 @@ mod tests {
 
     #[test]
     fn diffusion_transformer_forward_shape() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
         let vs = VarStore::new(device);
         let dim = 64;

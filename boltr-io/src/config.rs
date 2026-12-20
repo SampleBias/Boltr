@@ -31,7 +31,7 @@
 //!     chain_id: A
 //! "#;
 //!
-//! let input: BoltzInput = serde_yaml::from_str(yaml).unwrap();
+//! let input: BoltzInput = yaml_serde::from_str(yaml).unwrap();
 //! assert_eq!(input.summary_chain_ids(), vec!["A", "B"]);
 //! ```
 
@@ -330,7 +330,7 @@ pub struct BondConstraintInner {
 #[serde(untagged)]
 pub enum ConstraintAtomRef {
     /// As a list: [chain_id, residue_index, atom_name]
-    List(Vec<serde_yaml::Value>),
+    List(Vec<yaml_serde::Value>),
 }
 
 /// Pocket constraint specifying binding site.
@@ -371,7 +371,7 @@ fn default_pocket_max_distance() -> f32 {
 #[serde(untagged)]
 pub enum PocketContactRef {
     /// As a list: [chain_id, residue_index] or [chain_id, atom_name]
-    List(Vec<serde_yaml::Value>),
+    List(Vec<yaml_serde::Value>),
 }
 
 /// Contact constraint between two residues/atoms.
@@ -412,7 +412,7 @@ fn default_contact_max_distance() -> f32 {
 #[serde(untagged)]
 pub enum ConstraintTokenRef {
     /// As a list: [chain_id, residue_index_or_atom_name]
-    List(Vec<serde_yaml::Value>),
+    List(Vec<yaml_serde::Value>),
 }
 
 // ───────────────────────────────────────────────────────────────────────────────

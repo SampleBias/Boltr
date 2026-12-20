@@ -71,8 +71,8 @@ Everything below is spelled out in `[DEVELOPMENT.md](DEVELOPMENT.md)` and `[QUIC
 | **Edition**     | **2021** (all crates).                                                                                                                                                                                                                         |
 | **Resolver**    | Cargo **workspace** `resolver = "2"` (`[Cargo.toml](Cargo.toml)`).                                                                                                                                                                             |
 | **Crates** | [boltr-io](boltr-io/Cargo.toml), [boltr-backend-tch](boltr-backend-tch/Cargo.toml), [boltr-cli](boltr-cli/Cargo.toml). |
-| **Key libs**    | `tokio`, `serde` / `serde_json` / `serde_yaml`, `clap`, `anyhow`, `tracing`, `ndarray`, `reqwest`, `safetensors`, `flate2`, `tar`, `dirs`, `rand`, `numpy` (crate), `itertools` — versions pinned in **workspace** `[workspace.dependencies]`. |
-| `**tch`**       | `**0.16**` (optional; enables LibTorch when `--features tch` on `boltr-cli` or `tch-backend` on `boltr-backend-tch`).                                                                                                                          |
+| **Key libs**    | `tokio`, `serde` / `serde_json` / `yaml_serde`, `clap`, `anyhow`, `tracing`, `ndarray`, `reqwest`, `safetensors`, `flate2`, `tar`, `dirs`, `rand`, `itertools` — versions pinned in **workspace** `[workspace.dependencies]`. |
+| `**tch`**       | `**0.27**` (optional; enables LibTorch when `--features tch` on `boltr-cli` or `tch-backend` on `boltr-backend-tch`).                                                                                                                          |
 
 
 ### LibTorch / `tch` (native inference)
@@ -80,11 +80,11 @@ Everything below is spelled out in `[DEVELOPMENT.md](DEVELOPMENT.md)` and `[QUIC
 
 | Item                    | Notes                                                                                                                                                                                                                                             |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `**tch` crate**         | **0.16** — must match **LibTorch C++ API ~2.3.x** (see `[boltr-cli/Cargo.toml](boltr-cli/Cargo.toml)`).                                                                                                                                           |
-| **Standalone LibTorch** | Download **2.3.x** CPU or CUDA zips from PyTorch; **do not** use unversioned “latest” LibTorch (`[DEVELOPMENT.md](DEVELOPMENT.md)` Path A).                                                                                                       |
-| **PyTorch wheel**       | `**torch==2.3.0`** in the dev venv so `torch-sys` compiles against matching headers (`[scripts/bootstrap_dev_venv.sh](scripts/bootstrap_dev_venv.sh)`, `BOLTR_TORCH_VERSION`).                                                                    |
+| `**tch` crate**         | **0.27** — must match **LibTorch C++ API 2.15.x** (see `[boltr-cli/Cargo.toml](boltr-cli/Cargo.toml)`).                                                                                                                                           |
+| **Standalone LibTorch** | Download **2.15.x** CPU or CUDA zips from PyTorch; **do not** use unversioned “latest” LibTorch (`[DEVELOPMENT.md](DEVELOPMENT.md)` Path A).                                                                                                       |
+| **PyTorch wheel**       | `**torch==2.15.0`** in the dev venv so `torch-sys` compiles against matching headers (`[scripts/bootstrap_dev_venv.sh](scripts/bootstrap_dev_venv.sh)`, `BOLTR_TORCH_VERSION`).                                                                    |
 | **Build env**           | Set `**LIBTORCH`** (Path A) **or** `**LIBTORCH_USE_PYTORCH=1`** (Path B). Optional: `**LIBTORCH_BYPASS_VERSION_CHECK=1**` when pip’s torch reports a newer *string* than libtch expects (`[scripts/with_dev_venv.sh](scripts/with_dev_venv.sh)`). |
-| **GPU**                 | CUDA LibTorch matching the same **2.3.x** line; `LD_LIBRARY_PATH` must include PyTorch’s `lib/` when using CUDA wheels (`[scripts/with_dev_venv.sh](scripts/with_dev_venv.sh)`).                                                                  |
+| **GPU**                 | CUDA LibTorch matching the same **2.15.x** (`cu132`) line; `LD_LIBRARY_PATH` must include PyTorch’s `lib/` when using CUDA wheels (`[scripts/with_dev_venv.sh](scripts/with_dev_venv.sh)`).                                                        |
 
 
 ### Python on the worker and for reference tests
@@ -92,8 +92,8 @@ Everything below is spelled out in `[DEVELOPMENT.md](DEVELOPMENT.md)` and `[QUIC
 
 | Item               | Notes                                                                                                                                                                                                                                                                                |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Interpreter**    | **3.10, 3.11, or 3.12** for `[bootstrap_dev_venv.sh](scripts/bootstrap_dev_venv.sh)`. **Avoid 3.13+** for that script (wheel / header mismatch with `tch` 0.16). Override pick with `**BOLTR_VENV_PYTHON*`*.                                                                         |
-| **Packages**       | `**torch==2.3.0`**, `**safetensors**`, `**numpy**`, `**omegaconf**`, `**setuptools**`, `**wheel**` (installed by bootstrap).                                                                                                                                                         |
+| **Interpreter**    | **3.11, 3.12, or 3.13** for `[bootstrap_dev_venv.sh](scripts/bootstrap_dev_venv.sh)`. Override pick with `**BOLTR_VENV_PYTHON*`*.                                                                                                                                                     |
+| **Packages**       | `**torch==2.15.0`**, `**safetensors**`, `**numpy**`, `**omegaconf**`, `**setuptools**`, `**wheel**` (installed by bootstrap).                                                                                                                                                         |
 | **Uses**           | Checkpoint `**.ckpt` → `.safetensors`** (`[scripts/export_checkpoint_to_safetensors.py](scripts/export_checkpoint_to_safetensors.py)`), golden generators, optional post-`download` export in `**boltr download**`, and `**torch-sys**` discovery when `**LIBTORCH_USE_PYTORCH=1**`. |
 | **Arch / PEP 668** | Do not `pip install` into system Python; use the repo `**.venv`** (`[DEVELOPMENT.md](DEVELOPMENT.md)`).                                                                                                                                                                              |
 

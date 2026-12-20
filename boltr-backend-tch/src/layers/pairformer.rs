@@ -457,7 +457,6 @@ mod tests {
 
     #[test]
     fn test_pairformer_layer_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 64;
@@ -496,7 +495,6 @@ mod tests {
 
     #[test]
     fn test_pairformer_module_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let token_s = 64;

@@ -1,4 +1,4 @@
-//! Helpers aligned with **tch 0.16** (`LayerNorm` via `layer_norm` + `LayerNormConfig`, etc.).
+//! Helpers aligned with **tch 0.27** (`LayerNorm` via `layer_norm` + `LayerNormConfig`, etc.).
 
 use std::borrow::Borrow;
 use tch::nn::{layer_norm, LayerNorm, LayerNormConfig, Module, Path};

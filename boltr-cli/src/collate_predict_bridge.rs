@@ -900,7 +900,6 @@ mod tests {
 
     #[test]
     fn from_collate_uses_featurizer_token_to_rep_atom_not_zeros() {
-        tch::maybe_init_cuda();
         let coll = load_input_smoke_collate();
         let owned = OwnedPredictTensors::from_collate(&coll, Device::Cpu).expect("from_collate");
         let ttra = owned.token_to_rep_atom();
@@ -920,7 +919,6 @@ mod tests {
 
     #[test]
     fn from_collate_frames_idx_is_n_ca_c_for_ala() {
-        tch::maybe_init_cuda();
         let coll = load_input_smoke_collate();
         let owned = OwnedPredictTensors::from_collate(&coll, Device::Cpu).expect("from_collate");
         let frames = owned.frames_idx();
@@ -934,7 +932,6 @@ mod tests {
 
     #[test]
     fn from_collate_skips_empty_templates_and_preserves_active_templates() {
-        tch::maybe_init_cuda();
         let mut coll = load_input_smoke_collate();
         let owned = OwnedPredictTensors::from_collate(&coll, Device::Cpu).expect("from_collate");
         assert!(owned.template_feats().is_none());
@@ -960,7 +957,6 @@ mod tests {
 
     #[test]
     fn from_collate_loads_residue_constraint_keys_for_potentials() {
-        tch::maybe_init_cuda();
         let coll = load_input_smoke_collate();
         let owned = OwnedPredictTensors::from_collate(&coll, Device::Cpu).expect("from_collate");
         let idx = owned

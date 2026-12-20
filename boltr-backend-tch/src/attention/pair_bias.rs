@@ -207,6 +207,7 @@ impl AttentionPairBiasV2 {
                 0.0,
                 false,
                 None,
+                false,
             )
             .transpose(1, 2)
         } else {
@@ -335,6 +336,7 @@ impl AttentionPairBiasV2 {
                 0.0,
                 false,
                 None,
+                false,
             )
             .transpose(1, 2)
         } else {
@@ -381,7 +383,6 @@ mod tests {
 
     #[test]
     fn test_attention_pair_bias_v2_forward() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let c_s = 64;
@@ -405,7 +406,6 @@ mod tests {
 
     #[test]
     fn test_attention_pair_bias_v2_token_mask_2d() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let c_s = 64;
@@ -429,7 +429,6 @@ mod tests {
 
     #[test]
     fn test_attention_pair_bias_v2_no_bias() {
-        tch::maybe_init_cuda();
         let device = Device::Cpu;
 
         let c_s = 64;

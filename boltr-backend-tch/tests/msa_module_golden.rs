@@ -19,7 +19,6 @@ fn fixture_path() -> std::path::PathBuf {
 
 #[test]
 fn msa_module_allclose_python_golden() {
-    tch::maybe_init_cuda();
     let path = fixture_path();
     assert!(
         path.is_file(),
