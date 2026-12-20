@@ -106,7 +106,10 @@ impl OuterProductMeanMsa {
 
     /// `m`: `[B, S, N, c_in]`, `msa_mask`: `[B, S, N]` (numeric mask, same dtype as m after norm).
     pub fn forward(&self, m: &Tensor, msa_mask: &Tensor) -> Tensor {
-        self.forward_chunked(m, msa_mask, 128)
+        let n = m.size()[2].max(1);
+        // Keep the [B, chunk, N, c_hidden^2] FP32 outer-product tile bounded (~128 MiB at c_hidden=32).
+        let chunk = (32_768 / n).clamp(16, 128);
+        self.forward_chunked(m, msa_mask, chunk)
     }
 
     fn forward_chunked(&self, m: &Tensor, msa_mask: &Tensor, chunk_size: i64) -> Tensor {

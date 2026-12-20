@@ -174,6 +174,10 @@ fn doctor_json_reports_tch_feature() {
     assert_eq!(v["tch_feature"], true);
     #[cfg(not(feature = "tch"))]
     assert_eq!(v["tch_feature"], false);
+    #[cfg(feature = "cuda-kernels")]
+    assert_eq!(v["cuda_triangle_kernels"], true);
+    #[cfg(not(feature = "cuda-kernels"))]
+    assert_eq!(v["cuda_triangle_kernels"], false);
     #[cfg(not(feature = "tch"))]
     assert!(v["libtorch_runtime_ok"].is_null());
 }
@@ -328,6 +332,8 @@ fn local_flag_and_env_validate_explicit_gpu_and_run_cpu_spike_without_runpod_hos
                 "off",
                 "--recycling-steps",
                 "0",
+                "--diffusion-samples",
+                "5",
                 "--output",
                 env_out.to_str().unwrap(),
             ])
@@ -339,5 +345,9 @@ fn local_flag_and_env_validate_explicit_gpu_and_run_cpu_spike_without_runpod_hos
             String::from_utf8_lossy(&env_run.stderr)
         );
         assert!(env_out.join("boltr_backend_spike_ok.txt").is_file());
+        let env_summary: serde_json::Value =
+            serde_json::from_slice(&fs::read(env_out.join("boltr_run_summary.json")).unwrap())
+                .unwrap();
+        assert_eq!(env_summary["num_samples"], 5);
     }
 }

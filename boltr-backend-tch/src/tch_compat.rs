@@ -4,7 +4,7 @@ use std::borrow::Borrow;
 use tch::nn::{layer_norm, LayerNorm, LayerNormConfig, Module, Path};
 use tch::Tensor;
 
-const LAYER_NORM_EPS: f64 = 1e-5;
+pub(crate) const LAYER_NORM_EPS: f64 = 1e-5;
 
 /// Affine LayerNorm over the last dimension, matching Boltz.
 pub(crate) fn layer_norm_1d<'a, P: Borrow<Path<'a>>>(path: P, dim: i64) -> LayerNorm {

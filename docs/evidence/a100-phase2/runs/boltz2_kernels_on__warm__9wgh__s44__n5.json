@@ -1,0 +1,78 @@
+{
+  "row_id": "boltz2_kernels_on:warm:9wgh:s44:n5",
+  "row": {
+    "engine": "boltz2",
+    "config": "boltz2_kernels_on",
+    "revision": "2.2.1",
+    "target": "9wgh",
+    "modality": "monomer_empty_msa",
+    "tokens": 128,
+    "seed": 44,
+    "diffusion_samples": 5,
+    "run_mode": "warm",
+    "status": "ok",
+    "wall_seconds": 37.346162147000086,
+    "load_seconds": null,
+    "verify_seconds": null,
+    "trunk_seconds": null,
+    "denoise_seconds": null,
+    "confidence_seconds": null,
+    "peak_vram_mib": 6883.0,
+    "ca_lddt": 0.47509765625,
+    "ca_lddt_raw": 0.47509765625,
+    "tm_score": 0.4401152664983352,
+    "ca_rmsd": 8.580585999172893,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null,
+    "confidence_score": 0.5611850619316101,
+    "iptm": 0.0,
+    "qc_passed": null
+  },
+  "scores": {
+    "matched_ca": 128,
+    "total_protein_residues": 128,
+    "ca_lddt": 0.47509765625,
+    "tm_score": 0.4401152664983352,
+    "ca_rmsd": 8.580585999172893,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null
+  },
+  "raw_scores": {},
+  "confidence": {
+    "confidence_score": 0.5611850619316101,
+    "ptm": 0.5514147281646729,
+    "iptm": 0.0,
+    "ligand_iptm": 0.0,
+    "protein_iptm": 0.0,
+    "complex_plddt": 0.5636276602745056,
+    "complex_iplddt": 0.5636276602745056,
+    "complex_pde": 1.7799397706985474,
+    "complex_ipde": 0.0,
+    "chains_ptm": {
+      "0": 0.5514147281646729
+    },
+    "pair_chains_iptm": {
+      "0": {
+        "0": 0.5514147281646729
+      }
+    }
+  },
+  "stages_s": {},
+  "proc": {
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_seconds": 149.38464858800035,
+    "peak_vram_mib": 6883.0,
+    "peak_board_vram_mib": 6883.0,
+    "is_oom": false,
+    "is_qc_fail": false
+  },
+  "batch_total_wall_seconds": 149.38464858800035,
+  "batch_shared_load_s": {}
+}

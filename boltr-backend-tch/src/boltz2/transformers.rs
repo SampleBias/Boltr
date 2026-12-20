@@ -262,6 +262,13 @@ impl DiffusionTransformer {
         }
     }
 
+    /// Enable or disable fused SDPA on all diffusion transformer layers.
+    pub fn set_use_sdpa(&mut self, enabled: bool) {
+        for layer in &mut self.layers {
+            layer.pair_bias_attn.set_use_sdpa(enabled);
+        }
+    }
+
     /// Pre-slice `[B, Q, K, L*H]` pair bias and fuse `(1 - key_mask) * (-inf)` into one
     /// contiguous `[B, H, Q, K]` float32 tensor per layer.
     pub fn prepare_combined_biases(&self, bias: &Tensor, key_mask_2d: &Tensor) -> Vec<Tensor> {
@@ -373,6 +380,10 @@ impl AtomTransformer {
             attn_window_keys,
             diffusion_transformer,
         }
+    }
+
+    pub fn set_use_sdpa(&mut self, enabled: bool) {
+        self.diffusion_transformer.set_use_sdpa(enabled);
     }
 
     #[must_use]

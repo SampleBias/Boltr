@@ -85,36 +85,69 @@ impl PairWeightedAveraging {
 
     /// `m`: `[B, S, N, c_m]`, `z`: `[B, N, N, c_z]`, `pair_mask`: `[B, N, N]` (float 0/1).
     pub fn forward(&self, m: &Tensor, z: &Tensor, pair_mask: &Tensor) -> Tensor {
-        let m = self.norm_m.forward(m);
-        let z = self.norm_z.forward(z);
+        let s_dim = m.size()[1];
+        let n_dim = m.size()[2];
+        // Chunk over MSA depth S when S*N is large to bound [B, H, S, N, c_h] activations.
+        let s_chunk = if s_dim > 128 && s_dim * n_dim > 65_536 {
+            Some((65_536 / n_dim.max(1)).clamp(32, 256))
+        } else {
+            None
+        };
+        self.forward_chunked(m, z, pair_mask, s_chunk)
+    }
 
-        let v = self.proj_m.forward(&m);
-        let v = v.reshape(&[
-            v.size()[0],
-            v.size()[1],
-            v.size()[2],
-            self.num_heads,
-            self.c_h,
-        ]);
-        let v = v.permute(&[0, 3, 1, 2, 4]);
+    pub fn forward_chunked(
+        &self,
+        m: &Tensor,
+        z: &Tensor,
+        pair_mask: &Tensor,
+        s_chunk_size: Option<i64>,
+    ) -> Tensor {
+        let compute_kind = z.kind();
+        let z = self.norm_z.forward(z);
 
         let mut b = self.proj_z.forward(&z);
         b = b.permute(&[0, 3, 1, 2]);
-        let mask_exp = pair_mask.unsqueeze(1);
+        let mask_exp = pair_mask.unsqueeze(1).to_kind(Kind::Float);
         let inv_mask = Tensor::ones_like(&mask_exp) - &mask_exp;
-        b = b + inv_mask * (-self.inf);
-        let w = b.softmax(-1, Kind::Float);
+        let b_f32 = b.to_kind(Kind::Float) + inv_mask * (-self.inf);
+        let w = b_f32.softmax(-1, Kind::Float).to_kind(compute_kind);
 
-        let g = self.proj_g.forward(&m).sigmoid();
+        let batch = m.size()[0];
+        let s_total = m.size()[1];
+        let n = m.size()[2];
+        let chunk = s_chunk_size.unwrap_or(s_total).max(1);
+        let w_5d = w.unsqueeze(2); // [B, H, 1, I, J]
 
-        let o = Tensor::einsum("bhij,bhsjd->bhsid", &[&w, &v], None::<i64>);
-        let o = o.permute(&[0, 2, 3, 1, 4]);
-        let o = o.reshape(&[
-            o.size()[0],
-            o.size()[1],
-            o.size()[2],
-            self.num_heads * self.c_h,
-        ]);
-        self.proj_o.forward(&(g * o))
+        let run_chunk = |m_slice: &Tensor| -> Tensor {
+            let s_len = m_slice.size()[1];
+            let m_norm = self.norm_m.forward(m_slice);
+            let v = self
+                .proj_m
+                .forward(&m_norm)
+                .reshape(&[batch, s_len, n, self.num_heads, self.c_h])
+                .permute(&[0, 3, 1, 2, 4]); // [B, H, S_chunk, J, D]
+            let g = self.proj_g.forward(&m_norm).sigmoid();
+            // [B, H, 1, I, J] @ [B, H, S_chunk, J, D] -> [B, H, S_chunk, I, D]
+            let o = w_5d.matmul(&v).permute(&[0, 2, 3, 1, 4]).reshape(&[
+                batch,
+                s_len,
+                n,
+                self.num_heads * self.c_h,
+            ]);
+            self.proj_o.forward(&(g * o))
+        };
+
+        if chunk >= s_total {
+            return run_chunk(m);
+        }
+        let mut pieces = Vec::with_capacity(((s_total + chunk - 1) / chunk) as usize);
+        let mut start = 0;
+        while start < s_total {
+            let len = chunk.min(s_total - start);
+            pieces.push(run_chunk(&m.narrow(1, start, len)));
+            start += len;
+        }
+        Tensor::cat(&pieces, 1)
     }
 }

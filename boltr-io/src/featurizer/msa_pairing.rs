@@ -400,4 +400,160 @@ mod tests {
         assert_eq!(paired[[0, 1]], 0);
         assert_eq!(del.sum(), 0);
     }
+
+    #[test]
+    fn a3m_taxonomy_headers_enable_cross_chain_pairing() {
+        use crate::a3m::parse_a3m_str;
+        use crate::structure_v2::{AtomV2Row, ChainRow, ResidueRow, StructureV2Tables};
+        use rand::SeedableRng;
+
+        // Two 2-residue protein chains A (AC) and B (DE) sharing OX=9606 and TaxID=511145 hits.
+        let msa_a = parse_a3m_str(
+            ">query_A\nAC\n>UniRef100_A1 OS=Human OX=9606\nAD\n>UniRef90_A2 TaxID=511145\nAE\n>unpaired_A\nAF\n",
+            None,
+        )
+        .unwrap();
+        let msa_b = parse_a3m_str(
+            ">query_B\nDE\n>UniRef100_B1 TaxID=511145\nDF\n>UniRef100_B2 OS=Human OX=9606\nDG\n>unpaired_B\nDH\n",
+            None,
+        )
+        .unwrap();
+
+        let tid = |c: char| crate::boltz_const::prot_letter_to_token_id(c).unwrap() as i8;
+        let structure = StructureV2Tables {
+            atoms: vec![AtomV2Row {
+                name: "CA".to_string(),
+                coords: [0.0, 0.0, 0.0],
+                is_present: true,
+                bfactor: 0.0,
+                plddt: 0.0,
+            }],
+            residues: vec![
+                ResidueRow {
+                    name: "ALA".into(),
+                    res_type: tid('A'),
+                    res_idx: 0,
+                    atom_idx: 0,
+                    atom_num: 1,
+                    atom_center: 0,
+                    atom_disto: 0,
+                    is_standard: true,
+                    is_present: true,
+                },
+                ResidueRow {
+                    name: "CYS".into(),
+                    res_type: tid('C'),
+                    res_idx: 1,
+                    atom_idx: 0,
+                    atom_num: 1,
+                    atom_center: 0,
+                    atom_disto: 0,
+                    is_standard: true,
+                    is_present: true,
+                },
+                ResidueRow {
+                    name: "ASP".into(),
+                    res_type: tid('D'),
+                    res_idx: 0,
+                    atom_idx: 0,
+                    atom_num: 1,
+                    atom_center: 0,
+                    atom_disto: 0,
+                    is_standard: true,
+                    is_present: true,
+                },
+                ResidueRow {
+                    name: "GLU".into(),
+                    res_type: tid('E'),
+                    res_idx: 1,
+                    atom_idx: 0,
+                    atom_num: 1,
+                    atom_center: 0,
+                    atom_disto: 0,
+                    is_standard: true,
+                    is_present: true,
+                },
+            ],
+            chains: vec![
+                ChainRow {
+                    name: "A".into(),
+                    mol_type: 0,
+                    sym_id: 0,
+                    asym_id: 0,
+                    entity_id: 0,
+                    atom_idx: 0,
+                    atom_num: 1,
+                    res_idx: 0,
+                    res_num: 2,
+                    cyclic_period: 0,
+                },
+                ChainRow {
+                    name: "B".into(),
+                    mol_type: 0,
+                    sym_id: 0,
+                    asym_id: 1,
+                    entity_id: 1,
+                    atom_idx: 0,
+                    atom_num: 1,
+                    res_idx: 2,
+                    res_num: 2,
+                    cyclic_period: 0,
+                },
+            ],
+            chain_mask: vec![true, true],
+            coords: vec![[0.0, 0.0, 0.0]],
+            ensemble: vec![],
+            ensemble_atom_coord_idx: 0,
+            bonds: vec![],
+        };
+        let mk_tok =
+            |idx: i32, asym_id: i32, entity_id: i32, res_idx: i32, res_type: i8| TokenData {
+                token_idx: idx,
+                atom_idx: 0,
+                atom_num: 1,
+                res_idx,
+                res_type: i32::from(res_type),
+                res_name: "ALA".into(),
+                sym_id: 0,
+                asym_id,
+                entity_id,
+                mol_type: 0,
+                center_idx: 0,
+                disto_idx: 0,
+                center_coords: [0.0; 3],
+                disto_coords: [0.0; 3],
+                resolved_mask: true,
+                disto_mask: true,
+                modified: false,
+                frame_rot: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+                frame_t: [0.0; 3],
+                frame_mask: true,
+                cyclic_period: 0,
+                affinity_mask: false,
+            };
+        let tokens = vec![
+            mk_tok(0, 0, 0, 0, tid('A')),
+            mk_tok(1, 0, 0, 1, tid('C')),
+            mk_tok(2, 1, 1, 0, tid('D')),
+            mk_tok(3, 1, 1, 1, tid('E')),
+        ];
+        let mut msas = HashMap::new();
+        msas.insert(0, msa_a);
+        msas.insert(1, msa_b);
+
+        let mut rng = rand::rngs::StdRng::seed_from_u64(0);
+        let (_msa, _del, paired) =
+            construct_paired_msa(&tokens, &structure, &msas, &mut rng, 16, 8, 16, false);
+        // `paired` has shape `(n_tokens, n_rows)`:
+        // col 0 = query (paired), cols 1 & 2 = OX=9606 & TaxID=511145 cross-chain paired hits.
+        assert_eq!(paired[[0, 0]], 1);
+        assert_eq!(paired[[2, 0]], 1);
+        assert_eq!(paired[[0, 1]], 1);
+        assert_eq!(paired[[2, 1]], 1);
+        assert_eq!(paired[[0, 2]], 1);
+        assert_eq!(paired[[2, 2]], 1);
+        // Remaining unpaired rows are marked 0.
+        assert_eq!(paired[[0, 3]], 0);
+        assert_eq!(paired[[2, 3]], 0);
+    }
 }

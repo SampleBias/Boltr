@@ -351,6 +351,22 @@ struct PredictOptions {
     #[arg(long)]
     checkpoint: Option<PathBuf>,
 
+    /// Compute precision policy: `fp32` (default, bit-exact replay), `bf16-trunk` (BF16 trunk + FP32 diffusion/confidence), or `bf16` (BF16 trunk + denoiser + confidence stack, FP32 sampler/heads).
+    #[arg(long, default_value = "fp32")]
+    precision: String,
+
+    /// Enable fused SDPA attention and batched-GEMM triangle fast paths.
+    #[arg(long, alias = "use-sdpa", default_value_t = false)]
+    fast_kernels: bool,
+
+    /// Force full SHA-256 re-hashing of the checkpoint file instead of reusing a matching file-identity receipt.
+    #[arg(long, default_value_t = false)]
+    verify_checkpoint: bool,
+
+    /// Geometry QC export policy: `advisory` (default; export unmodified confidence-matched coordinates with full QC diagnostics, rejecting only non-finite/catastrophic coords), `relax` (relax failed samples while preserving output), or `strict` (hard-gate rejection on any QC warning).
+    #[arg(long, default_value = "advisory")]
+    qc_policy: String,
+
     /// Custom affinity checkpoint path.
     #[arg(long)]
     affinity_checkpoint: Option<PathBuf>,
@@ -739,6 +755,31 @@ impl PredictOptions {
                 bail!("unrecognized Boltz method {method:?}");
             }
         }
+        if !matches!(
+            self.precision.trim().to_ascii_lowercase().as_str(),
+            "fp32"
+                | "f32"
+                | "float32"
+                | "bf16-trunk"
+                | "bf16_trunk"
+                | "mixed"
+                | "bf16"
+                | "bfloat16"
+        ) {
+            bail!(
+                "unsupported precision {:?}; expected one of: fp32, bf16-trunk, bf16",
+                self.precision
+            );
+        }
+        if !matches!(
+            self.qc_policy.trim().to_ascii_lowercase().as_str(),
+            "advisory" | "warn" | "relax" | "strict"
+        ) {
+            bail!(
+                "unsupported qc-policy {:?}; expected one of: advisory, relax, strict",
+                self.qc_policy
+            );
+        }
         if self.num_samples == Some(0)
             || self.max_msa_seqs == 0
             || self.diffusion_samples.is_some_and(|n| n < 1)
@@ -756,14 +797,6 @@ impl PredictOptions {
     fn validate_capabilities(&self, input: &boltr_io::BoltzInput) -> Result<()> {
         if self.affinity || input.affinity_binder().is_some() {
             bail!("native affinity prediction is not supported by this worker");
-        }
-        if !self.spike_only
-            && (self.use_potentials
-                || self.constraints_dir.is_some()
-                || input.constraints.as_ref().is_some_and(|v| !v.is_empty())
-                || input.templates.iter().flatten().any(|t| t.force))
-        {
-            bail!("native constraint/potential gradients are not implemented; use upstream Boltz for constrained requests");
         }
         Ok(())
     }
@@ -843,11 +876,16 @@ async fn predict_entry(
         let (resolved_device, _) = device_resolve::resolve_predict_device(&device_in)?;
         let preloaded = if records.len() > 1 && !options.spike_only {
             let cache = resolve_cache_dir(options.cache_dir.as_deref());
-            Some(predict_tch::LoadedPredictModel::load(
+            let precision =
+                boltr_backend_tch::InferencePrecision::from_cli_str(&options.precision)?;
+            Some(predict_tch::LoadedPredictModel::load_with_options(
                 &cache,
                 options.checkpoint.as_deref(),
                 &resolved_device,
                 options.step_scale,
+                precision,
+                options.fast_kernels,
+                options.verify_checkpoint,
             )?)
         } else {
             None
@@ -915,6 +953,10 @@ async fn predict_flow_single(
         max_msa_seqs,
         num_samples,
         ref checkpoint,
+        ref precision,
+        fast_kernels,
+        verify_checkpoint,
+        ref qc_policy,
         ref affinity_checkpoint,
         affinity_mw_correction,
         sampling_steps_affinity,
@@ -959,7 +1001,12 @@ async fn predict_flow_single(
         tracing::info!(device = %device, "device");
     }
     tracing::debug!(strategy = %msa_pairing_strategy, "MSA pairing strategy");
-    let effective_num_samples = num_samples.unwrap_or(if quality_preset { 2 } else { 1 });
+    let effective_num_samples = diffusion_samples
+        .map(usize::try_from)
+        .transpose()
+        .context("diffusion_samples exceeds the supported range")?
+        .or(num_samples)
+        .unwrap_or(if quality_preset { 2 } else { 1 });
 
     let input_path = Path::new(&input);
     tracing::info!(
@@ -1252,6 +1299,10 @@ async fn predict_flow_single(
             max_msa_seqs,
             num_samples: effective_num_samples,
             checkpoint: checkpoint.clone(),
+            precision: boltr_backend_tch::InferencePrecision::from_cli_str(precision)?,
+            fast_kernels,
+            verify_checkpoint,
+            qc_policy: predict_tch::QcPolicy::from_cli_str(qc_policy)?,
             affinity_checkpoint: affinity_checkpoint.clone(),
             affinity_mw_correction,
             sampling_steps_affinity,

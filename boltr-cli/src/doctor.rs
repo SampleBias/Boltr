@@ -7,6 +7,8 @@ use serde::Serialize;
 pub struct DoctorJson {
     /// `boltr` was built with `--features tch`.
     pub tch_feature: bool,
+    /// `boltr` was built with `--features cuda-kernels` (custom fused Pairformer CUDA kernels).
+    pub cuda_triangle_kernels: bool,
     /// Minimal CPU tensor op succeeded (only when `tch_feature`).
     pub libtorch_runtime_ok: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -31,6 +33,10 @@ pub fn run(json: bool, require_device: Option<&str>) -> Result<()> {
     } else {
         println!("Boltr doctor");
         println!("  tch feature linked: {}", out.tch_feature);
+        println!(
+            "  fused CUDA triangle kernels linked: {}",
+            out.cuda_triangle_kernels
+        );
         match out.libtorch_runtime_ok {
             Some(true) => println!("  LibTorch runtime: OK (CPU tensor smoke)"),
             Some(false) => println!(
@@ -97,6 +103,7 @@ fn doctor_payload() -> DoctorJson {
                 };
                 DoctorJson {
                     tch_feature: true,
+                    cuda_triangle_kernels: boltr_backend_tch::cuda_kernels::is_compiled(),
                     libtorch_runtime_ok: Some(true),
                     libtorch_error: None,
                     cuda_available: Some(cuda),
@@ -111,6 +118,7 @@ fn doctor_payload() -> DoctorJson {
             }
             Err(e) => DoctorJson {
                 tch_feature: true,
+                cuda_triangle_kernels: boltr_backend_tch::cuda_kernels::is_compiled(),
                 libtorch_runtime_ok: Some(false),
                 libtorch_error: Some(e),
                 cuda_available: None,
@@ -124,6 +132,7 @@ fn doctor_payload() -> DoctorJson {
     {
         DoctorJson {
             tch_feature: false,
+            cuda_triangle_kernels: false,
             libtorch_runtime_ok: None,
             libtorch_error: None,
             cuda_available: None,

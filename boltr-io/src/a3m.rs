@@ -23,7 +23,7 @@ pub struct A3mSequenceMeta {
     pub del_end: usize,
 }
 
-/// Boltz-style MSA after A3M parse (taxonomy not loaded; `taxonomy_id` is always `-1`).
+/// Boltz-style MSA after A3M parse (extracts numeric taxonomy IDs from headers when present; `-1` otherwise).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct A3mMsa {
     pub residues: Vec<i32>,
@@ -105,6 +105,64 @@ pub fn msa_sequence_dedup_key(line: &str) -> String {
         .to_uppercase()
 }
 
+/// Extract a positive NCBI/UniRef numeric taxonomy ID from an A3M FASTA header line.
+///
+/// Recognizes explicit taxonomy annotations (`OX=`, `TaxID=`, `tax_id=`, `taxonomy=`, `taxon=`,
+/// `taxid:`, `taxid|`) at token boundaries while ignoring accessions, bitscores, and numeric
+/// ColabFold query labels (`>101`). Returns `-1` when no valid positive taxonomy ID is present.
+pub fn extract_a3m_taxonomy_id(header: &str) -> i32 {
+    let body = header.trim().strip_prefix('>').unwrap_or(header.trim());
+    if body.is_empty() {
+        return -1;
+    }
+    let bytes = body.as_bytes();
+    const PREFIXES: &[&str] = &[
+        "ox=",
+        "taxid=",
+        "tax_id=",
+        "taxonomy=",
+        "taxon=",
+        "taxid:",
+        "taxid|",
+    ];
+
+    let lower = body.to_ascii_lowercase();
+    for prefix in PREFIXES {
+        let mut search_from = 0usize;
+        while let Some(rel) = lower[search_from..].find(prefix) {
+            let start = search_from + rel;
+            let at_boundary = start == 0
+                || matches!(
+                    bytes[start - 1],
+                    b' ' | b'\t' | b'|' | b';' | b',' | b'/' | b'(' | b'['
+                );
+            let digits_start = start + prefix.len();
+            if at_boundary && digits_start < bytes.len() {
+                let digits_end = bytes[digits_start..]
+                    .iter()
+                    .take_while(|b| b.is_ascii_digit())
+                    .count()
+                    + digits_start;
+                let ends_cleanly = digits_end > digits_start
+                    && (digits_end == bytes.len()
+                        || matches!(
+                            bytes[digits_end],
+                            b' ' | b'\t' | b'|' | b';' | b',' | b'/' | b')' | b']'
+                        ));
+                if ends_cleanly {
+                    if let Ok(id) = body[digits_start..digits_end].parse::<i32>() {
+                        if id > 0 {
+                            return id;
+                        }
+                    }
+                }
+            }
+            search_from = start + 1;
+        }
+    }
+    -1
+}
+
 /// Parse A3M from any buffered line iterator (no `>` line consumed before start).
 pub fn parse_a3m_lines<I>(lines: I, max_seqs: Option<usize>) -> Result<A3mMsa>
 where
@@ -117,6 +175,7 @@ where
 
     let mut seq_idx: i32 = 0;
     let mut expect_seq = false;
+    let mut current_taxonomy_id: i32 = -1;
 
     for line in lines {
         let line = line?;
@@ -125,6 +184,7 @@ where
             continue;
         }
         if line.starts_with('>') {
+            current_taxonomy_id = extract_a3m_taxonomy_id(line);
             expect_seq = true;
             continue;
         }
@@ -147,7 +207,12 @@ where
 
         sequences.push(A3mSequenceMeta {
             seq_idx,
-            taxonomy_id: -1,
+            // Query sequence (row 0) is paired structurally by position, matching CSV/Boltz.
+            taxonomy_id: if seq_idx == 0 {
+                -1
+            } else {
+                current_taxonomy_id
+            },
             res_start,
             res_end,
             del_start,
@@ -237,5 +302,47 @@ mod tests {
         assert_eq!(m.sequences.len(), 1);
         assert_eq!(m.residues.len(), 3);
         assert_eq!(m.deletions, vec![(1_i32, 2_i32)]);
+    }
+
+    #[test]
+    fn extracts_taxonomy_ids_from_uniref_and_ncbi_headers_without_false_positives() {
+        assert_eq!(
+            extract_a3m_taxonomy_id(
+                ">UniRef100_P12345 Some protein OS=Homo sapiens OX=9606 GN=FOO"
+            ),
+            9606
+        );
+        assert_eq!(
+            extract_a3m_taxonomy_id(">UniRef90_Q9Y261 Cluster TaxID=511145 RepID=ABC"),
+            511145
+        );
+        assert_eq!(
+            extract_a3m_taxonomy_id(">tr|A0A001|taxid|10090|desc"),
+            10090
+        );
+        assert_eq!(extract_a3m_taxonomy_id(">hit;taxon=7227;len=50"), 7227);
+        // Numeric ColabFold query labels and bitscores must NOT be misparsed as taxonomy IDs.
+        assert_eq!(extract_a3m_taxonomy_id(">101"), -1);
+        assert_eq!(
+            extract_a3m_taxonomy_id(
+                ">UniRef100_A0A133UX46\t147\t0.375\t1.579E-37\t10\t121\t127\t310\t415\t618"
+            ),
+            -1
+        );
+        assert_eq!(extract_a3m_taxonomy_id(">hit OX=0"), -1);
+        assert_eq!(extract_a3m_taxonomy_id(">hit FOOBOX=9606"), -1);
+
+        let raw = concat!(
+            ">query OX=9606\nACDE\n",
+            ">UniRef100_A OS=Human OX=9606\nACDF\n",
+            ">UniRef90_B TaxID=511145\nACDG\n",
+            ">UniRef100_C\t120\t0.5\nACDH\n",
+        );
+        let m = parse_a3m_str(raw, None).unwrap();
+        assert_eq!(m.sequences.len(), 4);
+        assert_eq!(m.sequences[0].taxonomy_id, -1); // query always -1
+        assert_eq!(m.sequences[1].taxonomy_id, 9606);
+        assert_eq!(m.sequences[2].taxonomy_id, 511145);
+        assert_eq!(m.sequences[3].taxonomy_id, -1);
     }
 }

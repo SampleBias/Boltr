@@ -9,6 +9,7 @@ repository.workspace = true
 [features]
 default = []
 tch-backend = ["tch"]
+cuda-kernels = ["tch-backend"]
 
 [dependencies]
 tch = { version = "0.16", optional = true, features = ["download-libtorch"] }
@@ -54,6 +55,14 @@ required-features = ["tch-backend"]
 
 [[test]]
 name = "trunk_init_golden"
+required-features = ["tch-backend"]
+
+[[test]]
+name = "phase2_perf_parity"
+required-features = ["tch-backend"]
+
+[[test]]
+name = "phase3_potentials_parity"
 required-features = ["tch-backend"]
 
 [[bin]]

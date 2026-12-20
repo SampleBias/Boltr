@@ -90,11 +90,16 @@ impl MsaLayerBlock {
         chunk_size_tri_attn: Option<i64>,
         use_kernels: bool,
     ) -> (Tensor, Tensor) {
-        let msa_drop = msa_dropout_mask(self.msa_dropout, m, training);
         let pwa = self.pair_weighted_averaging.forward(m, z, pair_mask);
         let m = {
-            let m1 = m + msa_drop * pwa;
-            let m2 = self.msa_transition.forward(&m1, None);
+            let m1 = if !training || self.msa_dropout == 0.0 {
+                m + pwa
+            } else {
+                let msa_drop = msa_dropout_mask(self.msa_dropout, m, training).to_kind(m.kind());
+                m + msa_drop * pwa
+            };
+            let msa_chunk = if m1.size()[1] > 128 { Some(128) } else { None };
+            let m2 = self.msa_transition.forward(&m1, msa_chunk);
             m1 + m2
         };
 
@@ -222,13 +227,18 @@ impl MsaModule {
         if self.use_paired_feature {
             pieces.push(feats.msa_paired.unsqueeze(-1).to_kind(Kind::Float));
         }
-        let m_cat = Tensor::cat(&pieces, -1);
+        let m_cat = Tensor::cat(&pieces, -1).to_kind(z.kind());
         let m_lin = self.msa_proj.forward(&m_cat);
-        let s_lin = self.s_proj.forward(s).unsqueeze(1);
+        let s_k = if s.kind() == z.kind() {
+            s.shallow_clone()
+        } else {
+            s.to_kind(z.kind())
+        };
+        let s_lin = self.s_proj.forward(&s_k).unsqueeze(1);
         let mut m = m_lin + s_lin;
 
         let msa_mask_f = feats.msa_mask.to_kind(Kind::Float);
-        let tm = feats.token_pad_mask;
+        let tm = feats.token_pad_mask.to_kind(z.kind());
         let pair_mask = tm.unsqueeze(2) * tm.unsqueeze(1);
 
         let mut z = z.shallow_clone();

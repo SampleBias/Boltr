@@ -1,0 +1,50 @@
+{
+  "row_id": "boltr_p1_fp32:cold:9xjq:s42:n1",
+  "row": {
+    "engine": "boltr",
+    "config": "boltr_p1_fp32",
+    "revision": "e3c7d55",
+    "target": "9xjq",
+    "modality": "protein_ligand",
+    "tokens": 325,
+    "seed": 42,
+    "diffusion_samples": 1,
+    "run_mode": "cold",
+    "status": "error",
+    "wall_seconds": 31.83431126799951,
+    "load_seconds": 20.04752,
+    "verify_seconds": 12.923055,
+    "trunk_seconds": null,
+    "denoise_seconds": null,
+    "confidence_seconds": null,
+    "peak_vram_mib": 2641.0,
+    "ca_lddt": null,
+    "ca_lddt_raw": null,
+    "tm_score": null,
+    "ca_rmsd": null,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null,
+    "confidence_score": null,
+    "iptm": null,
+    "qc_passed": null
+  },
+  "scores": {},
+  "raw_scores": {},
+  "confidence": {},
+  "stages_s": {
+    "checkpoint_verification": 12.923055,
+    "model_construction_and_weight_load": 7.124465
+  },
+  "proc": {
+    "exit_code": 1,
+    "timed_out": false,
+    "wall_seconds": 31.83431126799951,
+    "peak_vram_mib": 2641.0,
+    "peak_board_vram_mib": 2641.0,
+    "is_oom": false,
+    "is_qc_fail": false
+  }
+}

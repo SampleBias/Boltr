@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "9smt",
+      "pdb_id": "9SMT",
+      "modality": "monomer_empty_msa",
+      "reference_cif": "references/9smt.cif",
+      "reference_cif_sha256": "0d8f6480a9e025e96bcd22ee3fd2ad713685ef507a338020d114f1b977c702d9",
+      "tokens": 127,
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "A",
+          "kind": "protein",
+          "sequence": "SSLKEKFEEYEKFGPRILGLWQEARDAFEAGDLARVDELLRELKEILRKDLKLAEEMKKEAEEAGNKEAVELLEEQLEGLKKIQAMFEEAVEAFRAGDRERFGELLEKIIEEGKALLPNVEKIKEAI",
+          "msa": "empty"
+        }
+      ]
+    },
+    {
+      "id": "9wgh",
+      "pdb_id": "9WGH",
+      "modality": "monomer_empty_msa",
+      "reference_cif": "references/9wgh.cif",
+      "reference_cif_sha256": "1b069f80a74b2cb28f27b19472e181a0d34b5ae5e9a2d1ffdd907741b350841c",
+      "tokens": 128,
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "A",
+          "kind": "protein",
+          "sequence": "PGHMEQVLSLEPQHELKFRGPFTDVVTTNLKLGNPTDRNVCFKVKTTAPRRYCVRPNSGIIDAGASINVSVMLQPFDYDPNEKSKHKFMVQSMFAPTDTSDMEAVWKEAKPEDLMDSKLRCVFELPAE",
+          "msa": "empty"
+        }
+      ]
+    },
+    {
+      "id": "9smt_msa",
+      "pdb_id": "9SMT",
+      "modality": "monomer_msa",
+      "reference_cif": "references/9smt.cif",
+      "reference_cif_sha256": "0d8f6480a9e025e96bcd22ee3fd2ad713685ef507a338020d114f1b977c702d9",
+      "tokens": 127,
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "A",
+          "kind": "protein",
+          "sequence": "SSLKEKFEEYEKFGPRILGLWQEARDAFEAGDLARVDELLRELKEILRKDLKLAEEMKKEAEEAGNKEAVELLEEQLEGLKKIQAMFEEAVEAFRAGDRERFGELLEKIIEEGKALLPNVEKIKEAI",
+          "msa": "msas/9smt_A.a3m"
+        }
+      ]
+    },
+    {
+      "id": "9lvn",
+      "pdb_id": "9LVN",
+      "modality": "long_monomer",
+      "reference_cif": "references/9lvn.cif",
+      "reference_cif_sha256": "c3f191d9d4ed38cf619cce2899c4eb160bdaeb712507189656291afc6489f0f7",
+      "tokens": 502,
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "A",
+          "kind": "protein",
+          "sequence": "ATPHLDAVEQTLRQVSPGLEGRVWERTAGNALDAPAGDPAGWLLQTPGCWGDANCAERTGTKRLLARMTENISKATRTVDISTLAPFPNGAFQDAIVAGLKKSVENGNKPKVRVLVGAAPVYHMNVLPSKYRDDLRDKLGKAADGLTLNVASMTTSKTAFSWNHSKLLVVDGQSAITGGINSWKDDYVDTTHPVSDVDLALTGPAAGSAGRYLDQLWTWTCENKSNIASVWFAASPGAGCMPTMEKDANPVPAAATGNVPVIAVGGLGVGIKDSDPSSAFKPELPSAPDTKCVVGLHDNTNADRDYDTVNPEESALRALVGSARSHVEISQQDLNATCPPLPRYDVRLYDALAAKLAAGVKVRIVVSDPENRGAVGSGGYSQIKSLNEISDLLRNRLSLLPGGAQGAKTAMCGNLQLATARSSDSAKWADGKPYAQHHKLVSVDDSAFYIGSKNLYPSWLQDFGYIVESPEAARQLDAELLAPQWKYSQATATFDYARGICQ",
+          "msa": "msas/9lvn_A.a3m"
+        }
+      ]
+    },
+    {
+      "id": "9lvn_tmpl",
+      "pdb_id": "9LVN",
+      "modality": "templated_monomer",
+      "reference_cif": "references/9lvn.cif",
+      "reference_cif_sha256": "c3f191d9d4ed38cf619cce2899c4eb160bdaeb712507189656291afc6489f0f7",
+      "tokens": 502,
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "A",
+          "kind": "protein",
+          "sequence": "ATPHLDAVEQTLRQVSPGLEGRVWERTAGNALDAPAGDPAGWLLQTPGCWGDANCAERTGTKRLLARMTENISKATRTVDISTLAPFPNGAFQDAIVAGLKKSVENGNKPKVRVLVGAAPVYHMNVLPSKYRDDLRDKLGKAADGLTLNVASMTTSKTAFSWNHSKLLVVDGQSAITGGINSWKDDYVDTTHPVSDVDLALTGPAAGSAGRYLDQLWTWTCENKSNIASVWFAASPGAGCMPTMEKDANPVPAAATGNVPVIAVGGLGVGIKDSDPSSAFKPELPSAPDTKCVVGLHDNTNADRDYDTVNPEESALRALVGSARSHVEISQQDLNATCPPLPRYDVRLYDALAAKLAAGVKVRIVVSDPENRGAVGSGGYSQIKSLNEISDLLRNRLSLLPGGAQGAKTAMCGNLQLATARSSDSAKWADGKPYAQHHKLVSVDDSAFYIGSKNLYPSWLQDFGYIVESPEAARQLDAELLAPQWKYSQATATFDYARGICQ",
+          "msa": "msas/9lvn_A.a3m"
+        }
+      ],
+      "templates": [
+        {
+          "cif": "templates/1v0r.cif",
+          "chain_id": "A",
+          "template_id": "A"
+        }
+      ],
+      "template_sha256": "ef37304e363f99e1cfb8409c44bdba19c39fc2f0e87b8bf5d3000a01bba6582b"
+    },
+    {
+      "id": "9scd",
+      "pdb_id": "9SCD",
+      "modality": "heterodimer",
+      "reference_cif": "references/9scd.cif",
+      "reference_cif_sha256": "fc4828e7f52f7dc8a92b541bb28568cf339d197350f5e5e484d5e5c85ea76c43",
+      "tokens": 428,
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "D",
+          "kind": "protein",
+          "sequence": "MDIGILSSLKPAQSFRDNSLGSFINSIDYSDSGEYVATTCSADDTVQIYDALDPKQVHTITCFETGIEVARFTHHDHNLLLSTTKGNKDIQYVSIYDNKRISYFSGHTDIVSSIEVSPIEDQFVSTANDKTLKLWKMNQSSRCLGNLDLPSLGIPAYDPTGLVFAVACHSLSRIFLYDVRNYGSDPFSTFTIDDSRYLSRFSFPPMMPEWKHMEFSNDGKCILLSTRANVHYILDAFSGDVLSRLEDFQELPFSNNFHGGSTTFVPQGNFVIGSADDRTLNVWNLRHTFHHKGKTRPPEHRIVSQSIINPGLVKYNPRYDQLLTAGSQLVFWLPEKYALTS",
+          "msa": "msas/9scd_A_paired.csv"
+        },
+        {
+          "id": "B",
+          "ref_chain": "C",
+          "kind": "protein",
+          "sequence": "MEIIWYKPVPIKFEISKDEIHPRGYKCGGNERNLTPEATSEIEREKNESKDISTFNIILDLPVIREFDDSRPPAHIKLVSSEDLYFQ",
+          "msa": "msas/9scd_B_paired.csv"
+        }
+      ]
+    },
+    {
+      "id": "33zj",
+      "pdb_id": "33ZJ",
+      "modality": "heterodimer",
+      "reference_cif": "references/33zj.cif",
+      "reference_cif_sha256": "8729d1424b00e469088cc6b3970f11c4d54b1da466f95b31a0d29c35321f7ca1",
+      "tokens": 249,
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "C",
+          "kind": "protein",
+          "sequence": "MITQVAKDYATCSECYAELLIYPGLIHPDEITRLLGISATQINIAGTSVINSRGKAREIKISGWFLSSKDNIDSKDLRDHIDWIMMQLSESKDALHEIQNTRNVKMTLKCTWRSKDGHSGPVLWPQQMIAISAFGLECSFDIYFDDQ",
+          "msa": "msas/33zj_A_paired.csv"
+        },
+        {
+          "id": "B",
+          "ref_chain": "B",
+          "kind": "protein",
+          "sequence": "GAAMLPVPPSVGAAGRVPNVLQSGGNTLNKSTANALNESLGESMTSREWGRALEALKKDNGLRNDFYGRILDNGNYVDKSGNIIGNIGDYVPGSHHHHHHHH",
+          "msa": "msas/33zj_B_paired.csv"
+        }
+      ]
+    },
+    {
+      "id": "9xrk",
+      "pdb_id": "9XRK",
+      "modality": "protein_ligand",
+      "reference_cif": "references/9xrk.cif",
+      "reference_cif_sha256": "b49d62eacff16c9fe26d9c250bd7e92661b315cda8c0d609b83e917e0bf16674",
+      "tokens": 341,
+      "ligand": {
+        "ccd": "O5F",
+        "smiles": "C[C@@H](c1ccc2ccccc2c1)NC(=O)c3cccc4c3n(c(n4)c5cncc6c5cccc6)CCCC(=O)NC",
+        "heavy_atoms": 41
+      },
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "A",
+          "kind": "protein",
+          "sequence": "GFRKMAFPSGKVEGCMVQVTCGTTTLNGLWLDDTVYCPRHVICTAEDMLNPNYEDLLIRKSNHSFLVQAGNVQLRVIGHSMQNCLLRLKVDTSNPKTPKYKFVRIQPGQTFSVLACYNGSPSGVYQCAMRPNHTIKGSFLNGSCGSVGFNIDYDCVSFCYMHHMELPTGVHAGTDLEGKFYGPFVDRQTAQAAGTDTTITLNVLAWLYAAVINGDRWFLNRFTTTLNDFNLVAMKYNYEPLTQDHVDILGPLSAQTGIAVLDMCAALKELLQNGMNGRTILGSTILEDEFTPFDVVRQCS",
+          "msa": "msas/9xrk_A.a3m"
+        },
+        {
+          "id": "L",
+          "ref_chain": "A",
+          "kind": "ligand",
+          "ccd": "O5F",
+          "smiles": "C[C@@H](c1ccc2ccccc2c1)NC(=O)c3cccc4c3n(c(n4)c5cncc6c5cccc6)CCCC(=O)NC"
+        }
+      ]
+    },
+    {
+      "id": "9xjq",
+      "pdb_id": "9XJQ",
+      "modality": "protein_ligand",
+      "reference_cif": "references/9xjq.cif",
+      "reference_cif_sha256": "e6b939d574d3c7a559c9ca9b5ef355789036dc3a05408c566e41541e47251309",
+      "tokens": 325,
+      "ligand": {
+        "ccd": "A1E0I",
+        "smiles": "C#Cc1ccc(s1)S(=O)(=O)NC(=O)c2ccc(cc2Cl)Cl",
+        "heavy_atoms": 21
+      },
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "A",
+          "kind": "protein",
+          "sequence": "VKPNYALKFTLAGHTKAVSSVKFSPNGEWLASSSADKLIKIWGAYDGKFEKTISGHKLGISDVAWSSDSNLLVSASDDKTLKIWDVSSGKCLKTLKGHSNYVFCCNFNPQSNLIVSGSFDESVRIWDVKTGKCLKTLPAHSDPVSAVHFNRDGSLIVSSSYDGLCRIWDTASGQCLKTLIDDDNPPVSFVKFSPNGKYILAATLDNTLKLWDYSKGKCLKTYTGHKNEKYCIFANFSVTGGKWIVSGSEDNLVYIWNLQTKEIVQKLQGHTDVVISTACHPTENIIASAALENDKTIKLWKSDC",
+          "msa": "msas/9xjq_A.a3m"
+        },
+        {
+          "id": "L",
+          "ref_chain": "A",
+          "kind": "ligand",
+          "ccd": "A1E0I",
+          "smiles": "C#Cc1ccc(s1)S(=O)(=O)NC(=O)c2ccc(cc2Cl)Cl"
+        }
+      ]
+    },
+    {
+      "id": "9sin",
+      "pdb_id": "9SIN",
+      "modality": "scaling_long",
+      "reference_cif": "references/9sin.cif",
+      "reference_cif_sha256": "bfd76205c95bd913473935584769092fc37b38738b78354c4671e05bf321b672",
+      "tokens": 857,
+      "chains": [
+        {
+          "id": "A",
+          "ref_chain": "A",
+          "kind": "protein",
+          "sequence": "MGSSHHHHHHSSGLVPRGSHMASMTGGQQMGRILEKLQNVVYPTDAPFYAPTDGTSDATTALQSAITHCEGKNAVLCINKSFSVSDSLSISSPLIVFAMNEQCGIVSSAPAGHAAVIFNGDNICWNGGFIRGLNQPSSSTIRQDGVLLNGNDCVLDNVSINGFFAKGLHTSNADGSGVGIRDYGTRNTISKCRVEYNKFGISLEGKDGWVLGNYVSNHYRMSSEAKPWDDTSNYWDGIVGGGEWLGVATGYLIDGNEFEDNGQSGIYAGGNGGIFAKNRITNNHIHGNWNRGIDFGVVQRLANSDVYENIITDNIVHNNRAANIWLAGVRDSIINNNNSWFTDDYRSMFAGNFDACVCLTLADGGEKAAPTGNQVNGNRCKTLESDDQISGFTLNITDTARGNQVRDNVLSPIGEAYIPNPELYAVNNIDIPTEFAFTPQLIGGSGVTLGNSSGKLTANGNVFSLSLSISAQSVSSPSGSLTIGYIPGLSGTSVRHHNVRTEFYNNLNTTMQRAQPYVNIGDSADQLRVYRLADGLSKDDLLEYFMSNSDLRMVGDIEIEPYNFSRSVTVVGHSFCTSDVMSTELNRLLGTDIYNFARGGASDVEVAMSQEAITRQYAPVGGSIPASGSVALTPTEVGIFWNGATGKCIFGGIDGTFSTTLVNAGTGETQLVFTRDSAGSAVSVSTTATFAMRPYTRFNTNTIPAGRKHSLHRDDIYIVWGGRNSTDYTRYVSELHTMVANMHTQRFVICPEFPYDTETTGTTGATNLAALNNNLKADFPDNYCQISGVDLLQNFKSKYNPAYAGDVTDIANGITPRSLREDNLHPSETLQPNGLYIGAKVNADFIAQFIKSKGWGG",
+          "msa": "msas/9sin_A.a3m"
+        }
+      ]
+    }
+  ]
+}

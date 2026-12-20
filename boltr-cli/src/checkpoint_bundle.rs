@@ -1,11 +1,12 @@
 //! Bind architecture to the exact exported weights before constructing a model.
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{File, OpenOptions},
     io::ErrorKind,
     path::{Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 
 #[derive(Deserialize)]
@@ -15,6 +16,111 @@ struct Manifest {
     hparams_sha256: String,
     hparams_file: String,
     source_checkpoint_sha256: Option<String>,
+}
+
+/// File-identity receipt avoiding redundant multi-GB SHA-256 re-reads across single-case invocations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct VerifiedFileReceipt {
+    schema_version: u32,
+    checkpoint_sha256: String,
+    hparams_sha256: String,
+    file_len: u64,
+    modified_secs: u64,
+    modified_nanos: u32,
+    unix_dev: Option<u64>,
+    unix_ino: Option<u64>,
+}
+
+const RECEIPT_MIN_BYTES: u64 = 16 * 1024 * 1024;
+
+struct FileIdentity {
+    len: u64,
+    modified_secs: u64,
+    modified_nanos: u32,
+    unix_dev: Option<u64>,
+    unix_ino: Option<u64>,
+}
+
+fn file_identity(path: &Path) -> Result<FileIdentity> {
+    let meta = std::fs::metadata(path).with_context(|| format!("stat {}", path.display()))?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .unwrap_or_default();
+    #[cfg(unix)]
+    let (unix_dev, unix_ino) = {
+        use std::os::unix::fs::MetadataExt;
+        (Some(meta.dev()), Some(meta.ino()))
+    };
+    #[cfg(not(unix))]
+    let (unix_dev, unix_ino) = (None, None);
+    Ok(FileIdentity {
+        len: meta.len(),
+        modified_secs: mtime.as_secs(),
+        modified_nanos: mtime.subsec_nanos(),
+        unix_dev,
+        unix_ino,
+    })
+}
+
+fn receipt_path(checkpoint: &Path) -> Option<PathBuf> {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(checkpoint.file_name()?);
+    name.push(".verified.json");
+    Some(checkpoint.with_file_name(name))
+}
+
+fn receipt_matches(checkpoint: &Path, weights: &Path, manifest: &Manifest, min_bytes: u64) -> bool {
+    let Ok(id) = file_identity(weights) else {
+        return false;
+    };
+    if id.len < min_bytes {
+        return false;
+    }
+    let Some(rpath) = receipt_path(checkpoint) else {
+        return false;
+    };
+    let Ok(bytes) = std::fs::read(rpath) else {
+        return false;
+    };
+    let Ok(r) = serde_json::from_slice::<VerifiedFileReceipt>(&bytes) else {
+        return false;
+    };
+    r.schema_version == 1
+        && r.checkpoint_sha256 == manifest.checkpoint_sha256
+        && r.hparams_sha256 == manifest.hparams_sha256
+        && r.file_len == id.len
+        && r.modified_secs == id.modified_secs
+        && r.modified_nanos == id.modified_nanos
+        && r.unix_dev == id.unix_dev
+        && r.unix_ino == id.unix_ino
+}
+
+fn write_receipt_best_effort(checkpoint: &Path, weights: &Path, manifest: &Manifest) {
+    let Ok(id) = file_identity(weights) else {
+        return;
+    };
+    let Some(rpath) = receipt_path(checkpoint) else {
+        return;
+    };
+    let receipt = VerifiedFileReceipt {
+        schema_version: 1,
+        checkpoint_sha256: manifest.checkpoint_sha256.clone(),
+        hparams_sha256: manifest.hparams_sha256.clone(),
+        file_len: id.len,
+        modified_secs: id.modified_secs,
+        modified_nanos: id.modified_nanos,
+        unix_dev: id.unix_dev,
+        unix_ino: id.unix_ino,
+    };
+    let Ok(payload) = serde_json::to_vec(&receipt) else {
+        return;
+    };
+    let tmp = rpath.with_extension(format!("tmp.{}", std::process::id()));
+    if std::fs::write(&tmp, payload).is_ok() {
+        let _ = std::fs::rename(&tmp, &rpath);
+    }
 }
 
 enum BundleAccess {
@@ -89,6 +195,22 @@ fn reader_access(checkpoint: &Path) -> Result<(BundleAccess, PathBuf)> {
 }
 
 pub fn verify(checkpoint: &Path) -> Result<VerifiedBundle> {
+    let force_rehash = matches!(
+        std::env::var("BOLTR_VERIFY_CHECKPOINT").as_deref(),
+        Ok("1" | "true" | "TRUE")
+    );
+    verify_with_policy(checkpoint, force_rehash)
+}
+
+pub fn verify_with_policy(checkpoint: &Path, force_rehash: bool) -> Result<VerifiedBundle> {
+    verify_with_min_receipt_bytes(checkpoint, force_rehash, RECEIPT_MIN_BYTES)
+}
+
+fn verify_with_min_receipt_bytes(
+    checkpoint: &Path,
+    force_rehash: bool,
+    min_receipt_bytes: u64,
+) -> Result<VerifiedBundle> {
     let (access, weights) = reader_access(checkpoint)?;
     let manifest_path = checkpoint.with_extension("manifest.json");
     let manifest: Manifest = serde_json::from_slice(&std::fs::read(&manifest_path)
@@ -110,10 +232,19 @@ pub fn verify(checkpoint: &Path) -> Result<VerifiedBundle> {
     }
     let hp = checkpoint.parent().context("checkpoint parent")?.join(hp);
     let hparams = std::fs::read(&hp).context("read checkpoint-bound hparams")?;
-    if boltr_io::sha256_file(&weights)? != manifest.checkpoint_sha256
-        || format!("{:x}", Sha256::digest(&hparams)) != manifest.hparams_sha256
-    {
+    if format!("{:x}", Sha256::digest(&hparams)) != manifest.hparams_sha256 {
         bail!("checkpoint/hparams content does not match its export manifest");
+    }
+    if force_rehash || !receipt_matches(checkpoint, &weights, &manifest, min_receipt_bytes) {
+        if boltr_io::sha256_file(&weights)? != manifest.checkpoint_sha256 {
+            bail!("checkpoint/hparams content does not match its export manifest");
+        }
+        write_receipt_best_effort(checkpoint, &weights, &manifest);
+    } else {
+        tracing::info!(
+            path = %checkpoint.display(),
+            "reusing verified checkpoint file-identity receipt (pass --verify-checkpoint to re-hash)"
+        );
     }
     Ok(VerifiedBundle {
         access: Some(access),
@@ -173,5 +304,39 @@ mod tests {
         std::fs::write(&hparams, "{}").unwrap();
         std::fs::write(&checkpoint, "changed").unwrap();
         assert!(verify(&checkpoint).is_err());
+    }
+
+    #[test]
+    fn file_identity_receipt_reuses_unchanged_weights_and_rejects_tampering() {
+        let tmp = tempfile::tempdir().unwrap();
+        let checkpoint = tmp.path().join("model.safetensors");
+        let hparams = tmp.path().join("model.hparams.json");
+        std::fs::write(&checkpoint, "verified weights payload").unwrap();
+        std::fs::write(&hparams, "{}").unwrap();
+        let manifest = serde_json::json!({
+            "schema_version": 1,
+            "checkpoint_sha256": boltr_io::sha256_file(&checkpoint).unwrap(),
+            "hparams_sha256": boltr_io::sha256_file(&hparams).unwrap(),
+            "hparams_file": "model.hparams.json"
+        });
+        std::fs::write(
+            checkpoint.with_extension("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        let first = verify_with_min_receipt_bytes(&checkpoint, false, 1).unwrap();
+        assert!(receipt_path(&checkpoint).unwrap().is_file());
+        drop(first);
+
+        // Second verify with unchanged metadata hits receipt cleanly.
+        let second = verify_with_min_receipt_bytes(&checkpoint, false, 1).unwrap();
+        assert_eq!(second.checkpoint_sha256, manifest["checkpoint_sha256"]);
+        drop(second);
+
+        // Tampering with weight length invalidates receipt and fails closed.
+        std::fs::write(&checkpoint, "tampered").unwrap();
+        assert!(verify_with_min_receipt_bytes(&checkpoint, false, 1).is_err());
+        assert!(verify_with_min_receipt_bytes(&checkpoint, true, 1).is_err());
     }
 }

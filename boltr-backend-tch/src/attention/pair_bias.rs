@@ -36,6 +36,7 @@ pub struct AttentionPairBiasV2 {
     proj_z_layer_norm: Option<tch::nn::LayerNorm>,
     proj_z: Option<tch::nn::Linear>,
     compute_pair_bias: bool,
+    use_sdpa: bool,
 
     device: Device,
 }
@@ -144,8 +145,19 @@ impl AttentionPairBiasV2 {
             proj_z_layer_norm,
             proj_z,
             compute_pair_bias,
+            use_sdpa: false,
             device,
         }
+    }
+
+    /// Enable or disable fused LibTorch `scaled_dot_product_attention`.
+    pub fn set_use_sdpa(&mut self, enabled: bool) {
+        self.use_sdpa = enabled;
+    }
+
+    #[must_use]
+    pub fn use_sdpa(&self) -> bool {
+        self.use_sdpa
     }
 
     /// Forward pass
@@ -157,7 +169,7 @@ impl AttentionPairBiasV2 {
         self.inf
     }
 
-    /// Fast forward path for repeated denoising steps where `[B, H, Q, K]` float32 bias + key-mask
+    /// Fast forward path for repeated denoising steps where `[B, H, Q, K]` bias + key-mask
     /// penalty has been pre-materialized contiguously once outside the step loop.
     pub fn forward_precomputed_bias(
         &self,
@@ -181,31 +193,54 @@ impl AttentionPairBiasV2 {
 
         let g = self.proj_g.forward(s).sigmoid();
 
-        let q_float = if q.kind() == Kind::Float {
-            q
+        let o = if self.use_sdpa {
+            let bias_sdpa = if combined_bias_f32.kind() == q.kind() {
+                combined_bias_f32.shallow_clone()
+            } else {
+                combined_bias_f32.to_kind(q.kind())
+            };
+            Tensor::scaled_dot_product_attention(
+                &q.transpose(1, 2),
+                &k.transpose(1, 2),
+                &v.transpose(1, 2),
+                Some(&bias_sdpa),
+                0.0,
+                false,
+                None,
+            )
+            .transpose(1, 2)
         } else {
-            q.to_kind(Kind::Float)
-        };
-        let k_float = if k.kind() == Kind::Float {
-            k
-        } else {
-            k.to_kind(Kind::Float)
-        };
-        let v_float = if v.kind() == Kind::Float {
-            v
-        } else {
-            v.to_kind(Kind::Float)
-        };
+            let q_float = if q.kind() == Kind::Float {
+                q
+            } else {
+                q.to_kind(Kind::Float)
+            };
+            let k_float = if k.kind() == Kind::Float {
+                k
+            } else {
+                k.to_kind(Kind::Float)
+            };
+            let v_float = if v.kind() == Kind::Float {
+                v
+            } else {
+                v.to_kind(Kind::Float)
+            };
+            let bias_f32 = if combined_bias_f32.kind() == Kind::Float {
+                combined_bias_f32.shallow_clone()
+            } else {
+                combined_bias_f32.to_kind(Kind::Float)
+            };
 
-        let attn = Tensor::einsum("bihd,bjhd->bhij", &[&q_float, &k_float], None::<i64>);
-        let scale = (self.head_dim as f64).sqrt();
-        let attn = (attn / scale + combined_bias_f32).softmax(-1, Kind::Float);
+            let attn = Tensor::einsum("bihd,bjhd->bhij", &[&q_float, &k_float], None::<i64>);
+            let scale = (self.head_dim as f64).sqrt();
+            let attn = (attn / scale + bias_f32).softmax(-1, Kind::Float);
 
-        let o = Tensor::einsum("bhij,bjhd->bihd", &[&attn, &v_float], None::<i64>);
-        let o = if o.kind() == s.kind() {
-            o
-        } else {
-            o.to_kind(s.kind())
+            let o = Tensor::einsum("bhij,bjhd->bihd", &[&attn, &v_float], None::<i64>);
+            if o.kind() == s.kind() {
+                o
+            } else {
+                o.to_kind(s.kind())
+            }
         };
         let o = o.reshape([b, -1, self.c_s]) * g;
         self.proj_o.forward(&o)
@@ -273,52 +308,69 @@ impl AttentionPairBiasV2 {
         // Compute gate
         let g = self.proj_g.forward(s).sigmoid();
 
-        // Compute attention with autocast disabled (float32)
-        // Note: tch-rs doesn't have autocast, so we explicitly cast
-        let q_float = q.to_kind(Kind::Float);
-        let k_float = k.to_kind(Kind::Float);
-        let v_float = v.to_kind(Kind::Float);
-        let bias_float = bias.to_kind(Kind::Float);
-        let mask_float = mask.to_kind(Kind::Float);
-
-        let q_len = s.size()[1];
-        let k_len = k_in.size()[1];
-
-        let attn = Tensor::einsum("bihd,bjhd->bhij", &[&q_float, &k_float], None::<i64>);
-
-        let scale = (self.head_dim as f64).sqrt();
-        let attn = attn / scale;
-
-        let attn = attn + bias_float;
-
-        // Match Python `attentionv2.py`: 3D pairwise mask [B, N, N] → (B, 1, N, N);
-        // 2D token mask [B, N] → `mask[:, None, None]` → (B, 1, 1, N) for broadcast over heads
-        // and query positions. Do not expand to (B, N, N) — that misaligns with (B, H, N, N) attn.
-        let mask_expanded = if mask_float.dim() == 3 {
-            mask_float.unsqueeze(1)
-        } else if mask_float.dim() == 2 {
-            mask_float.unsqueeze(1).unsqueeze(1)
+        let o = if self.use_sdpa {
+            let mask_k = mask.to_kind(q.kind());
+            let mask_expanded = if mask_k.dim() == 3 {
+                mask_k.unsqueeze(1)
+            } else if mask_k.dim() == 2 {
+                mask_k.unsqueeze(1).unsqueeze(1)
+            } else {
+                mask_k.unsqueeze(1)
+            };
+            let bias_k = if bias.kind() == q.kind() {
+                bias
+            } else {
+                bias.to_kind(q.kind())
+            };
+            let combined_bias = bias_k
+                + mask_expanded
+                    .ones_like()
+                    .g_sub(&mask_expanded)
+                    .g_mul_scalar(-self.inf);
+            Tensor::scaled_dot_product_attention(
+                &q.transpose(1, 2),
+                &k.transpose(1, 2),
+                &v.transpose(1, 2),
+                Some(&combined_bias),
+                0.0,
+                false,
+                None,
+            )
+            .transpose(1, 2)
         } else {
-            mask_float.unsqueeze(1)
+            let q_float = q.to_kind(Kind::Float);
+            let k_float = k.to_kind(Kind::Float);
+            let v_float = v.to_kind(Kind::Float);
+            let bias_float = bias.to_kind(Kind::Float);
+            let mask_float = mask.to_kind(Kind::Float);
+
+            let attn = Tensor::einsum("bihd,bjhd->bhij", &[&q_float, &k_float], None::<i64>);
+            let scale = (self.head_dim as f64).sqrt();
+            let attn = attn / scale + bias_float;
+
+            // Match Python `attentionv2.py`: 3D pairwise mask [B, N, N] → (B, 1, N, N);
+            // 2D token mask [B, N] → `mask[:, None, None]` → (B, 1, 1, N) for broadcast over heads
+            // and query positions.
+            let mask_expanded = if mask_float.dim() == 3 {
+                mask_float.unsqueeze(1)
+            } else if mask_float.dim() == 2 {
+                mask_float.unsqueeze(1).unsqueeze(1)
+            } else {
+                mask_float.unsqueeze(1)
+            };
+            let attn = attn
+                + mask_expanded
+                    .ones_like()
+                    .g_sub(&mask_expanded)
+                    .g_mul_scalar(-self.inf);
+
+            let attn = attn.softmax(-1, Kind::Float);
+            Tensor::einsum("bhij,bjhd->bihd", &[&attn, &v_float], None::<i64>).to_kind(s.kind())
         };
-        let attn = attn
-            + mask_expanded
-                .ones_like()
-                .g_sub(&mask_expanded)
-                .g_mul_scalar(-self.inf);
-
-        let attn = attn.softmax(-1, Kind::Float);
-
-        let o = Tensor::einsum("bhij,bjhd->bihd", &[&attn, &v_float], None::<i64>);
-
-        // Restore original dtype
-        let o = o.to_kind(s.kind());
 
         let o = o.reshape(&[b, -1, self.c_s]);
         let o = o * g;
-        let o = self.proj_o.forward(&o);
-
-        o
+        self.proj_o.forward(&o)
     }
 }
 

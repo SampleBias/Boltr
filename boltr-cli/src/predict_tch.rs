@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use boltr_backend_tch::{
     resolve_predict_args, Boltz2DiffusionArgs, Boltz2Hparams, Boltz2Model, Boltz2PredictArgs,
-    PredictArgsCliOverrides, PredictStepOutput, RelPosFeatures, SteeringParams,
+    InferencePrecision, PredictArgsCliOverrides, PredictStepOutput, RelPosFeatures, SteeringParams,
 };
 use boltr_io::config::BoltzInput;
 use boltr_io::{
@@ -483,6 +483,43 @@ fn coord_stats_json(xyz: &[[f32; 3]]) -> serde_json::Value {
     })
 }
 
+/// Export policy for geometry QC validation (`--qc-policy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QcPolicy {
+    /// Non-destructive default: reject non-finite/catastrophic coordinates, export unmodified
+    /// native diffusion coordinates (matching confidence provenance) with full QC diagnostics.
+    #[default]
+    Advisory,
+    /// Attempt conservative relaxation on failing finite samples and export even if a minor
+    /// warning remains (rejecting only non-finite/catastrophic coordinates).
+    Relax,
+    /// Hard-gate legacy mode: relax failing samples, discard any still failing QC, and abort if
+    /// zero samples pass.
+    Strict,
+}
+
+impl QcPolicy {
+    pub fn from_cli_str(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "advisory" | "warn" => Ok(Self::Advisory),
+            "relax" => Ok(Self::Relax),
+            "strict" => Ok(Self::Strict),
+            other => {
+                bail!("unsupported qc-policy {other:?}; expected one of: advisory, relax, strict")
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Advisory => "advisory",
+            Self::Relax => "relax",
+            Self::Strict => "strict",
+        }
+    }
+}
+
 struct QcCandidate {
     structure: boltr_io::StructureV2Tables,
     report: boltr_io::QcReport,
@@ -492,13 +529,14 @@ struct QcCandidate {
 impl QcCandidate {
     #[cfg(test)]
     fn evaluate(structure: boltr_io::StructureV2Tables, model_filename: &str) -> Self {
-        Self::evaluate_sample(structure, model_filename, None).unwrap()
+        Self::evaluate_sample(structure, model_filename, None, QcPolicy::Strict).unwrap()
     }
 
     fn evaluate_sample(
         structure: boltr_io::StructureV2Tables,
         model_filename: &str,
         raw_pdb: Option<&Path>,
+        qc_policy: QcPolicy,
     ) -> Result<Self> {
         let thresholds = boltr_io::QcThresholds::default();
         let mut report =
@@ -530,7 +568,10 @@ impl QcCandidate {
             report,
             relaxation_max_displacement: 0.0,
         };
-        if !candidate.report.passed && candidate.report.coordinate_error.is_none() {
+        if qc_policy != QcPolicy::Advisory
+            && !candidate.report.passed
+            && candidate.report.coordinate_error.is_none()
+        {
             let mut relaxed = candidate.structure.clone();
             let outcome = boltr_io::relax_structure(&mut relaxed, thresholds);
             if outcome.attempted {
@@ -549,6 +590,18 @@ impl QcCandidate {
             }
         }
         Ok(candidate)
+    }
+
+    /// Whether this candidate is accepted for export under `qc_policy`.
+    /// Catastrophic coordinate errors (NaN / Inf / all-zero) are ALWAYS rejected.
+    fn accepted_under(&self, qc_policy: QcPolicy) -> bool {
+        if self.report.coordinate_error.is_some() {
+            return false;
+        }
+        match qc_policy {
+            QcPolicy::Advisory | QcPolicy::Relax => true,
+            QcPolicy::Strict => self.report.passed,
+        }
     }
 }
 
@@ -627,6 +680,7 @@ fn export_ranked_samples(
     write_full_pae: bool,
     write_full_pde: bool,
     capture_raw: bool,
+    qc_policy: QcPolicy,
 ) -> Result<(SampleRanking, usize, Vec<i64>)> {
     let rankings = sample_rankings(out, confidence_ranking_enabled);
     if rankings.is_empty()
@@ -703,10 +757,20 @@ fn export_ranked_samples(
             candidate,
             &default_model_filename,
             raw_path.as_ref().map(|p| debug_dir.join(p)).as_deref(),
+            qc_policy,
         )?;
         let qc_report = &candidate.report;
         let passed_qc = qc_report.passed;
-        let assigned_rank = passed_qc.then_some(accepted.len());
+        let accepted_sample = candidate.accepted_under(qc_policy);
+        let assigned_rank = accepted_sample.then_some(accepted.len());
+        if accepted_sample && !passed_qc {
+            tracing::warn!(
+                sample = ranking.selected_sample,
+                qc_policy = qc_policy.as_str(),
+                reasons = ?qc_report.fail_reasons,
+                "exporting finite structure with geometry QC warning under non-destructive policy"
+            );
+        }
         sample_summaries.push(serde_json::json!({
             "sample": ranking.selected_sample,
             "exported_model_rank": assigned_rank,
@@ -718,15 +782,22 @@ fn export_ranked_samples(
             "raw_pdb": &raw_path,
             "raw_plddt_error": raw_plddt_error,
             "raw_qc_json": raw_path.as_ref().map(|p| p.with_extension("qc.json")),
+            "qc_policy": qc_policy.as_str(),
+            "coordinate_provenance": if qc_report.relaxation_fixed {
+                "qc_relaxed"
+            } else {
+                "native_unrelaxed"
+            },
             "qc_passed_before_relax": passed_qc && !qc_report.relaxation_fixed,
             "relaxation_attempted": qc_report.relaxation_attempted,
             "relaxation_max_displacement_angstrom": candidate.relaxation_max_displacement,
             "qc_passed_after_relax": passed_qc,
+            "exported_with_qc_warning": accepted_sample && !passed_qc,
             "fail_reasons": &qc_report.fail_reasons,
             "steric_clashes": qc_report.steric_clashes.len(),
             "first_failed_geometry": first_failed_geometry_json(qc_report),
         }));
-        if passed_qc {
+        if accepted_sample {
             accepted.push((ranking, candidate));
         }
     }
@@ -778,7 +849,14 @@ fn export_ranked_samples(
             boltr_io::write_plddt_npz_path(out_dir, record_id, model_rank, &plddt_vec)
                 .context("write pLDDT npz")?;
         }
-        write_structure_file(out_dir, record_id, model_rank, output_format, &candidate)?;
+        write_structure_file_with_policy(
+            out_dir,
+            record_id,
+            model_rank,
+            output_format,
+            &candidate,
+            qc_policy,
+        )?;
         maybe_write_full_pae_npz(
             out_dir,
             record_id,
@@ -828,6 +906,7 @@ fn try_predict_from_preprocess(
     max_msa_seqs: usize,
     method: Option<&str>,
     seed: Option<i64>,
+    qc_policy: QcPolicy,
 ) -> Result<Option<PredictBridgeSuccess>> {
     let preprocess_dir = match canonical_yaml_parent(input_path) {
         Ok(p) => p,
@@ -896,6 +975,12 @@ fn try_predict_from_preprocess(
         constraints_dir,
         preprocess_auto_extras,
     );
+    // In mixed native+boltz directory batches, `--preprocess-auto-extras` can discover a
+    // sibling `constraints/` directory created by another record; skip it for native records
+    // that have no per-record constraint file unless `--constraints-dir` was explicitly passed.
+    let constraints_pb = constraints_pb.filter(|dir| {
+        constraints_dir.is_some() || dir.join(format!("{}.npz", record.id)).is_file()
+    });
     let inference_input = load_input(
         record,
         &preprocess_dir,
@@ -913,9 +998,6 @@ fn try_predict_from_preprocess(
     })?;
 
     boltr_io::validate_inference_chemistry(&inference_input)?;
-    if inference_input.residue_constraints.is_some() {
-        bail!("native residue-constraint gradients are not implemented; use upstream Boltz");
-    }
 
     let mut timer = boltr_backend_tch::stage_timer::StageTimer::new(model.device());
     let prepared =
@@ -1012,11 +1094,13 @@ fn try_predict_from_preprocess(
         write_full_pae,
         write_full_pde,
         capture_raw,
+        qc_policy,
     )?;
     timer.finish("sample_ranking_and_qc");
 
     let source_note = format!(
-        "Exported {exported_model_count} QC-passing structure model(s) from native Rust diffusion."
+        "Exported {exported_model_count} structure model(s) from native Rust diffusion (qc_policy={}).",
+        qc_policy.as_str()
     );
     if let Some(ref aff) = out.affinity {
         let pred = tensor_scalar_at(&aff.affinity_pred_value, 0).unwrap_or(f64::NAN);
@@ -1072,6 +1156,10 @@ pub struct PredictTchArgs<'a> {
     pub method: Option<String>,
     pub num_samples: usize,
     pub checkpoint: Option<PathBuf>,
+    pub precision: InferencePrecision,
+    pub fast_kernels: bool,
+    pub verify_checkpoint: bool,
+    pub qc_policy: QcPolicy,
     pub affinity_checkpoint: Option<PathBuf>,
     pub affinity_mw_correction: bool,
     pub sampling_steps_affinity: Option<i64>,
@@ -1237,12 +1325,31 @@ fn write_qc_reports(record_dir: &Path, base: &str, report: &boltr_io::QcReport) 
     Ok(())
 }
 
+#[cfg(test)]
 fn write_structure_file(
     out_dir: &Path,
     record_id: &str,
     model_rank: usize,
     output_format: OutputFormat,
     candidate: &QcCandidate,
+) -> Result<PathBuf> {
+    write_structure_file_with_policy(
+        out_dir,
+        record_id,
+        model_rank,
+        output_format,
+        candidate,
+        QcPolicy::Strict,
+    )
+}
+
+fn write_structure_file_with_policy(
+    out_dir: &Path,
+    record_id: &str,
+    model_rank: usize,
+    output_format: OutputFormat,
+    candidate: &QcCandidate,
+    qc_policy: QcPolicy,
 ) -> Result<PathBuf> {
     let record_dir = out_dir.join(record_id);
     std::fs::create_dir_all(&record_dir)
@@ -1253,7 +1360,7 @@ fn write_structure_file(
     if let Some(error) = &report.coordinate_error {
         bail!("structure export aborted for {record_id} model {model_rank}: {error}");
     }
-    if report.passed {
+    if candidate.accepted_under(qc_policy) {
         if report.relaxation_fixed {
             write_structure_pair(&record_dir, &base, Some("relaxed"), structure)?;
         }
@@ -1502,7 +1609,8 @@ mod qc_export_tests {
         let tmp = tempfile::tempdir().unwrap();
         let raw_path = tmp.path().join("sample_7.pdb");
         let candidate =
-            QcCandidate::evaluate_sample(structure, "final.cif", Some(&raw_path)).unwrap();
+            QcCandidate::evaluate_sample(structure, "final.cif", Some(&raw_path), QcPolicy::Strict)
+                .unwrap();
         assert!(candidate.report.passed && candidate.report.relaxation_fixed);
         assert!(candidate.relaxation_max_displacement > 0.0);
         assert_eq!(std::fs::read_to_string(&raw_path).unwrap(), expected);
@@ -1754,6 +1862,7 @@ mod qc_export_tests {
             true,
             true,
             false,
+            QcPolicy::Strict,
         )
         .expect("multi-sample export");
 
@@ -1765,6 +1874,53 @@ mod qc_export_tests {
         assert!(rec_dir.join("case1_model_0.cif").is_file());
         assert!(rec_dir.join("case1_model_0.pdb").is_file());
         assert!(rec_dir.join("case1_model_1.cif").is_file());
+
+        // Under QcPolicy::Advisory, sample 0 (all-zero catastrophic placeholder) is still rejected.
+        let adv_tmp = tempfile::tempdir().unwrap();
+        let (_adv_top, adv_count, adv_ids) = export_ranked_samples(
+            adv_tmp.path(),
+            "case1",
+            OutputFormat::Both,
+            &base,
+            &tokens,
+            &crop_atoms,
+            crop_atoms.len(),
+            crop_atoms.len(),
+            base.atoms.len(),
+            &out,
+            true,
+            false,
+            false,
+            false,
+            QcPolicy::Advisory,
+        )
+        .expect("advisory multi-sample export");
+        assert_eq!(adv_count, 2);
+        assert_eq!(adv_ids, vec![1, 2]);
+
+        // Under QcPolicy::Advisory, a finite structure with a mild backbone warning (e.g. cis-Ala
+        // or stretched peptide bond) is preserved unmodified without relaxation, matching
+        // confidence provenance, while NaN coordinates remain hard-rejected.
+        let mut mild_warn = two_ala_structure();
+        for i in 5..mild_warn.atoms.len() {
+            mild_warn.atoms[i].coords[0] += 0.75; // stretched C-N peptide bond (~2.08 A), finite coords
+            mild_warn.coords[i][0] = mild_warn.atoms[i].coords[0];
+        }
+        let orig_x6 = mild_warn.atoms[6].coords[0];
+        let warn_cand =
+            QcCandidate::evaluate_sample(mild_warn, "warn.cif", None, QcPolicy::Advisory).unwrap();
+        assert!(!warn_cand.report.passed);
+        assert!(!warn_cand.report.relaxation_attempted);
+        assert!(warn_cand.accepted_under(QcPolicy::Advisory));
+        assert!(!warn_cand.accepted_under(QcPolicy::Strict));
+        assert_eq!(warn_cand.structure.atoms[6].coords[0], orig_x6);
+
+        let mut nan_struct = base.clone();
+        nan_struct.atoms[0].coords[0] = f32::NAN;
+        nan_struct.coords[0][0] = f32::NAN;
+        let nan_cand =
+            QcCandidate::evaluate_sample(nan_struct, "nan.cif", None, QcPolicy::Advisory).unwrap();
+        assert!(!nan_cand.accepted_under(QcPolicy::Advisory));
         assert!(rec_dir.join("case1_model_1.pdb").is_file());
         assert!(!rec_dir.join("case1_model_2.cif").exists());
 
@@ -1986,18 +2142,44 @@ pub struct LoadedPredictModel {
 }
 
 impl LoadedPredictModel {
+    #[allow(dead_code)]
     pub fn load(
         cache: &Path,
         checkpoint: Option<&Path>,
         device_str: &str,
         step_scale: f64,
     ) -> Result<Self> {
+        Self::load_with_options(
+            cache,
+            checkpoint,
+            device_str,
+            step_scale,
+            InferencePrecision::Fp32,
+            false,
+            false,
+        )
+    }
+
+    pub fn load_with_options(
+        cache: &Path,
+        checkpoint: Option<&Path>,
+        device_str: &str,
+        step_scale: f64,
+        precision: InferencePrecision,
+        fast_kernels: bool,
+        verify_checkpoint: bool,
+    ) -> Result<Self> {
         if !step_scale.is_finite() || step_scale <= 0.0 {
             bail!("step_scale must be finite and positive");
         }
         let conf_path = resolve_conf_checkpoint(checkpoint, cache)?;
         let mut verification_timer = boltr_backend_tch::stage_timer::StageTimer::new(Device::Cpu);
-        let mut bundle = crate::checkpoint_bundle::verify(&conf_path)?;
+        let force_rehash = verify_checkpoint
+            || matches!(
+                std::env::var("BOLTR_VERIFY_CHECKPOINT").as_deref(),
+                Ok("1" | "true" | "TRUE")
+            );
+        let mut bundle = crate::checkpoint_bundle::verify_with_policy(&conf_path, force_rehash)?;
         verification_timer.finish("checkpoint_verification");
 
         let mut hparams = Boltz2Hparams::from_json_slice(&bundle.hparams)?;
@@ -2059,6 +2241,19 @@ impl LoadedPredictModel {
         bundle
             .load_weights(&mut model)
             .context("checkpoint is incomplete or incompatible with the inference graph")?;
+        if fast_kernels {
+            model.set_use_fast_kernels(true);
+        }
+        if precision != InferencePrecision::Fp32 {
+            model
+                .set_precision(precision)
+                .context("apply requested inference precision")?;
+        }
+        tracing::info!(
+            precision = precision.as_str(),
+            fast_kernels,
+            "configured Boltz2Model runtime execution"
+        );
         load_timer.finish("model_construction_and_weight_load");
 
         Ok(Self {
@@ -2100,6 +2295,10 @@ pub async fn run_predict_tch_with_model(
         method,
         num_samples: _,
         checkpoint,
+        precision,
+        fast_kernels,
+        verify_checkpoint,
+        qc_policy,
         affinity_checkpoint: _,
         affinity_mw_correction: _,
         sampling_steps_affinity: _,
@@ -2114,7 +2313,7 @@ pub async fn run_predict_tch_with_model(
         preprocess_auto_extras,
         ensemble_mode,
         device_requested,
-        parsed,
+        parsed: _,
     } = args;
 
     if !step_scale.is_finite() || step_scale <= 0.0 {
@@ -2122,13 +2321,6 @@ pub async fn run_predict_tch_with_model(
     }
     if affinity && !spike_only {
         bail!("native affinity is not production-validated: separate checkpoint state and ensemble/sample provenance are required; use the pinned upstream Boltz engine for affinity");
-    }
-    if !spike_only
-        && (use_potentials
-            || parsed.constraints.as_ref().is_some_and(|v| !v.is_empty())
-            || parsed.templates.iter().flatten().any(|t| t.force))
-    {
-        bail!("native constraint/potential gradients are not fully implemented; use upstream Boltz for constrained predictions");
     }
 
     // Spike-only path (trunk smoke, no diffusion/writers)
@@ -2169,8 +2361,15 @@ pub async fn run_predict_tch_with_model(
     let loaded = match preloaded {
         Some(existing) => existing,
         None => {
-            owned_loaded =
-                LoadedPredictModel::load(&cache, checkpoint.as_deref(), &device, step_scale)?;
+            owned_loaded = LoadedPredictModel::load_with_options(
+                &cache,
+                checkpoint.as_deref(),
+                &device,
+                step_scale,
+                precision,
+                fast_kernels,
+                verify_checkpoint,
+            )?;
             &owned_loaded
         }
     };
@@ -2216,6 +2415,7 @@ pub async fn run_predict_tch_with_model(
         max_msa_seqs,
         method.as_deref(),
         seed,
+        qc_policy,
     );
 
     let success = predict_result?.context("native prediction produced no structure: a complete input-bound preprocess bundle is required")?;
@@ -2226,7 +2426,13 @@ pub async fn run_predict_tch_with_model(
         "status": "predict_step_complete",
         "engine": "native",
         "structure_source": "native_diffusion",
-        "confidence_coordinate_source": "native_diffusion_before_optional_qc_relaxation",
+        "confidence_coordinate_source": match qc_policy {
+            QcPolicy::Advisory => "native_diffusion_unrelaxed_matched_to_exported_coords",
+            QcPolicy::Relax | QcPolicy::Strict => "native_diffusion_before_optional_qc_relaxation",
+        },
+        "qc_policy": qc_policy.as_str(),
+        "precision": precision.as_str(),
+        "fast_kernels": fast_kernels,
         "affinity": affinity,
         "use_potentials": use_potentials,
         "quality_preset": quality_preset,

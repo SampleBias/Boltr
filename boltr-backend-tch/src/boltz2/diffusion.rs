@@ -143,6 +143,18 @@ impl DiffusionModule {
         }
     }
 
+    /// Enable or disable fused SDPA across atom encoder, token transformer, and atom decoder.
+    pub fn set_use_sdpa(&mut self, enabled: bool) {
+        self.atom_attention_encoder.set_use_sdpa(enabled);
+        self.token_transformer.set_use_sdpa(enabled);
+        self.atom_attention_decoder.set_use_sdpa(enabled);
+    }
+
+    #[must_use]
+    pub fn compute_kind(&self) -> Kind {
+        self.a_norm.ws.as_ref().map_or(Kind::Float, Tensor::kind)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_chunk(
         &self,
@@ -155,6 +167,14 @@ impl DiffusionModule {
         atom_to_token: &Tensor,
         multiplicity: i64,
     ) -> PreparedScoreChunk {
+        let score_kind = self.compute_kind();
+        let to_score = |t: Tensor| {
+            if t.kind() == score_kind {
+                t
+            } else {
+                t.to_kind(score_kind)
+            }
+        };
         let b_in = s_inputs.size()[0];
         let m_atoms = atom_pad_mask.size()[1];
         let eff_b = b_in * multiplicity;
@@ -172,9 +192,9 @@ impl DiffusionModule {
 
         let s_embedded = self
             .single_conditioner
-            .embed_inputs(&rep(s_trunk), &rep(s_inputs));
-        let q_rep = rep(&cond.q);
-        let c_rep = rep(&cond.c);
+            .embed_inputs(&to_score(rep(s_trunk)), &to_score(rep(s_inputs)));
+        let q_rep = to_score(rep(&cond.q));
+        let c_rep = to_score(rep(&cond.c));
         let atom_mask_rep = rep(atom_pad_mask);
         let mask_w = atom_mask_rep.reshape([eff_b * nw, w, 1]);
         let atom_mask_keys_2d = gather
@@ -183,15 +203,21 @@ impl DiffusionModule {
 
         let enc_b = rep(&cond.atom_enc_bias);
         let atom_enc_bias_w = enc_b.reshape([eff_b * nw, w, h, enc_b.size()[4]]);
-        let atom_enc_biases = self
+        let atom_enc_biases: Vec<Tensor> = self
             .atom_attention_encoder
-            .prepare_combined_biases(&atom_enc_bias_w, &atom_mask_keys_2d);
+            .prepare_combined_biases(&atom_enc_bias_w, &atom_mask_keys_2d)
+            .into_iter()
+            .map(to_score)
+            .collect();
 
         let dec_b = rep(&cond.atom_dec_bias);
         let atom_dec_bias_w = dec_b.reshape([eff_b * nw, w, h, dec_b.size()[4]]);
-        let atom_dec_biases = self
+        let atom_dec_biases: Vec<Tensor> = self
             .atom_attention_decoder
-            .prepare_combined_biases(&atom_dec_bias_w, &atom_mask_keys_2d);
+            .prepare_combined_biases(&atom_dec_bias_w, &atom_mask_keys_2d)
+            .into_iter()
+            .map(to_score)
+            .collect();
 
         let a2t_f32 = rep(&atom_to_token.to_kind(Kind::Float)).contiguous();
         // Keep the transpose as a view, as the uncached encoder and upstream Boltz do. A contiguous
@@ -203,9 +229,12 @@ impl DiffusionModule {
 
         let token_mask_rep = rep(&token_pad_mask.to_kind(Kind::Float));
         let token_trans_bias_rep = rep(&cond.token_trans_bias.to_kind(Kind::Float));
-        let token_trans_biases = self
+        let token_trans_biases: Vec<Tensor> = self
             .token_transformer
-            .prepare_combined_biases(&token_trans_bias_rep, &token_mask_rep);
+            .prepare_combined_biases(&token_trans_bias_rep, &token_mask_rep)
+            .into_iter()
+            .map(to_score)
+            .collect();
 
         PreparedScoreChunk {
             offset,
@@ -228,6 +257,14 @@ impl DiffusionModule {
         times: &Tensor,
         chunk: &PreparedScoreChunk,
     ) -> Tensor {
+        let out_kind = r_noisy.kind();
+        let score_kind = self.compute_kind();
+        let r_in = if out_kind == score_kind {
+            r_noisy.shallow_clone()
+        } else {
+            r_noisy.to_kind(score_kind)
+        };
+
         let (s, _normed_fourier) = self
             .single_conditioner
             .forward_from_embedded(times, &chunk.s_embedded);
@@ -237,7 +274,7 @@ impl DiffusionModule {
             &chunk.c_rep,
             &chunk.atom_enc_biases,
             &chunk.a2t_mean_t,
-            r_noisy,
+            &r_in,
             &chunk.gather,
         );
 
@@ -254,14 +291,19 @@ impl DiffusionModule {
         );
         a = self.a_norm.forward(&a);
 
-        self.atom_attention_decoder.forward_cached(
+        let out = self.atom_attention_decoder.forward_cached(
             &a,
             &q_skip,
             &chunk.c_rep,
             &chunk.atom_dec_biases,
             &chunk.a2t_f32,
             &chunk.gather,
-        )
+        );
+        if out.kind() == out_kind {
+            out
+        } else {
+            out.to_kind(out_kind)
+        }
     }
 
     /// Score model forward pass.
@@ -960,9 +1002,9 @@ impl AtomDiffusion {
         let mut energy_traj: Option<Tensor> = None;
         let mut resample_weights: Option<Tensor> = None;
         if steering.fk_steering {
-            energy_traj = Some(Tensor::zeros(&[mult_eff, 0], (Kind::Float, device)));
+            energy_traj = Some(Tensor::zeros(&[shape[0], 0], (Kind::Float, device)));
             resample_weights = Some(
-                Tensor::ones(&[mult_eff], (Kind::Float, device))
+                Tensor::ones(&[shape[0]], (Kind::Float, device))
                     .reshape(&[-1, steering.num_particles]),
             );
         }
@@ -1136,9 +1178,13 @@ impl AtomDiffusion {
 
 /// Python FK: `multinomial(weights, K) + P * arange(B).unsqueeze(-1)`, then flatten.
 fn fk_resample_indices(resample_weights: &Tensor, num_draw: i64, device: Device) -> Tensor {
-    let drawn = resample_weights.multinomial(num_draw, true);
     let b = resample_weights.size()[0];
     let p = resample_weights.size()[1];
+    let clean = resample_weights.nan_to_num(0.0, 0.0, 0.0).clamp_min(0.0);
+    let row_sum = clean.sum_dim_intlist(&[-1i64][..], true, Kind::Float);
+    let uniform = Tensor::full([b, p], 1.0 / (p.max(1) as f64), (Kind::Float, device));
+    let safe_weights = clean.where_self(&row_sum.gt(0.0), &uniform);
+    let drawn = safe_weights.multinomial(num_draw, true);
     let offset = Tensor::arange(b, (Kind::Int64, device)).unsqueeze(-1) * p;
     (drawn.to_kind(Kind::Int64) + offset).flatten(0, -1)
 }

@@ -1,0 +1,76 @@
+{
+  "row_id": "boltz2_kernels_on:cold:9wgh:s42:n1",
+  "row": {
+    "engine": "boltz2",
+    "config": "boltz2_kernels_on",
+    "revision": "2.2.1",
+    "target": "9wgh",
+    "modality": "monomer_empty_msa",
+    "tokens": 128,
+    "seed": 42,
+    "diffusion_samples": 1,
+    "run_mode": "cold",
+    "status": "ok",
+    "wall_seconds": 78.54574603400033,
+    "load_seconds": null,
+    "verify_seconds": null,
+    "trunk_seconds": null,
+    "denoise_seconds": null,
+    "confidence_seconds": null,
+    "peak_vram_mib": 2885.0,
+    "ca_lddt": 0.43955078125,
+    "ca_lddt_raw": 0.43955078125,
+    "tm_score": 0.3718068350591999,
+    "ca_rmsd": 10.642059956106618,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null,
+    "confidence_score": 0.554408609867096,
+    "iptm": 0.0,
+    "qc_passed": null
+  },
+  "scores": {
+    "matched_ca": 128,
+    "total_protein_residues": 128,
+    "ca_lddt": 0.43955078125,
+    "tm_score": 0.3718068350591999,
+    "ca_rmsd": 10.642059956106618,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null
+  },
+  "raw_scores": {},
+  "confidence": {
+    "confidence_score": 0.554408609867096,
+    "ptm": 0.5422334671020508,
+    "iptm": 0.0,
+    "ligand_iptm": 0.0,
+    "protein_iptm": 0.0,
+    "complex_plddt": 0.557452380657196,
+    "complex_iplddt": 0.557452380657196,
+    "complex_pde": 2.049062967300415,
+    "complex_ipde": 0.0,
+    "chains_ptm": {
+      "0": 0.5422334671020508
+    },
+    "pair_chains_iptm": {
+      "0": {
+        "0": 0.5422334671020508
+      }
+    }
+  },
+  "stages_s": {},
+  "proc": {
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_seconds": 78.54574603400033,
+    "peak_vram_mib": 2885.0,
+    "peak_board_vram_mib": 2885.0,
+    "is_oom": false,
+    "is_qc_fail": false
+  }
+}
