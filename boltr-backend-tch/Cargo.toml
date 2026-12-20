@@ -60,6 +60,10 @@ required-features = ["tch-backend"]
 name = "phase2_perf_parity"
 required-features = ["tch-backend"]
 
+[[test]]
+name = "phase3_potentials_parity"
+required-features = ["tch-backend"]
+
 [[bin]]
 name = "gen_boltz2_smoke_safetensors"
 path = "src/bin/gen_boltz2_smoke_safetensors.rs"

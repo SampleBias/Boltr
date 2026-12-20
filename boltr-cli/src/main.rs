@@ -363,6 +363,10 @@ struct PredictOptions {
     #[arg(long, default_value_t = false)]
     verify_checkpoint: bool,
 
+    /// Geometry QC export policy: `advisory` (default; export unmodified confidence-matched coordinates with full QC diagnostics, rejecting only non-finite/catastrophic coords), `relax` (relax failed samples while preserving output), or `strict` (hard-gate rejection on any QC warning).
+    #[arg(long, default_value = "advisory")]
+    qc_policy: String,
+
     /// Custom affinity checkpoint path.
     #[arg(long)]
     affinity_checkpoint: Option<PathBuf>,
@@ -767,6 +771,15 @@ impl PredictOptions {
                 self.precision
             );
         }
+        if !matches!(
+            self.qc_policy.trim().to_ascii_lowercase().as_str(),
+            "advisory" | "warn" | "relax" | "strict"
+        ) {
+            bail!(
+                "unsupported qc-policy {:?}; expected one of: advisory, relax, strict",
+                self.qc_policy
+            );
+        }
         if self.num_samples == Some(0)
             || self.max_msa_seqs == 0
             || self.diffusion_samples.is_some_and(|n| n < 1)
@@ -784,14 +797,6 @@ impl PredictOptions {
     fn validate_capabilities(&self, input: &boltr_io::BoltzInput) -> Result<()> {
         if self.affinity || input.affinity_binder().is_some() {
             bail!("native affinity prediction is not supported by this worker");
-        }
-        if !self.spike_only
-            && (self.use_potentials
-                || self.constraints_dir.is_some()
-                || input.constraints.as_ref().is_some_and(|v| !v.is_empty())
-                || input.templates.iter().flatten().any(|t| t.force))
-        {
-            bail!("native constraint/potential gradients are not implemented; use upstream Boltz for constrained requests");
         }
         Ok(())
     }
@@ -951,6 +956,7 @@ async fn predict_flow_single(
         ref precision,
         fast_kernels,
         verify_checkpoint,
+        ref qc_policy,
         ref affinity_checkpoint,
         affinity_mw_correction,
         sampling_steps_affinity,
@@ -1296,6 +1302,7 @@ async fn predict_flow_single(
             precision: boltr_backend_tch::InferencePrecision::from_cli_str(precision)?,
             fast_kernels,
             verify_checkpoint,
+            qc_policy: predict_tch::QcPolicy::from_cli_str(qc_policy)?,
             affinity_checkpoint: affinity_checkpoint.clone(),
             affinity_mw_correction,
             sampling_steps_affinity,

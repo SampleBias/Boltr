@@ -1002,9 +1002,9 @@ impl AtomDiffusion {
         let mut energy_traj: Option<Tensor> = None;
         let mut resample_weights: Option<Tensor> = None;
         if steering.fk_steering {
-            energy_traj = Some(Tensor::zeros(&[mult_eff, 0], (Kind::Float, device)));
+            energy_traj = Some(Tensor::zeros(&[shape[0], 0], (Kind::Float, device)));
             resample_weights = Some(
-                Tensor::ones(&[mult_eff], (Kind::Float, device))
+                Tensor::ones(&[shape[0]], (Kind::Float, device))
                     .reshape(&[-1, steering.num_particles]),
             );
         }
@@ -1178,9 +1178,13 @@ impl AtomDiffusion {
 
 /// Python FK: `multinomial(weights, K) + P * arange(B).unsqueeze(-1)`, then flatten.
 fn fk_resample_indices(resample_weights: &Tensor, num_draw: i64, device: Device) -> Tensor {
-    let drawn = resample_weights.multinomial(num_draw, true);
     let b = resample_weights.size()[0];
     let p = resample_weights.size()[1];
+    let clean = resample_weights.nan_to_num(0.0, 0.0, 0.0).clamp_min(0.0);
+    let row_sum = clean.sum_dim_intlist(&[-1i64][..], true, Kind::Float);
+    let uniform = Tensor::full([b, p], 1.0 / (p.max(1) as f64), (Kind::Float, device));
+    let safe_weights = clean.where_self(&row_sum.gt(0.0), &uniform);
+    let drawn = safe_weights.multinomial(num_draw, true);
     let offset = Tensor::arange(b, (Kind::Int64, device)).unsqueeze(-1) * p;
     (drawn.to_kind(Kind::Int64) + offset).flatten(0, -1)
 }
