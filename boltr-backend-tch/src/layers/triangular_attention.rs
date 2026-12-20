@@ -150,6 +150,50 @@ impl TriangleAttention {
 
         x = self.layer_norm.forward(&x);
 
+        let outer = x.size()[1];
+        let chunk = chunk_size.unwrap_or(outer);
+        assert!(chunk > 0, "triangle attention chunk_size must be positive");
+
+        if use_kernels
+            && crate::cuda_kernels::is_compiled()
+            && x.device().is_cuda()
+            && x.dim() == 4
+            && x.size()[1] == x.size()[2]
+        {
+            // Keep [B, H, J, J] bias unexpanded so the CUDA kernel streams it from L2 cache.
+            let tb_bhjj = self.linear.forward(&x).permute([0, 3, 1, 2]);
+            let q = self.mha_linear_q.forward(&x);
+            let k = self.mha_linear_k.forward(&x);
+            let v = self.mha_linear_v.forward(&x);
+            let g = self.mha_linear_g.forward(&x);
+            let scale = 1.0 / (self.c_hidden as f64).sqrt();
+            match crate::cuda_kernels::try_triangle_attention_fwd(
+                &q,
+                &k,
+                &v,
+                &tb_bhjj,
+                &mask_tensor,
+                Some(&g),
+                self.no_heads,
+                self.c_hidden,
+                scale,
+                self.inf,
+            ) {
+                Ok(o) => {
+                    let output = self.mha_linear_o.forward(&o);
+                    return if !self.starting {
+                        output.transpose(-2, -3)
+                    } else {
+                        output
+                    };
+                }
+                Err(crate::cuda_kernels::KernelFallback::CudaError(code)) => {
+                    panic!("boltr CUDA triangle_attention kernel failed (cudaError_t={code})");
+                }
+                Err(_) => {}
+            }
+        }
+
         // [*, I, 1, 1, J] — same as `mask[..., :, None, None, :]` in Python.
         // Compute `(mask - 1.0) * inf` rather than `mask * inf - inf`: in BF16,
         // `1.0 * 1e9` rounds to `998_244_352`, so subtracting `1e9` yields `-1_753_088`
@@ -168,9 +212,6 @@ impl TriangleAttention {
         let triangle_bias = triangle_bias.permute(perm.as_slice());
         let triangle_bias = triangle_bias.unsqueeze(-4);
 
-        let outer = x.size()[1];
-        let chunk = chunk_size.unwrap_or(outer);
-        assert!(chunk > 0, "triangle attention chunk_size must be positive");
         let output = if chunk >= outer {
             self.mha_with_bias(&x, &mask_bias, &triangle_bias, use_kernels)
         } else {

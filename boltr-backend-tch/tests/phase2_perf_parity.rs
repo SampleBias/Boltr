@@ -414,3 +414,354 @@ fn triangle_attention_bf16_sdpa_matches_fp32_without_mask_cancellation() {
         }
     });
 }
+
+#[test]
+fn pairformer_triangle_kernels_match_fp32_reference_across_production_and_edge_shapes() {
+    tch::no_grad(|| {
+        let device = if tch::Cuda::is_available() {
+            Device::Cuda(0)
+        } else {
+            Device::Cpu
+        };
+
+        // Cover production D=32 (Tensor-Core path on sm>=80) and general D=16, across
+        // tail/non-power-of-two lengths including N=1, 17, 33, 65 and partial + all-zero rows.
+        for &(c_in, c_hidden, no_heads, seq_len) in &[
+            (128_i64, 32_i64, 4_i64, 1_i64),
+            (128, 32, 4, 17),
+            (128, 32, 4, 33),
+            (128, 32, 4, 65),
+            (64, 16, 4, 19),
+        ] {
+            tch::manual_seed(300 + seq_len + c_hidden);
+            let mut vs = VarStore::new(device);
+            let att_s = TriangleAttention::new(
+                vs.root().sub("att_s"),
+                c_in,
+                Some(c_hidden),
+                Some(no_heads),
+                Some(true),
+                None,
+                device,
+            );
+            let att_e = TriangleAttention::new_ending_node(
+                vs.root().sub("att_e"),
+                c_in,
+                Some(c_hidden),
+                Some(no_heads),
+                None,
+                device,
+            );
+            let mul_o =
+                TriangleMultiplicationOutgoing::new(vs.root().sub("mul_o"), Some(c_in), device);
+            let mul_i =
+                TriangleMultiplicationIncoming::new(vs.root().sub("mul_i"), Some(c_in), device);
+
+            let x_f32 = Tensor::randn([1, seq_len, seq_len, c_in], (Kind::Float, device)) * 0.5;
+            let mut mask_vals = vec![1.0_f32; (seq_len * seq_len) as usize];
+            if seq_len >= 5 {
+                // Partially mask tail columns and leave the final row completely masked.
+                for r in 0..seq_len {
+                    mask_vals[(r * seq_len + seq_len - 1) as usize] = 0.0;
+                }
+                for c in 0..seq_len {
+                    mask_vals[((seq_len - 1) * seq_len + c) as usize] = 0.0;
+                }
+            }
+            let mask_f32 = Tensor::from_slice(&mask_vals)
+                .reshape([1, seq_len, seq_len])
+                .to_device(device);
+
+            // FP32 fast kernels vs FP32 reference
+            let ref_s = att_s.forward(&x_f32, Some(&mask_f32), None, false);
+            let fast_s = att_s.forward(&x_f32, Some(&mask_f32), Some(16), true);
+            assert!(bool::try_from(fast_s.isfinite().all()).unwrap());
+            let diff_s = (&fast_s - &ref_s).abs().max().double_value(&[]);
+            assert!(
+                diff_s < 1e-4,
+                "TriAttn start FP32 N={seq_len} D={c_hidden} max_diff={diff_s}"
+            );
+
+            let ref_e = att_e.forward(&x_f32, Some(&mask_f32), None, false);
+            let fast_e = att_e.forward(&x_f32, Some(&mask_f32), Some(16), true);
+            assert!(bool::try_from(fast_e.isfinite().all()).unwrap());
+            let diff_e = (&fast_e - &ref_e).abs().max().double_value(&[]);
+            assert!(
+                diff_e < 1e-4,
+                "TriAttn end FP32 N={seq_len} D={c_hidden} max_diff={diff_e}"
+            );
+
+            let ref_mo = mul_o.forward(&x_f32, &mask_f32, false);
+            let fast_mo = mul_o.forward(&x_f32, &mask_f32, true);
+            assert!(bool::try_from(fast_mo.isfinite().all()).unwrap());
+            let diff_mo = (&fast_mo - &ref_mo).abs().max().double_value(&[]);
+            assert!(
+                diff_mo < 1e-4,
+                "TriMulOut FP32 N={seq_len} D={c_in} max_diff={diff_mo}"
+            );
+
+            let ref_mi = mul_i.forward(&x_f32, &mask_f32, false);
+            let fast_mi = mul_i.forward(&x_f32, &mask_f32, true);
+            assert!(bool::try_from(fast_mi.isfinite().all()).unwrap());
+            let diff_mi = (&fast_mi - &ref_mi).abs().max().double_value(&[]);
+            assert!(
+                diff_mi < 1e-4,
+                "TriMulIn FP32 N={seq_len} D={c_in} max_diff={diff_mi}"
+            );
+
+            // BF16 fast kernels vs BF16 reference (isolates kernel error) and FP32 reference.
+            // Check finiteness across all rows (including the all-masked padding row) and check
+            // tight tolerances on the unmasked valid block where `-1e9` padding bias does not dominate.
+            vs.bfloat16();
+            let x_bf16 = x_f32.to_kind(Kind::BFloat16);
+            let mask_bf16 = mask_f32.to_kind(Kind::BFloat16);
+            let valid_n = if seq_len >= 5 { seq_len - 1 } else { seq_len };
+            let slice_valid = |t: &Tensor| t.narrow(1, 0, valid_n).narrow(2, 0, valid_n);
+
+            let bf_ref_s = att_s
+                .forward(&x_bf16, Some(&mask_bf16), None, false)
+                .to_kind(Kind::Float);
+            let bf_s = att_s
+                .forward(&x_bf16, Some(&mask_bf16), Some(16), true)
+                .to_kind(Kind::Float);
+            assert!(bool::try_from(bf_s.isfinite().all()).unwrap());
+            let bf_kern_s = (&slice_valid(&bf_s) - &slice_valid(&bf_ref_s))
+                .abs()
+                .max()
+                .double_value(&[]);
+            let bf_mean_s = (&slice_valid(&bf_s) - &slice_valid(&ref_s))
+                .abs()
+                .mean(Kind::Float)
+                .double_value(&[]);
+            let bf_max_s = (&slice_valid(&bf_s) - &slice_valid(&ref_s))
+                .abs()
+                .max()
+                .double_value(&[]);
+            assert!(
+                bf_kern_s < 0.05 && bf_mean_s < 0.01 && bf_max_s < 0.10,
+                "TriAttn start BF16 N={seq_len} D={c_hidden} kern={bf_kern_s} fp32_mean={bf_mean_s} fp32_max={bf_max_s}"
+            );
+
+            let bf_ref_e = att_e
+                .forward(&x_bf16, Some(&mask_bf16), None, false)
+                .to_kind(Kind::Float);
+            let bf_e = att_e
+                .forward(&x_bf16, Some(&mask_bf16), Some(16), true)
+                .to_kind(Kind::Float);
+            assert!(bool::try_from(bf_e.isfinite().all()).unwrap());
+            let bf_kern_e = (&slice_valid(&bf_e) - &slice_valid(&bf_ref_e))
+                .abs()
+                .max()
+                .double_value(&[]);
+            let bf_mean_e = (&slice_valid(&bf_e) - &slice_valid(&ref_e))
+                .abs()
+                .mean(Kind::Float)
+                .double_value(&[]);
+            let bf_max_e = (&slice_valid(&bf_e) - &slice_valid(&ref_e))
+                .abs()
+                .max()
+                .double_value(&[]);
+            assert!(
+                bf_kern_e < 0.05 && bf_mean_e < 0.01 && bf_max_e < 0.10,
+                "TriAttn end BF16 N={seq_len} D={c_hidden} kern={bf_kern_e} fp32_mean={bf_mean_e} fp32_max={bf_max_e}"
+            );
+
+            let bf_ref_mo = mul_o
+                .forward(&x_bf16, &mask_bf16, false)
+                .to_kind(Kind::Float);
+            let bf_mo = mul_o
+                .forward(&x_bf16, &mask_bf16, true)
+                .to_kind(Kind::Float);
+            assert!(bool::try_from(bf_mo.isfinite().all()).unwrap());
+            let bf_kern_mo = (&slice_valid(&bf_mo) - &slice_valid(&bf_ref_mo))
+                .abs()
+                .max()
+                .double_value(&[]);
+            let bf_mean_mo = (&slice_valid(&bf_mo) - &slice_valid(&ref_mo))
+                .abs()
+                .mean(Kind::Float)
+                .double_value(&[]);
+            let bf_max_mo = (&slice_valid(&bf_mo) - &slice_valid(&ref_mo))
+                .abs()
+                .max()
+                .double_value(&[]);
+            assert!(
+                bf_kern_mo < 0.06 && bf_mean_mo < 0.01 && bf_max_mo < 0.12,
+                "TriMulOut BF16 N={seq_len} D={c_in} kern={bf_kern_mo} fp32_mean={bf_mean_mo} fp32_max={bf_max_mo}"
+            );
+
+            let bf_ref_mi = mul_i
+                .forward(&x_bf16, &mask_bf16, false)
+                .to_kind(Kind::Float);
+            let bf_mi = mul_i
+                .forward(&x_bf16, &mask_bf16, true)
+                .to_kind(Kind::Float);
+            assert!(bool::try_from(bf_mi.isfinite().all()).unwrap());
+            let bf_kern_mi = (&slice_valid(&bf_mi) - &slice_valid(&bf_ref_mi))
+                .abs()
+                .max()
+                .double_value(&[]);
+            let bf_mean_mi = (&slice_valid(&bf_mi) - &slice_valid(&ref_mi))
+                .abs()
+                .mean(Kind::Float)
+                .double_value(&[]);
+            let bf_max_mi = (&slice_valid(&bf_mi) - &slice_valid(&ref_mi))
+                .abs()
+                .max()
+                .double_value(&[]);
+            assert!(
+                bf_kern_mi < 0.06 && bf_mean_mi < 0.01 && bf_max_mi < 0.12,
+                "TriMulIn BF16 N={seq_len} D={c_in} kern={bf_kern_mi} fp32_mean={bf_mean_mi} fp32_max={bf_max_mi}"
+            );
+        }
+    });
+}
+
+#[cfg(feature = "cuda-kernels")]
+#[test]
+fn cuda_kernels_direct_abi_matches_torch_reference() {
+    use boltr_backend_tch::cuda_kernels::{
+        is_compiled, try_mul_sigmoid, try_triangle_attention_fwd, try_triangle_mult_gate_pack,
+        try_triangle_mult_transpose_layernorm,
+    };
+
+    assert!(is_compiled());
+    assert!(
+        tch::Cuda::is_available(),
+        "cuda-kernels direct ABI test requires a visible CUDA GPU"
+    );
+
+    tch::no_grad(|| {
+        let device = Device::Cuda(0);
+        for &(b, n, h, d) in &[
+            (1_i64, 65_i64, 4_i64, 32_i64),
+            (2, 33, 4, 32),
+            (1, 19, 3, 64),
+        ] {
+            tch::manual_seed(700 + n + d);
+            let q = Tensor::randn([b, n, n, h * d], (Kind::Float, device)) * 0.5;
+            let k = Tensor::randn([b, n, n, h * d], (Kind::Float, device)) * 0.5;
+            let v = Tensor::randn([b, n, n, h * d], (Kind::Float, device)) * 0.5;
+            let tb = Tensor::randn([b, h, n, n], (Kind::Float, device)) * 0.5;
+            let g = Tensor::randn([b, n, n, h * d], (Kind::Float, device));
+            let mask = Tensor::rand([b, n, n], (Kind::Float, device))
+                .gt(0.2)
+                .to_kind(Kind::Float);
+            let scale = 1.0 / (d as f64).sqrt();
+
+            // Reference FP32 attention
+            let q4 = q.reshape([b, n, n, h, d]).transpose(2, 3) * scale;
+            let k4 = k.reshape([b, n, n, h, d]).transpose(2, 3);
+            let v4 = v.reshape([b, n, n, h, d]).transpose(2, 3);
+            let mask_bias = (&mask.unsqueeze(-2).unsqueeze(-3) - 1.0) * 1e9;
+            let attn = (q4.matmul(&k4.transpose(-1, -2)) + tb.unsqueeze(1) + mask_bias)
+                .softmax(-1, Kind::Float);
+            let ref_ungated = attn.matmul(&v4).transpose(2, 3).reshape([b, n, n, h * d]);
+            let ref_gated = &ref_ungated * g.sigmoid();
+
+            // Direct FP32 kernel (ungated + gated)
+            let out_f32_u =
+                try_triangle_attention_fwd(&q, &k, &v, &tb, &mask, None, h, d, scale, 1e9)
+                    .expect("f32 ungated cuda tri_attn");
+            let diff_f32_u = (&out_f32_u - &ref_ungated).abs().max().double_value(&[]);
+            assert!(
+                diff_f32_u < 1e-4,
+                "direct f32 ungated N={n} D={d} max_diff={diff_f32_u}"
+            );
+
+            let out_f32_g =
+                try_triangle_attention_fwd(&q, &k, &v, &tb, &mask, Some(&g), h, d, scale, 1e9)
+                    .expect("f32 gated cuda tri_attn");
+            let diff_f32_g = (&out_f32_g - &ref_gated).abs().max().double_value(&[]);
+            assert!(
+                diff_f32_g < 1e-4,
+                "direct f32 gated N={n} D={d} max_diff={diff_f32_g}"
+            );
+
+            // Direct BF16 kernel (exercises D=32 mma.sync Tensor Core path and D=64 general path)
+            let out_bf16_g = try_triangle_attention_fwd(
+                &q.to_kind(Kind::BFloat16),
+                &k.to_kind(Kind::BFloat16),
+                &v.to_kind(Kind::BFloat16),
+                &tb.to_kind(Kind::BFloat16),
+                &mask.to_kind(Kind::BFloat16),
+                Some(&g.to_kind(Kind::BFloat16)),
+                h,
+                d,
+                scale,
+                1e9,
+            )
+            .expect("bf16 gated cuda tri_attn")
+            .to_kind(Kind::Float);
+            let diff_bf16_g = (&out_bf16_g - &ref_gated).abs().max().double_value(&[]);
+            assert!(
+                diff_bf16_g < 2.5e-2,
+                "direct bf16 gated N={n} D={d} max_diff={diff_bf16_g}"
+            );
+        }
+
+        // Direct TriangleMultiplication gate_pack + transpose_layernorm + mul_sigmoid checks
+        let (b, n, d) = (1_i64, 65_i64, 128_i64);
+        let p = Tensor::randn([b, n, n, 2 * d], (Kind::Float, device));
+        let g = Tensor::randn([b, n, n, 2 * d], (Kind::Float, device));
+        let m = Tensor::rand([b, n, n], (Kind::Float, device))
+            .gt(0.25)
+            .to_kind(Kind::Float);
+        let ref_pg = &p * g.sigmoid() * m.unsqueeze(-1);
+        let ref_chunks = ref_pg.chunk(2, -1);
+        let ref_a = ref_chunks[0].permute([0, 3, 1, 2]).contiguous();
+        let ref_b = ref_chunks[1].permute([0, 3, 1, 2]).contiguous();
+
+        let (a_f32, b_f32) = try_triangle_mult_gate_pack(&p, &g, &m).expect("f32 gate_pack");
+        assert!((&a_f32 - &ref_a).abs().max().double_value(&[]) < 1e-5);
+        assert!((&b_f32 - &ref_b).abs().max().double_value(&[]) < 1e-5);
+
+        let (a_bf, b_bf) = try_triangle_mult_gate_pack(
+            &p.to_kind(Kind::BFloat16),
+            &g.to_kind(Kind::BFloat16),
+            &m.to_kind(Kind::BFloat16),
+        )
+        .expect("bf16 gate_pack");
+        assert!(
+            (&a_bf.to_kind(Kind::Float) - &ref_a)
+                .abs()
+                .max()
+                .double_value(&[])
+                < 3e-2
+        );
+        assert!(
+            (&b_bf.to_kind(Kind::Float) - &ref_b)
+                .abs()
+                .max()
+                .double_value(&[])
+                < 3e-2
+        );
+
+        let w = Tensor::randn([d], (Kind::Float, device));
+        let bias = Tensor::randn([d], (Kind::Float, device));
+        let ref_ln = Tensor::layer_norm(
+            &ref_a.permute([0, 2, 3, 1]),
+            &[d],
+            Some(&w),
+            Some(&bias),
+            1e-5,
+            true,
+        );
+        let ln_f32 = try_triangle_mult_transpose_layernorm(&ref_a, &w, &bias, 1e-5)
+            .expect("f32 transpose_layernorm");
+        assert!((&ln_f32 - &ref_ln).abs().max().double_value(&[]) < 1e-4);
+
+        let ln_bf = try_triangle_mult_transpose_layernorm(
+            &ref_a.to_kind(Kind::BFloat16),
+            &w.to_kind(Kind::BFloat16),
+            &bias.to_kind(Kind::BFloat16),
+            1e-5,
+        )
+        .expect("bf16 transpose_layernorm")
+        .to_kind(Kind::Float);
+        assert!((&ln_bf - &ref_ln).abs().max().double_value(&[]) < 5e-2);
+
+        let ms_f32 = try_mul_sigmoid(&p, &g).expect("f32 mul_sigmoid");
+        assert!((&ms_f32 - (&p * g.sigmoid())).abs().max().double_value(&[]) < 1e-5);
+    });
+}

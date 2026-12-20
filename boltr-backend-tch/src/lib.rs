@@ -27,6 +27,8 @@ pub mod boltz2;
 #[cfg(feature = "tch-backend")]
 pub mod checkpoint;
 #[cfg(feature = "tch-backend")]
+pub mod cuda_kernels;
+#[cfg(feature = "tch-backend")]
 pub mod device;
 #[cfg(feature = "tch-backend")]
 pub mod equivariance;

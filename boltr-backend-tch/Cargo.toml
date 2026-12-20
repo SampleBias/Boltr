@@ -9,6 +9,7 @@ repository.workspace = true
 [features]
 default = []
 tch-backend = ["tch"]
+cuda-kernels = ["tch-backend"]
 
 [dependencies]
 tch = { version = "0.16", optional = true, features = ["download-libtorch"] }

@@ -38,6 +38,7 @@ tempfile = "3"
 # `scripts/cargo-tch` / `LIBTORCH_USE_PYTORCH=1` or set `LIBTORCH` — see README.
 default = []
 tch = ["boltr-backend-tch/tch-backend", "dep:tch"]
+cuda-kernels = ["tch", "boltr-backend-tch/cuda-kernels"]
 
 # Pre-existing style lints in historical boltr-cli modules; correctness/suspicious lints stay active.
 [lints.clippy]

@@ -3,9 +3,89 @@
 //! Reference: boltz-reference/src/boltz/model/layers/triangular_mult.py
 //! Implements the fallback PyTorch path (use_kernels=False)
 
+use crate::cuda_kernels::{
+    self, try_mul_sigmoid, try_triangle_mult_gate_pack, try_triangle_mult_transpose_layernorm,
+    KernelFallback,
+};
 use crate::tch_compat::layer_norm_1d;
 use tch::nn::{linear, LinearConfig, Module, Path};
 use tch::{Device, Kind, Tensor};
+
+#[allow(clippy::too_many_arguments)]
+fn try_forward_tri_mul_cuda(
+    x_normed: &Tensor,
+    mask: &Tensor,
+    p_in: &tch::nn::Linear,
+    g_in: &tch::nn::Linear,
+    norm_out: &tch::nn::LayerNorm,
+    p_out: &tch::nn::Linear,
+    g_out: &tch::nn::Linear,
+    incoming: bool,
+) -> Option<Tensor> {
+    if !cuda_kernels::is_compiled() || !x_normed.device().is_cuda() {
+        return None;
+    }
+    let (Some(norm_w), Some(norm_b)) = (norm_out.ws.as_ref(), norm_out.bs.as_ref()) else {
+        return None;
+    };
+    let orig_kind = x_normed.kind();
+    let x_proj = p_in.forward(x_normed);
+    let x_gate = g_in.forward(x_normed);
+    let mask_typed = if mask.kind() == orig_kind {
+        mask.shallow_clone()
+    } else {
+        mask.to_kind(orig_kind)
+    };
+    let (a_bd, b_bd) = match try_triangle_mult_gate_pack(&x_proj, &x_gate, &mask_typed) {
+        Ok(pair) => pair,
+        Err(KernelFallback::CudaError(code)) => {
+            panic!("boltr CUDA tri_mul_gate_pack kernel failed (cudaError_t={code})");
+        }
+        Err(_) => return None,
+    };
+    drop(x_proj);
+    drop(x_gate);
+
+    let ab_size = a_bd.size();
+    let (b, d, n) = (ab_size[0], ab_size[1], ab_size[2]);
+    let a3 = a_bd.reshape([b * d, n, n]);
+    let b3 = b_bd.reshape([b * d, n, n]);
+    // Contiguous [B*D, N, N] inputs let cuBLAS apply OP_T natively without extra copies.
+    let c3 = if incoming {
+        a3.transpose(1, 2).bmm(&b3)
+    } else {
+        a3.bmm(&b3.transpose(1, 2))
+    };
+    drop(a3);
+    drop(b3);
+    drop(a_bd);
+    drop(b_bd);
+
+    let c_bd = c3.reshape([b, d, n, n]);
+    let x_normed_out = match try_triangle_mult_transpose_layernorm(
+        &c_bd,
+        norm_w,
+        norm_b,
+        crate::tch_compat::LAYER_NORM_EPS,
+    ) {
+        Ok(t) => t,
+        Err(KernelFallback::CudaError(code)) => {
+            panic!("boltr CUDA tri_mul_transpose_layernorm kernel failed (cudaError_t={code})");
+        }
+        Err(_) => norm_out.forward(&c_bd.permute([0, 2, 3, 1])),
+    };
+    drop(c_bd);
+
+    let x_proj_out = p_out.forward(&x_normed_out);
+    let x_gate_out = g_out.forward(x_normed);
+    match try_mul_sigmoid(&x_proj_out, &x_gate_out) {
+        Ok(out) => Some(out),
+        Err(KernelFallback::CudaError(code)) => {
+            panic!("boltr CUDA mul_sigmoid kernel failed (cudaError_t={code})");
+        }
+        Err(_) => Some(x_proj_out * x_gate_out.sigmoid()),
+    }
+}
 
 /// Triangle Multiplication Outgoing layer
 ///
@@ -93,20 +173,24 @@ impl TriangleMultiplicationOutgoing {
         }
     }
 
-    /// Forward pass (PyTorch fallback path, not using cuequivariance kernels)
-    ///
-    /// # Arguments
-    ///
-    /// * `x` - Input tensor of shape [B, N, N, D]
-    /// * `mask` - Mask tensor of shape [B, N, N]
-    /// * `_use_kernels` - Placeholder for kernel usage (always uses fallback in Rust)
-    ///
-    /// # Returns
-    ///
-    /// Output tensor of shape [B, N, N, D]
+    /// Forward pass (`use_kernels=false` keeps exact FP32 einsum; `true` uses fused CUDA or batched GEMM).
     pub fn forward(&self, x: &Tensor, mask: &Tensor, use_kernels: bool) -> Tensor {
         let orig_kind = x.kind();
         let x_normed = self.norm_in.forward(x);
+        if use_kernels {
+            if let Some(out) = try_forward_tri_mul_cuda(
+                &x_normed,
+                mask,
+                &self.p_in,
+                &self.g_in,
+                &self.norm_out,
+                &self.p_out,
+                &self.g_out,
+                false,
+            ) {
+                return out;
+            }
+        }
         let x_in = x_normed.shallow_clone();
 
         let x_proj = self.p_in.forward(&x_normed);
@@ -224,20 +308,24 @@ impl TriangleMultiplicationIncoming {
         }
     }
 
-    /// Forward pass (PyTorch fallback path, not using cuequivariance kernels)
-    ///
-    /// # Arguments
-    ///
-    /// * `x` - Input tensor of shape [B, N, N, D]
-    /// * `mask` - Mask tensor of shape [B, N, N]
-    /// * `_use_kernels` - Placeholder for kernel usage (always uses fallback in Rust)
-    ///
-    /// # Returns
-    ///
-    /// Output tensor of shape [B, N, N, D]
+    /// Forward pass (`use_kernels=false` keeps exact FP32 einsum; `true` uses fused CUDA or batched GEMM).
     pub fn forward(&self, x: &Tensor, mask: &Tensor, use_kernels: bool) -> Tensor {
         let orig_kind = x.kind();
         let x_normed = self.norm_in.forward(x);
+        if use_kernels {
+            if let Some(out) = try_forward_tri_mul_cuda(
+                &x_normed,
+                mask,
+                &self.p_in,
+                &self.g_in,
+                &self.norm_out,
+                &self.p_out,
+                &self.g_out,
+                true,
+            ) {
+                return out;
+            }
+        }
         let x_in = x_normed.shallow_clone();
 
         let x_proj = self.p_in.forward(&x_normed);
