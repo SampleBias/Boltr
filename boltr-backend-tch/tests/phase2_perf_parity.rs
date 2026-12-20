@@ -374,3 +374,43 @@ fn boltz2_model_predict_step_runs_fp32_bf16_trunk_and_full_bf16_with_sdpa() {
         .unwrap());
     });
 }
+
+#[test]
+fn triangle_attention_bf16_sdpa_matches_fp32_without_mask_cancellation() {
+    tch::no_grad(|| {
+        tch::manual_seed(29);
+        let device = if tch::Cuda::is_available() {
+            Device::Cuda(0)
+        } else {
+            Device::Cpu
+        };
+        let mut vs_f32 = VarStore::new(device);
+        let att_f32 = TriangleAttention::new(
+            vs_f32.root().sub("att"),
+            24,
+            Some(6),
+            Some(4),
+            Some(true),
+            None,
+            device,
+        );
+        let x_f32 = Tensor::randn([1, 12, 12, 24], (Kind::Float, device));
+        let mask_f32 = Tensor::ones([1, 12, 12], (Kind::Float, device));
+        let ref_out = att_f32.forward(&x_f32, Some(&mask_f32), None, false);
+
+        vs_f32.bfloat16();
+        let x_bf16 = x_f32.to_kind(Kind::BFloat16);
+        let mask_bf16 = mask_f32.to_kind(Kind::BFloat16);
+        for use_kernels in [false, true] {
+            let out_bf16 = att_f32
+                .forward(&x_bf16, Some(&mask_bf16), None, use_kernels)
+                .to_kind(Kind::Float);
+            assert!(bool::try_from(out_bf16.isfinite().all()).unwrap());
+            let max_diff = (&out_bf16 - &ref_out).abs().max().double_value(&[]);
+            assert!(
+                max_diff < 0.05,
+                "TriangleAttention BF16 (use_kernels={use_kernels}) diverged from FP32: max_diff={max_diff}"
+            );
+        }
+    });
+}

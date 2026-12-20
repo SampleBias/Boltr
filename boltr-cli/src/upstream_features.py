@@ -90,7 +90,7 @@ def _export_rdkit_mol_to_ccd_json(code, mol):
             "atomic_num": int(atom.GetAtomicNum()),
             "formal_charge": int(atom.GetFormalCharge()),
             "chirality_tag": str(atom.GetChiralTag()),
-            "leaving_atom": atom.HasProp("leaving_atom") and atom.GetProp("leaving_atom").lower() in ("1", "true", "y"),
+            "leaving_atom": bool(atom.HasProp("leaving_atom")) and atom.GetProp("leaving_atom").lower() in ("1", "true", "y"),
             "conformer_coords": coords,
         })
     bonds = []
@@ -103,6 +103,23 @@ def _export_rdkit_mol_to_ccd_json(code, mol):
                 "bond_type": str(bond.GetBondType()),
             })
     return {"code": code, "atoms": atoms, "bonds": bonds}
+
+
+def sanitize_manifest_json(manifest_path):
+    """Rewrite Python's non-RFC-8259 Infinity/NaN (e.g. template threshold=inf) as JSON null."""
+    if not manifest_path.is_file():
+        return
+    import math
+    def _clean(obj):
+        if isinstance(obj, float):
+            return obj if math.isfinite(obj) else None
+        if isinstance(obj, list):
+            return [_clean(x) for x in obj]
+        if isinstance(obj, dict):
+            return {k: _clean(v) for k, v in obj.items()}
+        return obj
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_path.write_text(json.dumps(_clean(data), allow_nan=False), encoding="utf-8")
 
 
 def export_extra_mols_json(processed_mols_dir, canonical_chem_dir):
@@ -171,6 +188,7 @@ def prepare(receipt, argv):
             api_key_header=opts["api_key_header"],
             api_key_value=msa_credential("api_key_value", "MSA_API_KEY_VALUE"),
         )
+        sanitize_manifest_json(out_dir / "processed" / "manifest.json")
         export_extra_mols_json(out_dir / "processed" / "mols", cache / "canonical-chemistry")
         receipt.write_text(json.dumps(opts["max_msa_seqs"]))
 

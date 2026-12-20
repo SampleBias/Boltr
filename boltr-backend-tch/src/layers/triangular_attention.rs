@@ -151,8 +151,11 @@ impl TriangleAttention {
         x = self.layer_norm.forward(&x);
 
         // [*, I, 1, 1, J] — same as `mask[..., :, None, None, :]` in Python.
+        // Compute `(mask - 1.0) * inf` rather than `mask * inf - inf`: in BF16,
+        // `1.0 * 1e9` rounds to `998_244_352`, so subtracting `1e9` yields `-1_753_088`
+        // at unmasked positions and wipes out `triangle_bias` inside BF16 SDPA.
         let mask_expanded = mask_tensor.unsqueeze(-2).unsqueeze(-3);
-        let mask_bias = mask_expanded * self.inf - self.inf;
+        let mask_bias = (&mask_expanded - 1.0) * self.inf;
 
         // [*, I, J, H] -> `permute_final_dims(..., (2,0,1))` -> [*, H, I, J]
         let triangle_bias = self.linear.forward(&x);

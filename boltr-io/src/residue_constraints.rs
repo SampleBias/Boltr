@@ -180,8 +180,8 @@ impl ResidueConstraints {
             let atom_idxs = [read_i32_le(payload, base)?, read_i32_le(payload, base + 4)?];
             let is_bond = payload[base + 8] != 0;
             let is_angle = payload[base + 9] != 0;
-            let upper_bound = read_f32_le(payload, base + 12)?;
-            let lower_bound = read_f32_le(payload, base + 16)?;
+            let upper_bound = read_f32_le(payload, base + 10)?;
+            let lower_bound = read_f32_le(payload, base + 14)?;
 
             constraints.push(RDKitBoundsConstraint {
                 atom_idxs,

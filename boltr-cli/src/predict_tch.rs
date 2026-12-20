@@ -985,9 +985,6 @@ fn try_predict_from_preprocess(
     })?;
 
     boltr_io::validate_inference_chemistry(&inference_input)?;
-    if inference_input.residue_constraints.is_some() {
-        bail!("native residue-constraint gradients are not implemented; use upstream Boltz");
-    }
 
     let mut timer = boltr_backend_tch::stage_timer::StageTimer::new(model.device());
     let prepared =
