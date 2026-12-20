@@ -1,0 +1,78 @@
+{
+  "row_id": "boltz2_no_kernels:warm:9smt_msa:s42:n1",
+  "row": {
+    "engine": "boltz2",
+    "config": "boltz2_no_kernels",
+    "revision": "2.2.1",
+    "target": "9smt_msa",
+    "modality": "monomer_msa",
+    "tokens": 127,
+    "seed": 42,
+    "diffusion_samples": 1,
+    "run_mode": "warm",
+    "status": "ok",
+    "wall_seconds": 30.40011158090001,
+    "load_seconds": null,
+    "verify_seconds": null,
+    "trunk_seconds": null,
+    "denoise_seconds": null,
+    "confidence_seconds": null,
+    "peak_vram_mib": 23099.0,
+    "ca_lddt": 0.8008460236886633,
+    "ca_lddt_raw": 0.8008460236886633,
+    "tm_score": 0.8380873434030742,
+    "ca_rmsd": 1.911884603905988,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null,
+    "confidence_score": 0.9446571469306946,
+    "iptm": 0.0,
+    "qc_passed": null
+  },
+  "scores": {
+    "matched_ca": 127,
+    "total_protein_residues": 127,
+    "ca_lddt": 0.8008460236886633,
+    "tm_score": 0.8380873434030742,
+    "ca_rmsd": 1.911884603905988,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null
+  },
+  "raw_scores": {},
+  "confidence": {
+    "confidence_score": 0.9446571469306946,
+    "ptm": 0.915806770324707,
+    "iptm": 0.0,
+    "ligand_iptm": 0.0,
+    "protein_iptm": 0.0,
+    "complex_plddt": 0.951869785785675,
+    "complex_iplddt": 0.951869785785675,
+    "complex_pde": 0.32491108775138855,
+    "complex_ipde": 0.0,
+    "chains_ptm": {
+      "0": 0.915806770324707
+    },
+    "pair_chains_iptm": {
+      "0": {
+        "0": 0.915806770324707
+      }
+    }
+  },
+  "stages_s": {},
+  "proc": {
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_seconds": 304.0011158090001,
+    "peak_vram_mib": 23099.0,
+    "peak_board_vram_mib": 23099.0,
+    "is_oom": false,
+    "is_qc_fail": false
+  },
+  "batch_total_wall_seconds": 304.0011158090001,
+  "batch_shared_load_s": {}
+}

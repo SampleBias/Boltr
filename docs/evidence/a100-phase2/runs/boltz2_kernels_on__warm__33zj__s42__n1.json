@@ -1,0 +1,87 @@
+{
+  "row_id": "boltz2_kernels_on:warm:33zj:s42:n1",
+  "row": {
+    "engine": "boltz2",
+    "config": "boltz2_kernels_on",
+    "revision": "2.2.1",
+    "target": "33zj",
+    "modality": "heterodimer",
+    "tokens": 249,
+    "seed": 42,
+    "diffusion_samples": 1,
+    "run_mode": "warm",
+    "status": "ok",
+    "wall_seconds": 24.026915028100028,
+    "load_seconds": null,
+    "verify_seconds": null,
+    "trunk_seconds": null,
+    "denoise_seconds": null,
+    "confidence_seconds": null,
+    "peak_vram_mib": 23195.0,
+    "ca_lddt": 0.9242261392949269,
+    "ca_lddt_raw": 0.9242261392949269,
+    "tm_score": 0.7994207898617939,
+    "ca_rmsd": 1.2706287509002603,
+    "iface_lddt": 0.7125,
+    "dockq": 0.7167571029260676,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null,
+    "confidence_score": 0.9093613624572754,
+    "iptm": 0.9300660490989685,
+    "qc_passed": null
+  },
+  "scores": {
+    "matched_ca": 208,
+    "total_protein_residues": 249,
+    "ca_lddt": 0.9242261392949269,
+    "tm_score": 0.7994207898617939,
+    "ca_rmsd": 1.2706287509002603,
+    "iface_lddt": 0.7125,
+    "dockq": 0.7167571029260676,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null,
+    "fnat": 0.6,
+    "irmsd": 1.164598178868797,
+    "lrmsd": 2.39652520276769
+  },
+  "raw_scores": {},
+  "confidence": {
+    "confidence_score": 0.9093613624572754,
+    "ptm": 0.900245189666748,
+    "iptm": 0.9300660490989685,
+    "ligand_iptm": 0.0,
+    "protein_iptm": 0.9300660490989685,
+    "complex_plddt": 0.9041851758956909,
+    "complex_iplddt": 0.8801404237747192,
+    "complex_pde": 0.5092976689338684,
+    "complex_ipde": 1.6516680717468262,
+    "chains_ptm": {
+      "0": 0.9678483009338379,
+      "1": 0.8523463010787964
+    },
+    "pair_chains_iptm": {
+      "0": {
+        "0": 0.9678483009338379,
+        "1": 0.9300660490989685
+      },
+      "1": {
+        "0": 0.8067800402641296,
+        "1": 0.8523463010787964
+      }
+    }
+  },
+  "stages_s": {},
+  "proc": {
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_seconds": 240.2691502810003,
+    "peak_vram_mib": 23195.0,
+    "peak_board_vram_mib": 23195.0,
+    "is_oom": false,
+    "is_qc_fail": false
+  },
+  "batch_total_wall_seconds": 240.2691502810003,
+  "batch_shared_load_s": {}
+}

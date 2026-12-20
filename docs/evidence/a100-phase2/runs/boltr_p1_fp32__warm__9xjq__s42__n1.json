@@ -1,0 +1,52 @@
+{
+  "row_id": "boltr_p1_fp32:warm:9xjq:s42:n1",
+  "row": {
+    "engine": "boltr",
+    "config": "boltr_p1_fp32",
+    "revision": "e3c7d55",
+    "target": "9xjq",
+    "modality": "protein_ligand",
+    "tokens": 325,
+    "seed": 42,
+    "diffusion_samples": 1,
+    "run_mode": "warm",
+    "status": "error",
+    "wall_seconds": 24.403260781300013,
+    "load_seconds": null,
+    "verify_seconds": null,
+    "trunk_seconds": null,
+    "denoise_seconds": null,
+    "confidence_seconds": null,
+    "peak_vram_mib": 29263.0,
+    "ca_lddt": null,
+    "ca_lddt_raw": null,
+    "tm_score": null,
+    "ca_rmsd": null,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null,
+    "confidence_score": null,
+    "iptm": null,
+    "qc_passed": null
+  },
+  "scores": {},
+  "raw_scores": {},
+  "confidence": {},
+  "stages_s": {},
+  "proc": {
+    "exit_code": 1,
+    "timed_out": false,
+    "wall_seconds": 244.03260781300014,
+    "peak_vram_mib": 29263.0,
+    "peak_board_vram_mib": 29263.0,
+    "is_oom": false,
+    "is_qc_fail": false
+  },
+  "batch_total_wall_seconds": 244.03260781300014,
+  "batch_shared_load_s": {
+    "checkpoint_verification": 12.91618,
+    "model_construction_and_weight_load": 7.094261
+  }
+}

@@ -1,0 +1,407 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.24
+   Compiling libc v0.2.189
+   Compiling cfg-if v1.0.4
+   Compiling find-msvc-tools v0.1.12
+   Compiling shlex v2.0.1
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling stable_deref_trait v1.2.1
+   Compiling pkg-config v0.3.34
+   Compiling subtle v2.6.1
+   Compiling memchr v2.8.3
+   Compiling litemap v0.8.3
+   Compiling writeable v0.6.4
+   Compiling serde_core v1.0.229
+   Compiling crc32fast v1.5.2
+   Compiling icu_normalizer_data v2.3.0
+   Compiling generic-array v0.14.7
+   Compiling utf8_iter v1.0.4
+   Compiling cpufeatures v0.2.17
+   Compiling icu_properties_data v2.3.0
+   Compiling adler2 v2.0.1
+   Compiling base64ct v1.8.3
+   Compiling serde v1.0.229
+   Compiling simd-adler32 v0.3.10
+   Compiling zeroize v1.9.0
+   Compiling zmij v1.0.23
+   Compiling autocfg v1.5.1
+   Compiling miniz_oxide v0.9.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling serde_json v1.0.151
+   Compiling zstd-safe v5.0.2+zstd.1.5.2
+   Compiling once_cell v1.21.4
+   Compiling smallvec v1.16.1
+   Compiling untrusted v0.9.0
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling inout v0.1.4
+   Compiling itoa v1.0.18
+   Compiling rand_core v0.6.4
+   Compiling percent-encoding v2.3.2
+   Compiling num-conv v0.2.2
+   Compiling jobserver v0.1.35
+   Compiling digest v0.10.7
+   Compiling getrandom v0.2.17
+   Compiling cipher v0.4.4
+   Compiling syn v3.0.5
+   Compiling syn v2.0.119
+   Compiling rustls v0.23.45
+   Compiling powerfmt v0.2.0
+   Compiling deranged v0.5.8
+   Compiling time-core v0.1.9
+   Compiling form_urlencoded v1.2.2
+   Compiling hmac v0.12.1
+   Compiling cc v1.4.6
+   Compiling sha2 v0.10.9
+   Compiling aes v0.8.4
+   Compiling sha1 v0.10.7
+   Compiling password-hash v0.4.2
+   Compiling flate2 v1.1.10
+   Compiling webpki-roots v1.0.9
+   Compiling num-traits v0.2.19
+   Compiling zerocopy v0.8.57
+   Compiling byteorder v1.5.0
+   Compiling anyhow v1.0.104
+   Compiling constant_time_eq v0.1.5
+   Compiling log v0.4.34
+   Compiling pbkdf2 v0.11.0
+   Compiling webpki-roots v0.26.11
+   Compiling base64 v0.22.1
+   Compiling time v0.3.55
+   Compiling matrixmultiply v0.3.11
+   Compiling ucd-trie v0.1.7
+   Compiling rawpointer v0.2.1
+   Compiling thiserror v1.0.69
+   Compiling pest v2.9.1
+   Compiling zstd-sys v2.1.0+zstd.1.5.7
+   Compiling ring v0.17.14
+   Compiling bzip2-sys v0.1.13+1.0.8
+   Compiling tch v0.16.1
+   Compiling num-integer v0.1.47
+   Compiling synstructure v0.14.0
+   Compiling num-complex v0.4.6
+   Compiling tracing-core v0.1.36
+   Compiling pin-project-lite v0.2.17
+   Compiling lazy_static v1.5.0
+   Compiling getrandom v0.4.3
+   Compiling rustix v1.1.4
+   Compiling linux-raw-sys v0.12.1
+   Compiling bitflags v2.13.2
+   Compiling pest_meta v2.9.1
+   Compiling ndarray v0.15.6
+   Compiling ndarray v0.16.1
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.3
+   Compiling zerovec-derive v0.11.6
+   Compiling displaydoc v0.2.7
+   Compiling serde_derive v1.0.229
+   Compiling pest_generator v2.9.1
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.3
+   Compiling zerovec v0.11.8
+   Compiling zerotrie v0.2.5
+   Compiling bzip2 v0.4.4
+   Compiling zerocopy-derive v0.8.57
+   Compiling thiserror-impl v1.0.69
+   Compiling tracing-attributes v0.1.31
+   Compiling pest_derive v2.9.1
+   Compiling fastrand v2.5.0
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.3.0
+   Compiling icu_collections v2.3.0
+   Compiling tracing v0.1.44
+   Compiling icu_provider v2.3.1
+   Compiling icu_properties v2.3.0
+   Compiling icu_normalizer v2.3.0
+   Compiling safetensors v0.3.3
+   Compiling safetensors v0.4.5
+   Compiling json5 v0.4.1
+   Compiling tempfile v3.27.0
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling url v2.5.8
+   Compiling zstd v0.11.2+zstd.1.5.2
+   Compiling zip v0.6.6
+   Compiling rustls-webpki v0.103.15
+   Compiling ppv-lite86 v0.2.21
+   Compiling half v2.7.1
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.8
+   Compiling ureq v2.12.1
+   Compiling torch-sys v0.16.1
+   Compiling boltr-backend-tch v0.1.0 (/jfs/workspaces/workspace-a694cae0-26ed-40eb-9fda-fadbe8765081/boltr-backend-tch)
+warning: unused import: `Kind`
+ --> boltr-backend-tch/src/boltz2/featurizer_bridge.rs:8:19
+  |
+8 | use tch::{Device, Kind, Tensor};
+  |                   ^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> boltr-backend-tch/src/boltz2/confidence.rs:929:13
+    |
+929 |         let mut contacts =
+    |             ----^^^^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `atom_coords` is never read
+    --> boltr-backend-tch/src/boltz2/diffusion.rs:1144:21
+     |
+1144 |                     atom_coords = atom_coords.index_select(0, &idx);
+     |                     ^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `atom_coords_denoised` is never read
+    --> boltr-backend-tch/src/boltz2/diffusion.rs:1038:17
+     |
+1038 |                 atom_coords_denoised = Some(adn);
+     |                 ^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+
+warning: unused variable: `sigma_data`
+  --> boltr-backend-tch/src/boltz2/encoders.rs:67:9
+   |
+67 |         sigma_data: f64,
+   |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_sigma_data`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: field `device` is never read
+  --> boltr-backend-tch/src/attention/pair_bias.rs:41:5
+   |
+22 | pub struct AttentionPairBiasV2 {
+   |            ------------------- field in this struct
+...
+41 |     device: Device,
+   |     ^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `token_z` and `head_s` are never read
+   --> boltr-backend-tch/src/boltz2/affinity.rs:161:5
+    |
+150 | struct AffinityHeads {
+    |        ------------- fields in this struct
+...
+161 |     token_z: i64,
+    |     ^^^^^^^
+162 |     head_s: i64,
+    |     ^^^^^^
+
+warning: field `token_z` is never read
+   --> boltr-backend-tch/src/boltz2/affinity.rs:313:5
+    |
+302 | pub struct AffinityModule {
+    |            -------------- field in this struct
+...
+313 |     token_z: i64,
+    |     ^^^^^^^
+
+warning: fields `device`, `no_update_s`, and `token_level_confidence` are never read
+   --> boltr-backend-tch/src/boltz2/confidence.rs:253:5
+    |
+249 | pub struct ConfidenceModule {
+    |            ---------------- fields in this struct
+...
+253 |     device: Device,
+    |     ^^^^^^
+...
+263 |     no_update_s: bool,
+    |     ^^^^^^^^^^^
+264 |     token_level_confidence: bool,
+    |     ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: fields `sigma_data` and `token_s` are never read
+  --> boltr-backend-tch/src/boltz2/diffusion.rs:52:5
+   |
+51 | pub struct DiffusionModule {
+   |            --------------- fields in this struct
+52 |     sigma_data: f64,
+   |     ^^^^^^^^^^
+...
+60 |     token_s: i64,
+   |     ^^^^^^^
+
+warning: field `token_s` is never read
+   --> boltr-backend-tch/src/boltz2/diffusion.rs:404:5
+    |
+391 | pub struct AtomDiffusion {
+    |            ------------- field in this struct
+...
+404 |     token_s: i64,
+    |     ^^^^^^^
+
+warning: method `preconditioned_network_forward` is never used
+   --> boltr-backend-tch/src/boltz2/diffusion.rs:700:8
+    |
+493 | impl AtomDiffusion {
+    | ------------------ method in this implementation
+...
+700 |     fn preconditioned_network_forward(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: fields `atom_s` and `atom_z` are never read
+   --> boltr-backend-tch/src/boltz2/encoders.rs:316:5
+    |
+298 | pub struct AtomEncoder {
+    |            ----------- fields in this struct
+...
+316 |     atom_s: i64,
+    |     ^^^^^^
+317 |     atom_z: i64,
+    |     ^^^^^^
+
+warning: field `token_s_out` is never read
+   --> boltr-backend-tch/src/boltz2/encoders.rs:606:5
+    |
+601 | pub struct AtomAttentionEncoder {
+    |            -------------------- field in this struct
+...
+606 |     token_s_out: i64,
+    |     ^^^^^^^^^^^
+
+warning: field `atom_s` is never read
+   --> boltr-backend-tch/src/boltz2/encoders.rs:782:5
+    |
+777 | pub struct AtomAttentionDecoder {
+    |            -------------------- field in this struct
+...
+782 |     atom_s: i64,
+    |     ^^^^^^
+
+warning: fields `token_s`, `token_z`, and `msa_s` are never read
+   --> boltr-backend-tch/src/boltz2/msa_module.rs:128:5
+    |
+127 | pub struct MsaModule {
+    |            --------- fields in this struct
+128 |     token_s: i64,
+    |     ^^^^^^^
+129 |     token_z: i64,
+    |     ^^^^^^^
+130 |     msa_s: i64,
+    |     ^^^^^
+
+warning: field `c_s` is never read
+   --> boltr-backend-tch/src/boltz2/transformers.rs:125:5
+    |
+120 | pub struct DiffusionTransformerLayer {
+    |            ------------------------- field in this struct
+...
+125 |     c_s: i64,
+    |     ^^^
+
+warning: fields `c_m` and `device` are never read
+  --> boltr-backend-tch/src/layers/outer_product_mean.rs:16:5
+   |
+15 | pub struct OuterProductMean {
+   |            ---------------- fields in this struct
+16 |     c_m: i64,
+   |     ^^^
+...
+21 |     device: Device,
+   |     ^^^^^^
+
+warning: field `c_m` is never read
+  --> boltr-backend-tch/src/layers/pair_weighted_averaging.rs:10:5
+   |
+ 9 | pub struct PairWeightedAveraging {
+   |            --------------------- field in this struct
+10 |     c_m: i64,
+   |     ^^^
+
+warning: fields `token_z`, `num_heads`, and `post_layer_norm` are never read
+  --> boltr-backend-tch/src/layers/pairformer.rs:23:5
+   |
+22 | pub struct PairformerLayer {
+   |            --------------- fields in this struct
+23 |     token_z: i64,
+   |     ^^^^^^^
+24 |     dropout: f64,
+25 |     num_heads: i64,
+   |     ^^^^^^^^^
+26 |     post_layer_norm: bool,
+   |     ^^^^^^^^^^^^^^^
+
+warning: fields `token_z`, `dropout`, `num_heads`, `post_layer_norm`, and `activation_checkpointing` are never read
+   --> boltr-backend-tch/src/layers/pairformer.rs:295:5
+    |
+294 | pub struct PairformerModule {
+    |            ---------------- fields in this struct
+295 |     token_z: i64,
+    |     ^^^^^^^
+296 |     num_blocks: i64,
+297 |     dropout: f64,
+    |     ^^^^^^^
+298 |     num_heads: i64,
+    |     ^^^^^^^^^
+299 |     post_layer_norm: bool,
+    |     ^^^^^^^^^^^^^^^
+300 |     activation_checkpointing: bool,
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: field `hidden` is never read
+  --> boltr-backend-tch/src/layers/transition.rs:21:5
+   |
+16 | pub struct Transition {
+   |            ---------- field in this struct
+...
+21 |     hidden: i64,
+   |     ^^^^^^
+
+warning: field `c_in` is never read
+  --> boltr-backend-tch/src/layers/triangular_attention.rs:14:5
+   |
+13 | pub struct TriangleAttention {
+   |            ----------------- field in this struct
+14 |     c_in: i64,
+   |     ^^^^
+
+warning: field `dim` is never read
+  --> boltr-backend-tch/src/layers/triangular_mult.rs:27:5
+   |
+20 | pub struct TriangleMultiplicationOutgoing {
+   |            ------------------------------ field in this struct
+...
+27 |     dim: i64,
+   |     ^^^
+
+warning: field `dim` is never read
+   --> boltr-backend-tch/src/layers/triangular_mult.rs:158:5
+    |
+151 | pub struct TriangleMultiplicationIncoming {
+    |            ------------------------------ field in this struct
+...
+158 |     dim: i64,
+    |     ^^^
+
+warning: `boltr-backend-tch` (lib) generated 25 warnings (run `cargo fix --lib -p boltr-backend-tch` to apply 3 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 07s
+     Running tests/phase2_perf_parity.rs (/home/user/boltr-target-gpu/debug/build/boltr-backend-tch/5337db8c2e694dab/out/phase2_perf_parity-5337db8c2e694dab)
+
+running 5 tests
+test attention_pair_bias_sdpa_matches_einsum_including_all_masked_row ... ok
+test triangle_attention_and_mult_fast_paths_match_reference ... ok
+test transition_chunking_matches_unchunked_with_partial_final_tile ... ok
+test pair_weighted_averaging_chunked_matches_dense_einsum ... ok
+test boltz2_model_predict_step_runs_fp32_bf16_trunk_and_full_bf16_with_sdpa ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.29s
+
+     Running tests/phase3_potentials_parity.rs (/home/user/boltr-target-gpu/debug/build/boltr-backend-tch/42c7d7f1d055a3b5/out/phase3_potentials_parity-42c7d7f1d055a3b5)
+
+running 2 tests
+test all_nine_boltz2_potentials_match_central_finite_differences ... ok
+test boltz2_model_predict_step_with_fk_steering_and_potentials_runs_cleanly ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+

@@ -1,0 +1,78 @@
+{
+  "row_id": "boltz2_kernels_on:warm:9smt:s43:n5",
+  "row": {
+    "engine": "boltz2",
+    "config": "boltz2_kernels_on",
+    "revision": "2.2.1",
+    "target": "9smt",
+    "modality": "monomer_empty_msa",
+    "tokens": 127,
+    "seed": 43,
+    "diffusion_samples": 5,
+    "run_mode": "warm",
+    "status": "ok",
+    "wall_seconds": 37.44827993299987,
+    "load_seconds": null,
+    "verify_seconds": null,
+    "trunk_seconds": null,
+    "denoise_seconds": null,
+    "confidence_seconds": null,
+    "peak_vram_mib": 6883.0,
+    "ca_lddt": 0.8128595600676819,
+    "ca_lddt_raw": 0.8128595600676819,
+    "tm_score": 0.8601588089535973,
+    "ca_rmsd": 1.7468017717416129,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null,
+    "confidence_score": 0.9385940432548523,
+    "iptm": 0.0,
+    "qc_passed": null
+  },
+  "scores": {
+    "matched_ca": 127,
+    "total_protein_residues": 127,
+    "ca_lddt": 0.8128595600676819,
+    "tm_score": 0.8601588089535973,
+    "ca_rmsd": 1.7468017717416129,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": null,
+    "ligand_pose_valid": null,
+    "min_prot_lig_dist": null
+  },
+  "raw_scores": {},
+  "confidence": {
+    "confidence_score": 0.9385940432548523,
+    "ptm": 0.9141961336135864,
+    "iptm": 0.0,
+    "ligand_iptm": 0.0,
+    "protein_iptm": 0.0,
+    "complex_plddt": 0.9446935057640076,
+    "complex_iplddt": 0.9446935057640076,
+    "complex_pde": 0.3254346251487732,
+    "complex_ipde": 0.0,
+    "chains_ptm": {
+      "0": 0.9141961336135864
+    },
+    "pair_chains_iptm": {
+      "0": {
+        "0": 0.9141961336135864
+      }
+    }
+  },
+  "stages_s": {},
+  "proc": {
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_seconds": 149.79311973199947,
+    "peak_vram_mib": 6883.0,
+    "peak_board_vram_mib": 6883.0,
+    "is_oom": false,
+    "is_qc_fail": false
+  },
+  "batch_total_wall_seconds": 149.79311973199947,
+  "batch_shared_load_s": {}
+}

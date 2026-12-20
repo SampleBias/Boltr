@@ -1,0 +1,88 @@
+{
+  "row_id": "boltz2_kernels_on:warm:9xrk:s42:n5",
+  "row": {
+    "engine": "boltz2",
+    "config": "boltz2_kernels_on",
+    "revision": "2.2.1",
+    "target": "9xrk",
+    "modality": "protein_ligand",
+    "tokens": 341,
+    "seed": 42,
+    "diffusion_samples": 5,
+    "run_mode": "warm",
+    "status": "ok",
+    "wall_seconds": 37.40188786125009,
+    "load_seconds": null,
+    "verify_seconds": null,
+    "trunk_seconds": null,
+    "denoise_seconds": null,
+    "confidence_seconds": null,
+    "peak_vram_mib": 6883.0,
+    "ca_lddt": 0.9958157659384183,
+    "ca_lddt_raw": 0.9958157659384183,
+    "tm_score": 0.9954925686991173,
+    "ca_rmsd": 0.4292794313150141,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": 0.49161788898712083,
+    "ligand_pose_valid": true,
+    "min_prot_lig_dist": 2.8139690309063456,
+    "confidence_score": 0.988040566444397,
+    "iptm": 0.9963030219078064,
+    "qc_passed": null
+  },
+  "scores": {
+    "matched_ca": 300,
+    "total_protein_residues": 300,
+    "ca_lddt": 0.9958157659384183,
+    "tm_score": 0.9954925686991173,
+    "ca_rmsd": 0.4292794313150141,
+    "iface_lddt": null,
+    "dockq": null,
+    "ligand_rmsd": 0.49161788898712083,
+    "ligand_pose_valid": true,
+    "min_prot_lig_dist": 2.8139690309063456,
+    "hard_prot_lig_clashes_lt2A": 0,
+    "max_bond_err_angstrom": 0.15914492655246648,
+    "internal_clash": false,
+    "chiral_ok": true
+  },
+  "raw_scores": {},
+  "confidence": {
+    "confidence_score": 0.988040566444397,
+    "ptm": 0.9894054532051086,
+    "iptm": 0.9963030219078064,
+    "ligand_iptm": 0.9963030219078064,
+    "protein_iptm": 0.0,
+    "complex_plddt": 0.9859749674797058,
+    "complex_iplddt": 0.9878423810005188,
+    "complex_pde": 0.2608723044395447,
+    "complex_ipde": 0.2768319547176361,
+    "chains_ptm": {
+      "0": 0.989088237285614,
+      "1": 0.9809882044792175
+    },
+    "pair_chains_iptm": {
+      "0": {
+        "0": 0.989088237285614,
+        "1": 0.8760669231414795
+      },
+      "1": {
+        "0": 0.9963030219078064,
+        "1": 0.9809882044792175
+      }
+    }
+  },
+  "stages_s": {},
+  "proc": {
+    "exit_code": 0,
+    "timed_out": false,
+    "wall_seconds": 149.60755144500035,
+    "peak_vram_mib": 6883.0,
+    "peak_board_vram_mib": 6883.0,
+    "is_oom": false,
+    "is_qc_fail": false
+  },
+  "batch_total_wall_seconds": 149.60755144500035,
+  "batch_shared_load_s": {}
+}
