@@ -227,9 +227,16 @@ fn validate_triangle_attention_inputs(
     let device = q.device();
     let kind = check_supported_kind(q.kind())?;
 
-    if !scale.is_finite() || !inf_val.is_finite() || inf_val < 0.0 {
+    let scale_f32 = scale as f32;
+    let inf_f32 = inf_val as f32;
+    if !scale_f32.is_finite()
+        || !(scale_f32 * std::f32::consts::LOG2_E).is_finite()
+        || !inf_f32.is_finite()
+        || inf_f32 < 0.0
+        || !(inf_f32 * std::f32::consts::LOG2_E).is_finite()
+    {
         return Err(KernelFallback::InvalidTensor(
-            "non-finite scale or negative inf_val",
+            "scale or inf_val is non-finite/negative or overflows f32 LOG2E",
         ));
     }
 
@@ -296,6 +303,10 @@ fn validate_triangle_attention_inputs(
 /// - `mask`: `[B, I, J]`
 /// - `gate`: optional `[B, I, J, H * D]` (when `Some`, applies `out *= sigmoid(gate)` in epilogue)
 ///
+/// Enqueues asynchronously onto `device`'s legacy default CUDA stream (`cudaStream_t = 0`),
+/// matching LibTorch's default stream; callers using non-default CUDA streams must synchronize
+/// or keep the default stream active.
+///
 /// Returns `[B, I, J, H * D]` on the same device and dtype.
 #[allow(clippy::too_many_arguments)]
 pub fn try_triangle_attention_fwd(
@@ -338,8 +349,10 @@ pub fn try_triangle_attention_fwd(
                     .map_or(std::ptr::null(), |t| t.data_ptr() as *const c_void);
                 // SAFETY: Every input and `out` is a live, contiguous CUDA tensor on `device_idx`
                 // with verified `BFloat16` dtype and exact dimensions matching `(b, i, j, h, d)`.
-                // `out` is freshly allocated and exclusively owned, so no aliasing occurs; all
-                // owning tensors remain alive across the synchronous launch onto the default stream.
+                // `out` is freshly allocated and exclusively owned (no aliasing). The kernel
+                // enqueues asynchronously onto the default CUDA stream (matching LibTorch's
+                // default stream), so `CUDACachingAllocator` preserves FIFO lifetime ordering
+                // on that stream even after temporary contiguous wrappers drop on the host.
                 unsafe {
                     ffi::boltr_tri_attn_fwd_bf16(
                         device_idx as c_int,
@@ -365,7 +378,7 @@ pub fn try_triangle_attention_fwd(
                     .as_ref()
                     .map_or(std::ptr::null(), |t| t.data_ptr() as *const c_float);
                 // SAFETY: Same contiguity, dtype (`Float`), device, bounds, non-aliasing, and
-                // stream-lifetime guarantees as the `BFloat16` branch above.
+                // default-stream FIFO allocator lifetime guarantees as the `BFloat16` branch above.
                 unsafe {
                     ffi::boltr_tri_attn_fwd_f32(
                         device_idx as c_int,
@@ -456,6 +469,8 @@ fn validate_gate_pack_inputs(
 /// Fused TriangleMultiplication gate + mask + transpose into `[B, D, N, N]` cuBLAS layout.
 ///
 /// Expected shapes: `p`, `g` `[B, N, N, 2*D]`; `mask` `[B, N, N]`.
+/// Enqueues asynchronously onto `device`'s legacy default CUDA stream (`cudaStream_t = 0`),
+/// matching LibTorch's default stream.
 /// Returns contiguous `(a, b)` each of shape `[B, D, N, N]`.
 pub fn try_triangle_mult_gate_pack(
     p: &Tensor,
@@ -488,7 +503,8 @@ pub fn try_triangle_mult_gate_pack(
             Kind::BFloat16 => {
                 // SAFETY: `p_c`, `g_c`, `m_c`, `a_out`, and `b_out` are live, contiguous CUDA
                 // tensors on `device_idx` with verified `BFloat16` dtype and exact `(b, s, d)`
-                // sizes; `a_out` and `b_out` are disjoint freshly allocated buffers.
+                // sizes; `a_out` and `b_out` are disjoint freshly allocated buffers, and async
+                // launch onto the default CUDA stream relies on `CUDACachingAllocator` FIFO ordering.
                 unsafe {
                     ffi::boltr_tri_mul_gate_pack_fwd_bf16(
                         device_idx as c_int,
@@ -551,9 +567,10 @@ fn validate_transpose_layernorm_inputs(
     let device = c_bd.device();
     let kind = check_supported_kind(c_bd.kind())?;
 
-    if !eps.is_finite() || eps < 0.0 {
+    let eps_f32 = eps as f32;
+    if !eps_f32.is_finite() || eps_f32 < 0.0 {
         return Err(KernelFallback::InvalidTensor(
-            "eps must be finite non-negative",
+            "eps must be finite non-negative in f32",
         ));
     }
 
@@ -595,6 +612,9 @@ fn validate_transpose_layernorm_inputs(
 }
 
 /// Fused `[B, D, N, N] -> [B, N, N, D]` transpose and FP32 affine LayerNorm.
+///
+/// Enqueues asynchronously onto `device`'s legacy default CUDA stream (`cudaStream_t = 0`),
+/// matching LibTorch's default stream.
 pub fn try_triangle_mult_transpose_layernorm(
     c_bd: &Tensor,
     weight: &Tensor,
@@ -622,7 +642,8 @@ pub fn try_triangle_mult_transpose_layernorm(
         let status = match dims.kind {
             Kind::BFloat16 => {
                 // SAFETY: `c_c`, `w_c`, `b_c`, and freshly allocated `out` are contiguous CUDA
-                // `BFloat16` tensors on `device_idx` matching `(b, s, d)` with zero aliasing.
+                // `BFloat16` tensors on `device_idx` matching `(b, s, d)` with zero aliasing;
+                // async default-stream launch relies on `CUDACachingAllocator` FIFO ordering.
                 unsafe {
                     ffi::boltr_tri_mul_transpose_layernorm_fwd_bf16(
                         device_idx as c_int,
@@ -666,19 +687,12 @@ pub fn try_triangle_mult_transpose_layernorm(
     }
 }
 
-/// Fused elementwise `p * sigmoid(g)` on contiguous CUDA tensors.
-pub fn try_mul_sigmoid(p: &Tensor, g: &Tensor) -> Result<Tensor, KernelFallback> {
-    if !is_compiled() {
-        return Err(KernelFallback::NotCompiled);
-    }
-
+fn validate_mul_sigmoid_inputs(p: &Tensor, g: &Tensor) -> Result<(Kind, i64), KernelFallback> {
     let device = p.device();
-    let device_idx = cuda_device_index(device)?;
     let kind = check_supported_kind(p.kind())?;
     require_same_device_kind(g, device, kind)?;
 
-    let size = p.size();
-    if g.size() != size {
+    if g.size() != p.size() {
         return Err(KernelFallback::InvalidTensor("g shape mismatch with p"));
     }
     let numel = i64::try_from(p.numel())
@@ -686,9 +700,25 @@ pub fn try_mul_sigmoid(p: &Tensor, g: &Tensor) -> Result<Tensor, KernelFallback>
     if numel <= 0 {
         return Err(KernelFallback::InvalidTensor("empty tensor"));
     }
+    Ok((kind, numel))
+}
+
+/// Fused elementwise `p * sigmoid(g)` on contiguous CUDA tensors.
+///
+/// Enqueues asynchronously onto `device`'s legacy default CUDA stream (`cudaStream_t = 0`),
+/// matching LibTorch's default stream.
+pub fn try_mul_sigmoid(p: &Tensor, g: &Tensor) -> Result<Tensor, KernelFallback> {
+    if !is_compiled() {
+        return Err(KernelFallback::NotCompiled);
+    }
+
+    let device = p.device();
+    let device_idx = cuda_device_index(device)?;
+    let (kind, numel) = validate_mul_sigmoid_inputs(p, g)?;
 
     #[cfg(feature = "cuda-kernels")]
     {
+        let size = p.size();
         let p_c = p.contiguous();
         let g_c = g.contiguous();
         let out = Tensor::empty(&size, (kind, device));
@@ -696,7 +726,8 @@ pub fn try_mul_sigmoid(p: &Tensor, g: &Tensor) -> Result<Tensor, KernelFallback>
         let status = match kind {
             Kind::BFloat16 => {
                 // SAFETY: `p_c`, `g_c`, and freshly allocated `out` are contiguous CUDA `BFloat16`
-                // tensors on `device_idx` with `numel` elements and no aliasing.
+                // tensors on `device_idx` with `numel` elements and no aliasing; async launch
+                // onto the default CUDA stream relies on `CUDACachingAllocator` FIFO ordering.
                 unsafe {
                     ffi::boltr_mul_sigmoid_fwd_bf16(
                         device_idx as c_int,
@@ -727,7 +758,7 @@ pub fn try_mul_sigmoid(p: &Tensor, g: &Tensor) -> Result<Tensor, KernelFallback>
 
     #[cfg(not(feature = "cuda-kernels"))]
     {
-        let _ = (device_idx, numel);
+        let _ = (device_idx, kind, numel);
         Err(KernelFallback::NotCompiled)
     }
 }
@@ -789,13 +820,21 @@ mod tests {
             Err(KernelFallback::UnsupportedDtype(Kind::Half))
         ));
 
-        // Non-finite scale / negative inf
+        // Non-finite scale / negative inf / f32 overflow on narrowing or LOG2E scaling
         assert!(matches!(
             validate_triangle_attention_inputs(&q, &q, &q, &tb, &mask, None, 4, 32, f64::NAN, 1e9),
             Err(KernelFallback::InvalidTensor(_))
         ));
         assert!(matches!(
             validate_triangle_attention_inputs(&q, &q, &q, &tb, &mask, None, 4, 32, 0.1, -1.0),
+            Err(KernelFallback::InvalidTensor(_))
+        ));
+        assert!(matches!(
+            validate_triangle_attention_inputs(&q, &q, &q, &tb, &mask, None, 4, 32, 1e308, 1e9),
+            Err(KernelFallback::InvalidTensor(_))
+        ));
+        assert!(matches!(
+            validate_triangle_attention_inputs(&q, &q, &q, &tb, &mask, None, 4, 32, 0.1, 3.0e38),
             Err(KernelFallback::InvalidTensor(_))
         ));
 
@@ -873,6 +912,14 @@ mod tests {
             validate_transpose_layernorm_inputs(&c_ok, &w_ok, &b_ok, -1e-5),
             Err(KernelFallback::InvalidTensor(_))
         ));
+        assert!(matches!(
+            validate_transpose_layernorm_inputs(&c_ok, &w_ok, &b_ok, f64::NAN),
+            Err(KernelFallback::InvalidTensor(_))
+        ));
+        assert!(matches!(
+            validate_transpose_layernorm_inputs(&c_ok, &w_ok, &b_ok, 1e308),
+            Err(KernelFallback::InvalidTensor(_))
+        ));
 
         let c_big = Tensor::zeros([1, 384, 8, 8], (Kind::Float, Device::Cpu));
         let w_big = Tensor::ones([384], (Kind::Float, Device::Cpu));
@@ -880,6 +927,39 @@ mod tests {
         assert!(matches!(
             validate_transpose_layernorm_inputs(&c_big, &w_big, &b_big, 1e-5),
             Err(KernelFallback::UnsupportedShape(_))
+        ));
+    }
+
+    #[test]
+    fn transpose_layernorm_and_mul_sigmoid_cpu_and_validation() {
+        let c = Tensor::zeros([1, 16, 4, 4], (Kind::Float, Device::Cpu));
+        let w = Tensor::ones([16], (Kind::Float, Device::Cpu));
+        let b = Tensor::zeros([16], (Kind::Float, Device::Cpu));
+        let ln_res = try_triangle_mult_transpose_layernorm(&c, &w, &b, 1e-5);
+        let ms_res = try_mul_sigmoid(&c, &c);
+        if is_compiled() {
+            assert_eq!(ln_res.unwrap_err(), KernelFallback::NonCudaDevice);
+            assert_eq!(ms_res.unwrap_err(), KernelFallback::NonCudaDevice);
+        } else {
+            assert_eq!(ln_res.unwrap_err(), KernelFallback::NotCompiled);
+            assert_eq!(ms_res.unwrap_err(), KernelFallback::NotCompiled);
+        }
+
+        assert!(validate_mul_sigmoid_inputs(&c, &c).is_ok());
+        let bad_shape = Tensor::zeros([1, 16, 4, 3], (Kind::Float, Device::Cpu));
+        assert!(matches!(
+            validate_mul_sigmoid_inputs(&c, &bad_shape),
+            Err(KernelFallback::InvalidTensor(_))
+        ));
+        let bad_dtype = c.to_kind(Kind::BFloat16);
+        assert!(matches!(
+            validate_mul_sigmoid_inputs(&c, &bad_dtype),
+            Err(KernelFallback::InvalidTensor(_))
+        ));
+        let empty = Tensor::zeros([0, 4], (Kind::Float, Device::Cpu));
+        assert!(matches!(
+            validate_mul_sigmoid_inputs(&empty, &empty),
+            Err(KernelFallback::InvalidTensor(_))
         ));
     }
 }

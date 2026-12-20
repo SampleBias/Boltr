@@ -1,7 +1,9 @@
 //! Triangular attention layers (TriangleAttentionStartingNode/EndingNode)
 //!
 //! Reference: boltz-reference/src/boltz/model/layers/triangular_attention/attention.py
-//! and primitives.py (`Attention`, `_attention`) with `use_kernels=False`.
+//! and primitives.py (`Attention`, `_attention`). `use_kernels=false` keeps exact FP32
+//! reference attention; `use_kernels=true` dispatches to the fused BF16 CUDA kernel for
+//! `D == 32` when compiled with `--features cuda-kernels`, or LibTorch SDPA otherwise.
 //!
 //! VarStore layout matches Lightning: `mha.linear_{q,k,v,o,g}` under each `tri_att_*`.
 
@@ -122,7 +124,9 @@ impl TriangleAttention {
         }
     }
 
-    /// Chunk the independent outer token axis, retaining full key context and triangle bias.
+    /// Forward pass. `chunk_size` bounds peak memory on the LibTorch SDPA/reference fallback path;
+    /// when `use_kernels=true` hits the fused CUDA BF16 `D == 32` kernel, all rows stream in `O(1)`
+    /// shared memory without chunking.
     pub fn forward(
         &self,
         x: &Tensor,

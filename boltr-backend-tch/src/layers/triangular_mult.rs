@@ -1,7 +1,9 @@
 //! Triangular multiplication layers (TriangleMultiplicationOutgoing/Incoming)
 //!
-//! Reference: boltz-reference/src/boltz/model/layers/triangular_mult.py
-//! Implements the fallback PyTorch path (use_kernels=False)
+//! Reference: boltz-reference/src/boltz/model/layers/triangular_mult.py.
+//! `use_kernels=false` keeps exact FP32 einsum; `use_kernels=true` dispatches to fused CUDA
+//! gate-pack/transpose-LayerNorm kernels when compiled with `--features cuda-kernels`, or
+//! batched LibTorch GEMM otherwise.
 
 use crate::cuda_kernels::{
     self, try_mul_sigmoid, try_triangle_mult_gate_pack, try_triangle_mult_transpose_layernorm,

@@ -633,30 +633,31 @@ fn cuda_kernels_direct_abi_matches_torch_reference() {
 
     tch::no_grad(|| {
         let device = Device::Cuda(0);
-        for &(b, n, h, d) in &[
-            (1_i64, 65_i64, 4_i64, 32_i64),
-            (2, 33, 4, 32),
-            (1, 19, 3, 64),
+        for &(b, i, j, h, d) in &[
+            (1_i64, 65_i64, 65_i64, 4_i64, 32_i64),
+            (2, 33, 33, 4, 32),
+            (1, 13, 37, 4, 32),
+            (1, 19, 19, 3, 64),
         ] {
-            tch::manual_seed(700 + n + d);
-            let q = Tensor::randn([b, n, n, h * d], (Kind::Float, device)) * 0.5;
-            let k = Tensor::randn([b, n, n, h * d], (Kind::Float, device)) * 0.5;
-            let v = Tensor::randn([b, n, n, h * d], (Kind::Float, device)) * 0.5;
-            let tb = Tensor::randn([b, h, n, n], (Kind::Float, device)) * 0.5;
-            let g = Tensor::randn([b, n, n, h * d], (Kind::Float, device));
-            let mask = Tensor::rand([b, n, n], (Kind::Float, device))
+            tch::manual_seed(700 + i + j + d);
+            let q = Tensor::randn([b, i, j, h * d], (Kind::Float, device)) * 0.5;
+            let k = Tensor::randn([b, i, j, h * d], (Kind::Float, device)) * 0.5;
+            let v = Tensor::randn([b, i, j, h * d], (Kind::Float, device)) * 0.5;
+            let tb = Tensor::randn([b, h, j, j], (Kind::Float, device)) * 0.5;
+            let g = Tensor::randn([b, i, j, h * d], (Kind::Float, device));
+            let mask = Tensor::rand([b, i, j], (Kind::Float, device))
                 .gt(0.2)
                 .to_kind(Kind::Float);
             let scale = 1.0 / (d as f64).sqrt();
 
             // Reference FP32 attention
-            let q4 = q.reshape([b, n, n, h, d]).transpose(2, 3) * scale;
-            let k4 = k.reshape([b, n, n, h, d]).transpose(2, 3);
-            let v4 = v.reshape([b, n, n, h, d]).transpose(2, 3);
+            let q4 = q.reshape([b, i, j, h, d]).transpose(2, 3) * scale;
+            let k4 = k.reshape([b, i, j, h, d]).transpose(2, 3);
+            let v4 = v.reshape([b, i, j, h, d]).transpose(2, 3);
             let mask_bias = (&mask.unsqueeze(-2).unsqueeze(-3) - 1.0) * 1e9;
             let attn = (q4.matmul(&k4.transpose(-1, -2)) + tb.unsqueeze(1) + mask_bias)
                 .softmax(-1, Kind::Float);
-            let ref_ungated = attn.matmul(&v4).transpose(2, 3).reshape([b, n, n, h * d]);
+            let ref_ungated = attn.matmul(&v4).transpose(2, 3).reshape([b, i, j, h * d]);
             let ref_gated = &ref_ungated * g.sigmoid();
 
             // Direct FP32 kernel (ungated + gated)
@@ -666,7 +667,7 @@ fn cuda_kernels_direct_abi_matches_torch_reference() {
             let diff_f32_u = (&out_f32_u - &ref_ungated).abs().max().double_value(&[]);
             assert!(
                 diff_f32_u < 1e-4,
-                "direct f32 ungated N={n} D={d} max_diff={diff_f32_u}"
+                "direct f32 ungated I={i} J={j} D={d} max_diff={diff_f32_u}"
             );
 
             let out_f32_g =
@@ -675,7 +676,7 @@ fn cuda_kernels_direct_abi_matches_torch_reference() {
             let diff_f32_g = (&out_f32_g - &ref_gated).abs().max().double_value(&[]);
             assert!(
                 diff_f32_g < 1e-4,
-                "direct f32 gated N={n} D={d} max_diff={diff_f32_g}"
+                "direct f32 gated I={i} J={j} D={d} max_diff={diff_f32_g}"
             );
 
             // Direct BF16 kernel (exercises D=32 mma.sync Tensor Core path and D=64 general path)
@@ -696,83 +697,92 @@ fn cuda_kernels_direct_abi_matches_torch_reference() {
             let diff_bf16_g = (&out_bf16_g - &ref_gated).abs().max().double_value(&[]);
             assert!(
                 diff_bf16_g < 2.5e-2,
-                "direct bf16 gated N={n} D={d} max_diff={diff_bf16_g}"
+                "direct bf16 gated I={i} J={j} D={d} max_diff={diff_bf16_g}"
             );
         }
 
-        // Direct TriangleMultiplication gate_pack + transpose_layernorm + mul_sigmoid checks
-        let (b, n, d) = (1_i64, 65_i64, 128_i64);
-        let p = Tensor::randn([b, n, n, 2 * d], (Kind::Float, device));
-        let g = Tensor::randn([b, n, n, 2 * d], (Kind::Float, device));
-        let m = Tensor::rand([b, n, n], (Kind::Float, device))
-            .gt(0.25)
+        // Direct TriangleMultiplication gate_pack + transpose_layernorm + mul_sigmoid checks (B=1 and B=2)
+        for &(b, n, d) in &[(1_i64, 65_i64, 128_i64), (2, 33, 128)] {
+            let p = Tensor::randn([b, n, n, 2 * d], (Kind::Float, device));
+            let g = Tensor::randn([b, n, n, 2 * d], (Kind::Float, device));
+            let m = Tensor::rand([b, n, n], (Kind::Float, device))
+                .gt(0.25)
+                .to_kind(Kind::Float);
+            let ref_pg = &p * g.sigmoid() * m.unsqueeze(-1);
+            let ref_chunks = ref_pg.chunk(2, -1);
+            let ref_a = ref_chunks[0].permute([0, 3, 1, 2]).contiguous();
+            let ref_b = ref_chunks[1].permute([0, 3, 1, 2]).contiguous();
+
+            let (a_f32, b_f32) = try_triangle_mult_gate_pack(&p, &g, &m).expect("f32 gate_pack");
+            assert!((&a_f32 - &ref_a).abs().max().double_value(&[]) < 1e-5);
+            assert!((&b_f32 - &ref_b).abs().max().double_value(&[]) < 1e-5);
+
+            let (a_bf, b_bf) = try_triangle_mult_gate_pack(
+                &p.to_kind(Kind::BFloat16),
+                &g.to_kind(Kind::BFloat16),
+                &m.to_kind(Kind::BFloat16),
+            )
+            .expect("bf16 gate_pack");
+            assert!(
+                (&a_bf.to_kind(Kind::Float) - &ref_a)
+                    .abs()
+                    .max()
+                    .double_value(&[])
+                    < 3e-2
+            );
+            assert!(
+                (&b_bf.to_kind(Kind::Float) - &ref_b)
+                    .abs()
+                    .max()
+                    .double_value(&[])
+                    < 3e-2
+            );
+
+            let w = Tensor::randn([d], (Kind::Float, device));
+            let bias = Tensor::randn([d], (Kind::Float, device));
+            let ref_ln = Tensor::layer_norm(
+                &ref_a.permute([0, 2, 3, 1]),
+                &[d],
+                Some(&w),
+                Some(&bias),
+                1e-5,
+                true,
+            );
+            let ln_f32 = try_triangle_mult_transpose_layernorm(&ref_a, &w, &bias, 1e-5)
+                .expect("f32 transpose_layernorm");
+            assert!((&ln_f32 - &ref_ln).abs().max().double_value(&[]) < 1e-4);
+
+            let ref_a_bf = ref_a.to_kind(Kind::BFloat16);
+            let w_bf = w.to_kind(Kind::BFloat16);
+            let bias_bf = bias.to_kind(Kind::BFloat16);
+            let ref_ln_bf = Tensor::layer_norm(
+                &ref_a_bf.permute([0, 2, 3, 1]),
+                &[d],
+                Some(&w_bf),
+                Some(&bias_bf),
+                1e-5,
+                true,
+            )
             .to_kind(Kind::Float);
-        let ref_pg = &p * g.sigmoid() * m.unsqueeze(-1);
-        let ref_chunks = ref_pg.chunk(2, -1);
-        let ref_a = ref_chunks[0].permute([0, 3, 1, 2]).contiguous();
-        let ref_b = ref_chunks[1].permute([0, 3, 1, 2]).contiguous();
+            let ln_bf = try_triangle_mult_transpose_layernorm(&ref_a_bf, &w_bf, &bias_bf, 1e-5)
+                .expect("bf16 transpose_layernorm")
+                .to_kind(Kind::Float);
+            // Tight kernel parity against PyTorch's BF16 LayerNorm on identical BF16 inputs, plus
+            // FP32 accuracy bound (1 BF16 ULP at |y|~12 is 0.0625).
+            assert!((&ln_bf - &ref_ln_bf).abs().max().double_value(&[]) < 1e-2);
+            assert!((&ln_bf - &ref_ln).abs().mean(Kind::Float).double_value(&[]) < 5e-3);
+            assert!((&ln_bf - &ref_ln).abs().max().double_value(&[]) < 0.10);
 
-        let (a_f32, b_f32) = try_triangle_mult_gate_pack(&p, &g, &m).expect("f32 gate_pack");
-        assert!((&a_f32 - &ref_a).abs().max().double_value(&[]) < 1e-5);
-        assert!((&b_f32 - &ref_b).abs().max().double_value(&[]) < 1e-5);
+            let ms_f32 = try_mul_sigmoid(&p, &g).expect("f32 mul_sigmoid");
+            assert!((&ms_f32 - (&p * g.sigmoid())).abs().max().double_value(&[]) < 1e-5);
 
-        let (a_bf, b_bf) = try_triangle_mult_gate_pack(
-            &p.to_kind(Kind::BFloat16),
-            &g.to_kind(Kind::BFloat16),
-            &m.to_kind(Kind::BFloat16),
-        )
-        .expect("bf16 gate_pack");
-        assert!(
-            (&a_bf.to_kind(Kind::Float) - &ref_a)
-                .abs()
-                .max()
-                .double_value(&[])
-                < 3e-2
-        );
-        assert!(
-            (&b_bf.to_kind(Kind::Float) - &ref_b)
-                .abs()
-                .max()
-                .double_value(&[])
-                < 3e-2
-        );
-
-        let w = Tensor::randn([d], (Kind::Float, device));
-        let bias = Tensor::randn([d], (Kind::Float, device));
-        let ref_ln = Tensor::layer_norm(
-            &ref_a.permute([0, 2, 3, 1]),
-            &[d],
-            Some(&w),
-            Some(&bias),
-            1e-5,
-            true,
-        );
-        let ln_f32 = try_triangle_mult_transpose_layernorm(&ref_a, &w, &bias, 1e-5)
-            .expect("f32 transpose_layernorm");
-        assert!((&ln_f32 - &ref_ln).abs().max().double_value(&[]) < 1e-4);
-
-        let ref_a_bf = ref_a.to_kind(Kind::BFloat16);
-        let w_bf = w.to_kind(Kind::BFloat16);
-        let bias_bf = bias.to_kind(Kind::BFloat16);
-        let ref_ln_bf = Tensor::layer_norm(
-            &ref_a_bf.permute([0, 2, 3, 1]),
-            &[d],
-            Some(&w_bf),
-            Some(&bias_bf),
-            1e-5,
-            true,
-        )
-        .to_kind(Kind::Float);
-        let ln_bf = try_triangle_mult_transpose_layernorm(&ref_a_bf, &w_bf, &bias_bf, 1e-5)
-            .expect("bf16 transpose_layernorm")
-            .to_kind(Kind::Float);
-        // Tight kernel parity against PyTorch's BF16 LayerNorm on identical BF16 inputs, plus
-        // FP32 accuracy bound (1 BF16 ULP at |y|~12 is 0.0625).
-        assert!((&ln_bf - &ref_ln_bf).abs().max().double_value(&[]) < 1e-2);
-        assert!((&ln_bf - &ref_ln).abs().mean(Kind::Float).double_value(&[]) < 5e-3);
-        assert!((&ln_bf - &ref_ln).abs().max().double_value(&[]) < 0.10);
-
-        let ms_f32 = try_mul_sigmoid(&p, &g).expect("f32 mul_sigmoid");
-        assert!((&ms_f32 - (&p * g.sigmoid())).abs().max().double_value(&[]) < 1e-5);
+            let p_bf = p.to_kind(Kind::BFloat16);
+            let g_bf = g.to_kind(Kind::BFloat16);
+            let ref_ms_bf = (&p_bf * g_bf.sigmoid()).to_kind(Kind::Float);
+            let ms_bf = try_mul_sigmoid(&p_bf, &g_bf)
+                .expect("bf16 mul_sigmoid")
+                .to_kind(Kind::Float);
+            assert!((&ms_bf - &ref_ms_bf).abs().max().double_value(&[]) < 3e-2);
+        }
     });
 }

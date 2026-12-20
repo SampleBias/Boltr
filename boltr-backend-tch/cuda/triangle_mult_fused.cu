@@ -190,6 +190,32 @@ __global__ void mul_sigmoid_kernel(
     }
 }
 
+struct ScopedCudaDevice {
+    int prev_device = -1;
+    bool switched = false;
+
+    cudaError_t init(int target) {
+        cudaError_t err = cudaGetDevice(&prev_device);
+        if (err != cudaSuccess) {
+            return err;
+        }
+        if (prev_device != target) {
+            err = cudaSetDevice(target);
+            if (err != cudaSuccess) {
+                return err;
+            }
+            switched = true;
+        }
+        return cudaSuccess;
+    }
+
+    ~ScopedCudaDevice() {
+        if (switched && prev_device >= 0) {
+            (void)cudaSetDevice(prev_device);
+        }
+    }
+};
+
 template <typename T>
 int launch_gate_pack(
     int device_idx,
@@ -205,12 +231,13 @@ int launch_gate_pack(
     if (device_idx < 0 || !p || !g || !mask || !a_out || !b_out || B <= 0 || S <= 0 || D <= 0) {
         return BOLTR_CUDA_ERR_INVALID_ARG;
     }
-    const int64_t s_tiles = (S + 31) / 32;
-    const int d_tiles = (D + 31) / 32;
+    const int64_t s_tiles = (S - 1) / 32 + 1;
+    const int64_t d_tiles = (static_cast<int64_t>(D) - 1) / 32 + 1;
     if (s_tiles > 2147483647LL || d_tiles > 65535 || B > 65535) {
         return BOLTR_CUDA_ERR_UNSUPPORTED;
     }
-    cudaError_t err = cudaSetDevice(device_idx);
+    ScopedCudaDevice dev_guard;
+    cudaError_t err = dev_guard.init(device_idx);
     if (err != cudaSuccess) {
         return static_cast<int>(err);
     }
@@ -237,18 +264,20 @@ int launch_transpose_layernorm(
     int D,
     float eps
 ) {
-    if (device_idx < 0 || !c_bd || !weight || !bias || !out || B <= 0 || S <= 0 || D <= 0 || eps < 0.0f) {
+    if (device_idx < 0 || !c_bd || !weight || !bias || !out ||
+        B <= 0 || S <= 0 || D <= 0 || !isfinite(eps) || eps < 0.0f) {
         return BOLTR_CUDA_ERR_INVALID_ARG;
     }
     // Keep dynamic shared memory within 48 KiB default limit: 32 * 383 * 4 = 49,024 bytes.
     if (D > 382) {
         return BOLTR_CUDA_ERR_UNSUPPORTED;
     }
-    const int64_t s_tiles = (S + 31) / 32;
+    const int64_t s_tiles = (S - 1) / 32 + 1;
     if (s_tiles > 2147483647LL || B > 65535) {
         return BOLTR_CUDA_ERR_UNSUPPORTED;
     }
-    cudaError_t err = cudaSetDevice(device_idx);
+    ScopedCudaDevice dev_guard;
+    cudaError_t err = dev_guard.init(device_idx);
     if (err != cudaSuccess) {
         return static_cast<int>(err);
     }
@@ -274,11 +303,12 @@ int launch_mul_sigmoid(
     if (device_idx < 0 || !p || !g || !out || numel <= 0) {
         return BOLTR_CUDA_ERR_INVALID_ARG;
     }
-    cudaError_t err = cudaSetDevice(device_idx);
+    ScopedCudaDevice dev_guard;
+    cudaError_t err = dev_guard.init(device_idx);
     if (err != cudaSuccess) {
         return static_cast<int>(err);
     }
-    const int64_t raw_blocks = (numel + 255) / 256;
+    const int64_t raw_blocks = (numel - 1) / 256 + 1;
     const unsigned int blocks = static_cast<unsigned int>(raw_blocks < 65535 ? raw_blocks : 65535);
     mul_sigmoid_kernel<T><<<blocks, 256u, 0, nullptr>>>(p, g, out, numel);
     err = cudaGetLastError();

@@ -104,7 +104,8 @@ __device__ __forceinline__ void ldmatrix_x4_trans(
  *   Br = 64 queries/block (4 warps x 16 queries/warp), Bc = 32 keys/tile, D = 32.
  *   Grid = (ceil(J / 64), H, B * I): all q_tiles and heads for the same (b, i) run in the
  *   same SM wave so K/V stay L2-resident (avoiding q_tiles-fold HBM reloads) alongside the
- *   compact [B, H, J, J] tri_bias. Uses 64 regs/thread (0 spills, 8 blocks/SM) and 5.25 KiB SMEM.
+ *   compact [B, H, J, J] tri_bias. Uses 64 regs/thread (0 spills, 8 blocks/SM) and 5,248 B
+ *   (5.125 KiB) SMEM.
  *   Requires 16-byte aligned q/k/v/out/gate base pointers (checked by caller).
  */
 __global__ __launch_bounds__(128, 8) void tri_attn_fwd_bf16_d32_tc_kernel(
@@ -204,7 +205,7 @@ __global__ __launch_bounds__(128, 8) void tri_attn_fwd_bf16_d32_tc_kernel(
         // 1. Hardware 128-bit async copy of K and V tiles into SMEM (1 cp.async each per thread).
         const int k_idx_cp = k_start + kk_cp;
         const bool k_valid = (k_idx_cp < J);
-        const int64_t kv_off = static_cast<int64_t>(k_idx_cp) * hd64 + dd_cp;
+        const int64_t kv_off = k_valid ? (static_cast<int64_t>(k_idx_cp) * hd64 + dd_cp) : 0;
         cp_async_ca_16(&s_k[kk_cp][dd_cp], k_row + kv_off, k_valid);
         cp_async_ca_16(&s_v[kk_cp][dd_cp], v_row + kv_off, k_valid);
         asm volatile("cp.async.commit_group;\n" ::: "memory");
@@ -392,6 +393,20 @@ __global__ __launch_bounds__(128, 8) void tri_attn_fwd_bf16_d32_tc_kernel(
                 __float22bfloat162_rn(make_float2(y0, y1));
         }
     }
+#else
+    (void)q_ptr;
+    (void)k_ptr;
+    (void)v_ptr;
+    (void)tri_bias_ptr;
+    (void)mask_ptr;
+    (void)gate_ptr;
+    (void)out_ptr;
+    (void)I;
+    (void)J;
+    (void)H;
+    (void)scale;
+    (void)inf_val;
+    __trap();
 #endif
 }
 
@@ -510,6 +525,34 @@ __global__ void tri_attn_fwd_general_kernel(
     }
 }
 
+struct ScopedCudaDevice {
+    int prev_device = -1;
+    bool switched = false;
+
+    cudaError_t init(int target) {
+        cudaError_t err = cudaGetDevice(&prev_device);
+        if (err != cudaSuccess) {
+            return err;
+        }
+        if (prev_device != target) {
+            err = cudaSetDevice(target);
+            if (err != cudaSuccess) {
+                return err;
+            }
+            switched = true;
+        }
+        return cudaSuccess;
+    }
+
+    ~ScopedCudaDevice() {
+        if (switched && prev_device >= 0) {
+            (void)cudaSetDevice(prev_device);
+        }
+    }
+};
+
+constexpr float HOST_LOG2E = 1.44269504088896340736f;
+
 int validate_tri_attn_args(
     int device_idx,
     const void* q,
@@ -522,12 +565,18 @@ int validate_tri_attn_args(
     int I,
     int J,
     int H,
-    int D
+    int D,
+    float scale,
+    float inf_val
 ) {
     if (device_idx < 0 || !q || !k || !v || !tri_bias || !mask || !out) {
         return BOLTR_CUDA_ERR_INVALID_ARG;
     }
     if (B <= 0 || I <= 0 || J <= 0 || H <= 0 || D <= 0) {
+        return BOLTR_CUDA_ERR_INVALID_ARG;
+    }
+    if (!isfinite(scale) || !isfinite(scale * HOST_LOG2E) ||
+        !isfinite(inf_val) || inf_val < 0.0f || !isfinite(inf_val * HOST_LOG2E)) {
         return BOLTR_CUDA_ERR_INVALID_ARG;
     }
     if (D > 128) {
@@ -559,12 +608,15 @@ extern "C" int boltr_tri_attn_fwd_bf16(
     float scale,
     float inf_val
 ) {
-    const int valid = validate_tri_attn_args(device_idx, q, k, v, tri_bias, mask, out, B, I, J, H, D);
+    const int valid = validate_tri_attn_args(
+        device_idx, q, k, v, tri_bias, mask, out, B, I, J, H, D, scale, inf_val
+    );
     if (valid != BOLTR_CUDA_OK) {
         return valid;
     }
 
-    cudaError_t err = cudaSetDevice(device_idx);
+    ScopedCudaDevice dev_guard;
+    cudaError_t err = dev_guard.init(device_idx);
     if (err != cudaSuccess) {
         return static_cast<int>(err);
     }
@@ -588,20 +640,30 @@ extern "C" int boltr_tri_attn_fwd_bf16(
         reinterpret_cast<uintptr_t>(v) | reinterpret_cast<uintptr_t>(out) |
         reinterpret_cast<uintptr_t>(gate);
     const int64_t bi = static_cast<int64_t>(B) * static_cast<int64_t>(I);
-    if (D == 32 && cc_major >= 8 && (ptr_align_mask & 15u) == 0u && H <= 65535 && bi <= 65535) {
+#if defined(BOLTR_CUDA_HAS_SM80)
+    constexpr bool compiled_with_sm80 = true;
+#else
+    constexpr bool compiled_with_sm80 = false;
+#endif
+    if (compiled_with_sm80 && D == 32 && cc_major >= 8 && (ptr_align_mask & 15u) == 0u &&
+        H <= 65535 && bi <= 65535) {
         const unsigned int q_tiles =
-            static_cast<unsigned int>((static_cast<int64_t>(J) + 63) / 64);
+            static_cast<unsigned int>((static_cast<int64_t>(J) - 1) / 64 + 1);
         const dim3 grid(q_tiles, static_cast<unsigned int>(H), static_cast<unsigned int>(bi));
         const dim3 block(128u);
         tri_attn_fwd_bf16_d32_tc_kernel<<<grid, block, 0, nullptr>>>(
             q_bf, k_bf, v_bf, tb_bf, m_bf, g_bf, o_bf, I, J, H, scale, inf_val
         );
     } else {
-        const unsigned int q_blocks = static_cast<unsigned int>((J + 3) / 4);
-        if (q_blocks > 65535u) {
+        const int64_t q_blocks = (static_cast<int64_t>(J) - 1) / 4 + 1;
+        if (q_blocks > 65535) {
             return BOLTR_CUDA_ERR_UNSUPPORTED;
         }
-        const dim3 grid(static_cast<unsigned int>(I), q_blocks, static_cast<unsigned int>(B * H));
+        const dim3 grid(
+            static_cast<unsigned int>(I),
+            static_cast<unsigned int>(q_blocks),
+            static_cast<unsigned int>(static_cast<int64_t>(B) * static_cast<int64_t>(H))
+        );
         const dim3 block(128u);
         tri_attn_fwd_general_kernel<__nv_bfloat16><<<grid, block, 0, nullptr>>>(
             q_bf, k_bf, v_bf, tb_bf, m_bf, g_bf, o_bf, I, J, H, D, scale, inf_val
@@ -629,21 +691,28 @@ extern "C" int boltr_tri_attn_fwd_f32(
     float scale,
     float inf_val
 ) {
-    const int valid = validate_tri_attn_args(device_idx, q, k, v, tri_bias, mask, out, B, I, J, H, D);
+    const int valid = validate_tri_attn_args(
+        device_idx, q, k, v, tri_bias, mask, out, B, I, J, H, D, scale, inf_val
+    );
     if (valid != BOLTR_CUDA_OK) {
         return valid;
     }
 
-    cudaError_t err = cudaSetDevice(device_idx);
+    ScopedCudaDevice dev_guard;
+    cudaError_t err = dev_guard.init(device_idx);
     if (err != cudaSuccess) {
         return static_cast<int>(err);
     }
 
-    const unsigned int q_blocks = static_cast<unsigned int>((J + 3) / 4);
-    if (q_blocks > 65535u) {
+    const int64_t q_blocks = (static_cast<int64_t>(J) - 1) / 4 + 1;
+    if (q_blocks > 65535) {
         return BOLTR_CUDA_ERR_UNSUPPORTED;
     }
-    const dim3 grid(static_cast<unsigned int>(I), q_blocks, static_cast<unsigned int>(B * H));
+    const dim3 grid(
+        static_cast<unsigned int>(I),
+        static_cast<unsigned int>(q_blocks),
+        static_cast<unsigned int>(static_cast<int64_t>(B) * static_cast<int64_t>(H))
+    );
     const dim3 block(128u);
     tri_attn_fwd_general_kernel<float><<<grid, block, 0, nullptr>>>(
         q, k, v, tri_bias, mask, gate, out, I, J, H, D, scale, inf_val

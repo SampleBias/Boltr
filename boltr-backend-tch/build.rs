@@ -39,7 +39,15 @@ fn main() {
         let obj = out_dir.join(format!("{stem}.o"));
 
         let mut cmd = Command::new(&nvcc);
-        cmd.args(["-c", "-O3", "-std=c++17", "-Icuda", "-Xcompiler", "-fPIC"]);
+        cmd.args([
+            "-c",
+            "-O3",
+            "-std=c++17",
+            "-Icuda",
+            "-DBOLTR_CUDA_HAS_SM80=1",
+            "-Xcompiler",
+            "-fPIC",
+        ]);
         for flag in &gencode_flags {
             cmd.arg(flag);
         }
@@ -81,9 +89,12 @@ fn main() {
     fn find_nvcc() -> Option<PathBuf> {
         if let Some(explicit) = env::var_os("NVCC").filter(|v| !v.is_empty()) {
             let p = PathBuf::from(explicit);
-            if p.is_file() {
-                return Some(p);
-            }
+            assert!(
+                p.is_file(),
+                "NVCC is set to `{}` but that file does not exist",
+                p.display()
+            );
+            return Some(p);
         }
         for var in ["CUDA_HOME", "CUDA_PATH"] {
             if let Some(root) = env::var_os(var).filter(|v| !v.is_empty()) {
@@ -127,12 +138,24 @@ fn main() {
     }
 
     fn build_gencode_flags(spec: &str) -> Vec<String> {
-        let mut parsed: Vec<u32> = spec
-            .split(',')
-            .filter_map(|s| s.trim().parse::<u32>().ok())
-            .collect();
-        if parsed.is_empty() {
-            parsed.push(80);
+        let trimmed = spec.trim();
+        assert!(
+            !trimmed.is_empty(),
+            "BOLTR_CUDA_ARCHS must be a non-empty comma-separated list of integer SM versions >= 80 (e.g. `80,86,89,90`)"
+        );
+        let mut parsed = Vec::new();
+        for raw in trimmed.split(',') {
+            let token = raw.trim();
+            let sm = token.parse::<u32>().unwrap_or_else(|_| {
+                panic!(
+                    "invalid BOLTR_CUDA_ARCHS entry `{token}` in `{spec}`; expected comma-separated integers >= 80 (e.g. `80,86,89,90`)"
+                )
+            });
+            assert!(
+                sm >= 80,
+                "BOLTR_CUDA_ARCHS requires Ampere or newer (sm >= 80) for Tensor-Core kernels, got `{sm}`"
+            );
+            parsed.push(sm);
         }
         let mut flags = Vec::new();
         for &sm in &parsed {

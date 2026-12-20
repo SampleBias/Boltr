@@ -174,6 +174,10 @@ fn doctor_json_reports_tch_feature() {
     assert_eq!(v["tch_feature"], true);
     #[cfg(not(feature = "tch"))]
     assert_eq!(v["tch_feature"], false);
+    #[cfg(feature = "cuda-kernels")]
+    assert_eq!(v["cuda_triangle_kernels"], true);
+    #[cfg(not(feature = "cuda-kernels"))]
+    assert_eq!(v["cuda_triangle_kernels"], false);
     #[cfg(not(feature = "tch"))]
     assert!(v["libtorch_runtime_ok"].is_null());
 }
