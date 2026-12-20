@@ -157,6 +157,8 @@ impl TriangleAttention {
         if use_kernels
             && crate::cuda_kernels::is_compiled()
             && x.device().is_cuda()
+            && x.kind() == Kind::BFloat16
+            && self.c_hidden == 32
             && x.dim() == 4
             && x.size()[1] == x.size()[2]
         {
