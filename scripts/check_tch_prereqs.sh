@@ -85,7 +85,7 @@ if [[ "${LIBTORCH_BYPASS_VERSION_CHECK:-}" == "1" ]]; then
 elif [[ -n "${LIBTORCH_BYPASS_VERSION_CHECK:-}" ]]; then
   echo "LIBTORCH_BYPASS_VERSION_CHECK=$LIBTORCH_BYPASS_VERSION_CHECK"
 else
-  echo "LIBTORCH_BYPASS_VERSION_CHECK: (unset — torch-sys may fail if pip torch >> tch 0.16 expectation; use 1 or scripts/with_dev_venv.sh)"
+  echo "LIBTORCH_BYPASS_VERSION_CHECK: (unset — torch-sys may fail if pip torch >> tch 0.27 expectation; use 1 or scripts/with_dev_venv.sh)"
 fi
 
 echo

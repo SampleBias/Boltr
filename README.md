@@ -143,7 +143,7 @@ The following alternative CUDA build paths apply on the worker. For normal setup
 
 **Path A — standalone LibTorch** (no `pip` / `torch` on system Python; typical for minimal Arch):
 
-1. Unpack a CUDA distribution of LibTorch 2.3.x into `third_party/libtorch` on the worker. The build expects `third_party/libtorch/lib/libtorch_cuda.so`. [Worker development setup](DEVELOPMENT.md)
+1. Unpack a CUDA distribution of LibTorch 2.15.x into `third_party/libtorch` on the worker. The build expects `third_party/libtorch/lib/libtorch_cuda.so`. [Worker development setup](DEVELOPMENT.md)
 2. In every shell where you run `cargo`:
 
 ```bash

@@ -16,13 +16,13 @@ LibTorch tests: use [`cargo-tch`](cargo-tch) so `torch-sys` finds Python’s tor
 
 ## Runpod worker cache
 
-Run the worker setup in the checkout on the pod with Python 3.10–3.12 and Rust 1.89 or newer. By default it installs the released structure checkpoint, the Boltz2 molecule archive, verified Safetensors and sibling hyperparameters, and reference chemistry for 20 canonical amino acids. It publishes the CUDA worker under `bin/boltr`. Set `BOLTZ_CACHE` to a persistent volume to retain the cache across worker replacements. [Worker bootstrap](bootstrap_worker.sh)
+Run the worker setup in the checkout on the pod with Python 3.11–3.13 and Rust 1.89 or newer. By default it installs the released structure checkpoint, the Boltz2 molecule archive, verified Safetensors and sibling hyperparameters, and reference chemistry for 20 canonical amino acids. It publishes the CUDA worker under `bin/boltr`. Set `BOLTZ_CACHE` to a persistent volume to retain the cache across worker replacements. [Worker bootstrap](bootstrap_worker.sh)
 
 ```sh
 bash scripts/bootstrap_worker.sh
 ```
 
-The bootstrap calls `boltr download --profile structure --require-export` once. Subsequent runs verify the publisher SHA-256 checksums before reusing downloads. The exporter verifies the source checkpoint, output weights, hyperparameters and key-prefix setting before reusing its manifest. A failed transfer leaves the previous file in place. Re-running setup repairs an interrupted or stale export. The native worker uses PyTorch 2.3.0+cu121, and a separate environment runs Boltz 2.2.1 with PyTorch 2.4.1. [Boltz2 asset revision](https://huggingface.co/boltz-community/boltz-2/tree/6fdef46d763fee7fbb83ca5501ccceff43b85607)
+The bootstrap calls `boltr download --profile structure --require-export` once. Subsequent runs verify the publisher SHA-256 checksums before reusing downloads. The exporter verifies the source checkpoint, output weights, hyperparameters and key-prefix setting before reusing its manifest. A failed transfer leaves the previous file in place. Re-running setup repairs an interrupted or stale export. The native worker uses PyTorch 2.15.0+cu132, and a separate environment runs Boltz 2.2.1 with PyTorch 2.4.1. [Boltz2 asset revision](https://huggingface.co/boltz-community/boltz-2/tree/6fdef46d763fee7fbb83ca5501ccceff43b85607)
 
 `BOLTR_ASSET_PROFILE=full bash scripts/bootstrap_worker.sh` additionally prepares the affinity checkpoint and legacy CCD file. The existing `boltr download --version boltz2` command keeps its full asset selection and best-effort export. `--require-export` makes export failure a command failure. The canonical JSON uses conformer 0 from the released archive. The worker reads per-input chemistry when supplied, then falls back to its canonical cache. [Canonical chemistry export](prepare_worker_chemistry.py)
 

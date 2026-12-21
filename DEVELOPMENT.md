@@ -36,23 +36,23 @@ bash scripts/check_tch_prereqs.sh
 
 Use this when system `python3` has **no `pip`** or **no `torch`** (common on minimal Arch installs). Rust links against the C++ library only; you do **not** need `import torch` for `cargo build`.
 
-[`tch` 0.16](https://crates.io/crates/tch) matches **LibTorch ~2.3.0** C++ APIs. Avoid **`libtorch-*-latest.zip`** (too new vs bundled `libtch`).
+[`tch` 0.27](https://crates.io/crates/tch) matches **LibTorch 2.15.0** C++ APIs. Avoid **`libtorch-*-latest.zip`** (too new vs bundled `libtch`).
 
 ```bash
-wget 'https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.3.0%2Bcpu.zip' -O libtorch-2.3.0-cpu.zip
-unzip libtorch-2.3.0-cpu.zip
+wget 'https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-2.15.0%2Bcpu.zip' -O libtorch-2.15.0-cpu.zip
+unzip libtorch-2.15.0-cpu.zip
 export LIBTORCH="$(pwd)/libtorch"
 unset LIBTORCH_USE_PYTORCH
 cargo test -p boltr-backend-tch --features tch-backend
 ```
 
-For GPU, use a **2.3.x** CUDA LibTorch from [PyTorch previous versions](https://pytorch.org/get-started/previous-versions/) (same minor as above), not an unrelated release. After unpacking to `third_party/libtorch`, you can `source scripts/env_libtorch_cuda.sh` (sets `LIBTORCH`, `LD_LIBRARY_PATH`, `LIBTORCH_CXX11_ABI=0`, unsets `LIBTORCH_USE_PYTORCH`).
+For GPU, use a **2.15.x** (`cu132`) CUDA LibTorch from [PyTorch previous versions](https://pytorch.org/get-started/previous-versions/) (same minor as above), not an unrelated release. After unpacking to `third_party/libtorch`, you can `source scripts/env_libtorch_cuda.sh` (sets `LIBTORCH`, `LD_LIBRARY_PATH`, `LIBTORCH_CXX11_ABI=1`, unsets `LIBTORCH_USE_PYTORCH`).
 
 #### Path B — `LIBTORCH_USE_PYTORCH=1` (reuse PyTorch’s LibTorch)
 
 `torch-sys` runs **`python3` from your `PATH`** and requires `import torch`. That must be an interpreter that actually has PyTorch (venv, conda, etc.) — **not** bare `/usr/bin/python3` on Arch after only `pacman -S python-pip`.
 
-**Recommended on Arch (PEP 668):** repo venv (one-time setup). The script uses **Python 3.12 / 3.11 / 3.10** and **`torch==2.3.0`** so `libtch` compiles (see troubleshooting below if you used Python 3.14 + latest torch).
+**Recommended on Arch (PEP 668):** repo venv (one-time setup). The script uses **Python 3.11 / 3.12 / 3.13** and **`torch==2.15.0`** so `libtch` compiles cleanly.
 
 ```bash
 bash scripts/bootstrap_dev_venv.sh --force   # --force if an old .venv had wrong Python/torch
@@ -75,12 +75,12 @@ scripts/cargo-tch test -p boltr-backend-tch --features tch-backend
 }
 ```
 
-Or manually (use **python3.12** etc., not 3.13+, and pin torch):
+Or manually (use **python3.11–3.13** and pin torch):
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install setuptools wheel 'torch==2.3.0' safetensors numpy omegaconf
+pip install setuptools wheel 'torch==2.15.0' safetensors numpy omegaconf
 export LIBTORCH_USE_PYTORCH=1
 python3 -c "import torch; print('PyTorch', torch.__version__)"
 cargo test -p boltr-backend-tch --features tch-backend
@@ -141,21 +141,21 @@ PYTHONPATH=boltz-reference/src python3 scripts/export_input_embedder_golden.py
 
 The MSA reference test runs whenever `tch-backend` is enabled. Opt-in numeric tests (LibTorch): `BOLTR_RUN_PAIRFORMER_GOLDEN=1` / `BOLTR_RUN_TRUNK_INIT_GOLDEN=1` / `BOLTR_RUN_INPUT_EMBEDDER_GOLDEN=1` with `scripts/cargo-tch test -p boltr-backend-tch --features tch-backend` (see fixture READMEs under `tests/fixtures/`).
 
-#### Troubleshooting: `this tch version expects PyTorch 2.3.0, got …`
+#### Troubleshooting: `this tch version expects PyTorch 2.15.0, got …`
 
-[`tch` 0.16](https://crates.io/crates/tch) / `torch-sys` compares the **reported** wheel version. Newer pip `torch` trips this unless you bypass:
+[`tch` 0.27](https://crates.io/crates/tch) / `torch-sys` compares the **reported** wheel version. Newer pip `torch` trips this unless you bypass:
 
 ```bash
 export LIBTORCH_BYPASS_VERSION_CHECK=1
 ```
 
-[`scripts/with_dev_venv.sh`](scripts/with_dev_venv.sh) sets this by default. Prefer **`torch==2.3.0`** in `.venv` so you can omit bypass (see [`bootstrap_dev_venv.sh`](scripts/bootstrap_dev_venv.sh)).
+[`scripts/with_dev_venv.sh`](scripts/with_dev_venv.sh) sets this by default. Prefer **`torch==2.15.0`** in `.venv` so you can omit bypass (see [`bootstrap_dev_venv.sh`](scripts/bootstrap_dev_venv.sh)).
 
 #### Troubleshooting: `libtch/torch_api.cpp` / `hasORT` / `_scaled_mm` / C++ errors while building `torch-sys`
 
-**Dissection:** `LIBTORCH_BYPASS_VERSION_CHECK` only skips the **Python version string** check. The crate still compiles bundled **`libtch` C++** against **your PyTorch install’s headers**. **Python 3.14 + latest torch** exposes **new ATen C++ APIs** that do not match `tch` 0.16’s generated code → compile errors.
+**Dissection:** `LIBTORCH_BYPASS_VERSION_CHECK` only skips the **Python version string** check. The crate still compiles bundled **`libtch` C++** against **your PyTorch install’s headers**. A mismatched PyTorch wheel exposes **different ATen C++ APIs** that do not match `tch` 0.27’s generated code → compile errors.
 
-**Fix:** recreate `.venv` with **Python ≤ 3.12** and **`torch==2.3.0`** (matches `tch` 0.16):
+**Fix:** recreate `.venv` with **Python 3.11–3.13** and **`torch==2.15.0`** (matches `tch` 0.27):
 
 ```bash
 rm -rf .venv
@@ -163,7 +163,7 @@ bash scripts/bootstrap_dev_venv.sh
 scripts/cargo-tch test -p boltr-backend-tch --features tch-backend
 ```
 
-If you have no `python3.12` (or 3.11 / 3.10) binary: on **Arch Linux** there is **no** `python312` in the main repos (`pacman -S python312` → *target not found*). Install **3.12** via **AUR** (`yay -S python312` / `paru -S python312`), or **`pyenv`** from `extra` (`sudo pacman -S pyenv`, `pyenv install 3.12`, then `export BOLTR_VENV_PYTHON="$HOME/.pyenv/versions/3.12.x/bin/python"` and run `bootstrap_dev_venv.sh`), or use **Path A** with a **2.3.0** LibTorch zip (not `latest`).
+If you need a matching Python interpreter on Arch Linux, install one via `pyenv` or AUR, or use **Path A** with a **2.15.0** LibTorch zip (not `latest`).
 
 ### CUDA vs Python `cuequivariance` wheels
 
@@ -331,7 +331,7 @@ cargo clippy
 - [ ] Error handling patterns
 
 ### Phase 2: I/O Layer (boltr-io)
-- [ ] YAML config parser (serde_yaml)
+- [x] YAML config parser (`yaml_serde`)
 - [ ] Sequence file parsers (FASTA, MSA formats)
 - [ ] Structure file parsers (PDB)
 - [ ] Output formatters

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Create a separate upstream-Boltz environment for GPU preprocessing/prediction.
 #
-# Keep this distinct from repo .venv: Boltr's Rust/tch build currently needs
-# torch==2.3.0 headers, while newer Blackwell GPUs need a newer PyTorch wheel.
+# Keep this distinct from repo .venv: Boltr's Rust/tch 0.27 build expects
+# torch==2.15.0 headers, while upstream boltz 2.2.1 can use its own pinned wheel.
 
 set -euo pipefail
 

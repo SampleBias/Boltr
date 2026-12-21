@@ -1,8 +1,197 @@
-#[cfg(not(feature = "cuda-kernels"))]
+#[cfg(not(any(feature = "tch-backend", feature = "cuda-kernels")))]
 fn main() {}
 
-#[cfg(feature = "cuda-kernels")]
+#[cfg(any(feature = "tch-backend", feature = "cuda-kernels"))]
 fn main() {
+    #[cfg(feature = "tch-backend")]
+    configure_libtorch_runtime_links();
+
+    #[cfg(feature = "cuda-kernels")]
+    compile_cuda_kernels();
+}
+
+#[cfg(feature = "tch-backend")]
+fn configure_libtorch_runtime_links() {
+    use std::env;
+    use std::ffi::OsStr;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::time::SystemTime;
+
+    for var in [
+        "LIBTORCH",
+        "LIBTORCH_LIB",
+        "LIBTORCH_USE_PYTORCH",
+        "CARGO_TARGET_DIR",
+    ] {
+        println!("cargo:rerun-if-env-changed={var}");
+    }
+
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
+        return;
+    }
+
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR not set"));
+    let build_root = out_dir
+        .ancestors()
+        .find(|p| p.file_name() == Some(OsStr::new("build")))
+        .map(Path::to_path_buf);
+
+    let lib = resolve_libtorch_lib_dir(build_root.as_deref());
+    let Some(lib) = lib else {
+        return;
+    };
+
+    for dir in collect_runtime_lib_dirs(&lib) {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{}", dir.display());
+        println!("cargo:rustc-link-arg-tests=-Wl,-rpath,{}", dir.display());
+    }
+
+    // torch-sys 0.27 removed its legacy dummy CUDA symbol; GNU ld's default `--as-needed`
+    // otherwise drops `libtorch_cuda.so` from DT_NEEDED and disables CUDA at runtime.
+    if lib.join("libtorch_cuda.so").is_file() {
+        emit_force_needed_cuda("bins", &lib);
+        emit_force_needed_cuda("tests", &lib);
+    }
+
+    fn emit_force_needed_cuda(scope: &str, lib: &Path) {
+        let lib_str = lib.to_string_lossy();
+        if !lib_str.contains(',') {
+            println!(
+                "cargo:rustc-link-arg-{scope}=-Wl,-L,{lib_str},--no-as-needed,-ltorch_cuda,--as-needed"
+            );
+        } else {
+            println!("cargo:rustc-link-arg-{scope}=-Wl,-L,{}", lib.display());
+            println!("cargo:rustc-link-arg-{scope}=-Wl,--no-as-needed");
+            println!("cargo:rustc-link-arg-{scope}=-Wl,-ltorch_cuda");
+            println!("cargo:rustc-link-arg-{scope}=-Wl,--as-needed");
+        }
+    }
+
+    fn resolve_libtorch_lib_dir(build_root: Option<&Path>) -> Option<PathBuf> {
+        if let Some(explicit) = env::var_os("LIBTORCH_LIB").filter(|v| !v.is_empty()) {
+            let p = PathBuf::from(explicit);
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+        if let Some(root) = env::var_os("LIBTORCH").filter(|v| !v.is_empty()) {
+            let p = PathBuf::from(root).join("lib");
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+        let build_root = build_root?;
+        let (from_dl, other) = lib_dirs_from_torch_sys_outputs(build_root);
+        let use_pytorch_wheel = env::var("LIBTORCH_USE_PYTORCH").ok().as_deref() == Some("1");
+        if use_pytorch_wheel {
+            other
+                .into_iter()
+                .next()
+                .or_else(|| from_dl.into_iter().next())
+        } else {
+            from_dl
+                .into_iter()
+                .next()
+                .or_else(|| other.into_iter().next())
+        }
+    }
+
+    fn collect_torch_sys_output_files(build_root: &Path) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        let Ok(entries) = fs::read_dir(build_root) else {
+            return files;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name == "torch-sys" {
+                // Cargo 1.100+ layout: build/torch-sys/<hash>/run/stdout (or output).
+                if let Ok(sub_entries) = fs::read_dir(&path) {
+                    for sub in sub_entries.flatten() {
+                        let sub_path = sub.path();
+                        if !sub_path.is_dir() {
+                            continue;
+                        }
+                        for rel in ["run/stdout", "output"] {
+                            let cand = sub_path.join(rel);
+                            if cand.is_file() {
+                                files.push(cand);
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else if name.starts_with("torch-sys-") {
+                // Cargo < 1.100 layout: build/torch-sys-<hash>/output.
+                let cand = path.join("output");
+                if cand.is_file() {
+                    files.push(cand);
+                }
+            }
+        }
+        files.sort_by(|a, b| {
+            let ma = fs::metadata(a)
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            let mb = fs::metadata(b)
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
+            mb.cmp(&ma).then_with(|| a.cmp(b))
+        });
+        files
+    }
+
+    fn lib_dirs_from_torch_sys_outputs(build_root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let mut download_layout = Vec::new();
+        let mut other = Vec::new();
+        for out_file in collect_torch_sys_output_files(build_root) {
+            let Ok(text) = fs::read_to_string(&out_file) else {
+                continue;
+            };
+            println!("cargo:rerun-if-changed={}", out_file.display());
+            for line in text.lines() {
+                let Some(rest) = line.strip_prefix("cargo:libtorch_lib=") else {
+                    continue;
+                };
+                let p = PathBuf::from(rest);
+                if !p.is_dir() {
+                    continue;
+                }
+                if p.to_string_lossy().contains("out/libtorch") {
+                    download_layout.push(p);
+                } else {
+                    other.push(p);
+                }
+            }
+        }
+        (download_layout, other)
+    }
+
+    fn collect_runtime_lib_dirs(torch_lib: &Path) -> Vec<PathBuf> {
+        let mut dirs = vec![torch_lib.to_path_buf()];
+        if let Some(site_packages) = torch_lib.parent().and_then(Path::parent) {
+            for rel in [
+                "nvidia/cu13/lib",
+                "nvidia/cuda_runtime/lib",
+                "cuda_toolkit/lib",
+            ] {
+                let cand = site_packages.join(rel);
+                if cand.is_dir() && !dirs.contains(&cand) {
+                    dirs.push(cand);
+                }
+            }
+        }
+        dirs
+    }
+}
+
+#[cfg(feature = "cuda-kernels")]
+fn compile_cuda_kernels() {
     use std::env;
     use std::path::{Path, PathBuf};
     use std::process::Command;
