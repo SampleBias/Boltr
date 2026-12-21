@@ -38,28 +38,22 @@ fn configure_libtorch_runtime_links() {
     };
 
     for dir in collect_runtime_lib_dirs(&lib) {
-        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{}", dir.display());
-        println!("cargo:rustc-link-arg-tests=-Wl,-rpath,{}", dir.display());
+        println!("cargo:rustc-link-arg=-Wl,-rpath,{}", dir.display());
     }
 
     // torch-sys 0.27 removed its legacy dummy CUDA symbol; GNU ld's default `--as-needed`
     // otherwise drops `libtorch_cuda.so` from DT_NEEDED and disables CUDA at runtime.
     if lib.join("libtorch_cuda.so").is_file() {
-        emit_force_needed_cuda("bins", &lib);
-        emit_force_needed_cuda("tests", &lib);
-    }
-
-    fn emit_force_needed_cuda(scope: &str, lib: &Path) {
         let lib_str = lib.to_string_lossy();
         if !lib_str.contains(',') {
             println!(
-                "cargo:rustc-link-arg-{scope}=-Wl,-L,{lib_str},--no-as-needed,-ltorch_cuda,--as-needed"
+                "cargo:rustc-link-arg=-Wl,-L,{lib_str},--no-as-needed,-ltorch_cuda,--as-needed"
             );
         } else {
-            println!("cargo:rustc-link-arg-{scope}=-Wl,-L,{}", lib.display());
-            println!("cargo:rustc-link-arg-{scope}=-Wl,--no-as-needed");
-            println!("cargo:rustc-link-arg-{scope}=-Wl,-ltorch_cuda");
-            println!("cargo:rustc-link-arg-{scope}=-Wl,--as-needed");
+            println!("cargo:rustc-link-arg=-Wl,-L,{}", lib.display());
+            println!("cargo:rustc-link-arg=-Wl,--no-as-needed");
+            println!("cargo:rustc-link-arg=-Wl,-ltorch_cuda");
+            println!("cargo:rustc-link-arg=-Wl,--as-needed");
         }
     }
 
