@@ -26,6 +26,7 @@ ndarray.workspace = true
 boltr-io = { path = "../boltr-io" }
 boltr-backend-tch = { path = "../boltr-backend-tch", optional = true }
 tch = { version = "0.27", optional = true, features = ["download-libtorch"] }
+torch-sys = { version = "0.27", optional = true }
 dirs.workspace = true
 which = "6"
 tar.workspace = true
@@ -37,7 +38,7 @@ tempfile = "3"
 # LibTorch (`download-libtorch`). For CUDA or to compile against your pip `torch`, use
 # `scripts/cargo-tch` / `LIBTORCH_USE_PYTORCH=1` or set `LIBTORCH` — see README.
 default = []
-tch = ["boltr-backend-tch/tch-backend", "dep:tch"]
+tch = ["boltr-backend-tch/tch-backend", "dep:tch", "dep:torch-sys"]
 cuda-kernels = ["tch", "boltr-backend-tch/cuda-kernels"]
 
 # Pre-existing style lints in historical boltr-cli modules; correctness/suspicious lints stay active.

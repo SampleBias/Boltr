@@ -156,6 +156,7 @@ dependencies = [
  "tch",
  "tempfile",
  "thiserror",
+ "torch-sys",
  "tracing",
 ]
 
@@ -178,6 +179,7 @@ dependencies = [
  "tch",
  "tempfile",
  "tokio",
+ "torch-sys",
  "tracing",
  "tracing-subscriber",
  "which",
